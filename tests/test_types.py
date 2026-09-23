@@ -1,0 +1,85 @@
+from types import MappingProxyType
+
+import pytest
+
+from jephos.types import ChoiceQ, Limits, NoulCriteria, NoulQ, ScoreQ, digest, to_wire
+
+
+def test_score_q_rejects_empty_criteria():
+    with pytest.raises(ValueError, match="at least one level"):
+        ScoreQ(instructions="rate it", criteria=[])
+
+
+def test_score_q_rejects_none_level():
+    with pytest.raises(ValueError, match="may not be None"):
+        ScoreQ(instructions="rate it", criteria=["low", None, "high"])
+
+
+def test_score_q_criteria_is_immutable_tuple():
+    q = ScoreQ(instructions="rate it", criteria=["low", "high"])
+    assert q.criteria == ("low", "high")
+    with pytest.raises(AttributeError):
+        q.criteria = ("changed",)  # frozen dataclass
+
+
+def test_choice_q_criteria_is_immutable_mapping():
+    q = ChoiceQ(instructions="pick one", criteria={"a": None, "b": "desc"})
+    assert isinstance(q.criteria, MappingProxyType)
+    with pytest.raises(TypeError):
+        q.criteria["c"] = "new"  # mapping proxy rejects writes
+
+
+def test_noul_q_criteria_defaults_to_none():
+    q = NoulQ(instructions="is this true?")
+    assert q.criteria is None
+
+
+def test_to_wire_score():
+    q = ScoreQ(instructions="How old-sounding is this name?", criteria=["young", "middle", "old"])
+    assert to_wire(q) == {
+        "type": "score",
+        "instructions": "How old-sounding is this name?",
+        "criteria": ["young", "middle", "old"],
+    }
+
+
+def test_to_wire_noul_without_criteria_omits_the_field():
+    q = NoulQ(instructions="Is this about billing?")
+    assert to_wire(q) == {"type": "noul", "instructions": "Is this about billing?"}
+
+
+def test_to_wire_noul_with_criteria_preserves_explicit_none():
+    q = NoulQ(instructions="Is this about billing?", criteria=NoulCriteria(true="Billing question", false=None))
+    assert to_wire(q) == {
+        "type": "noul",
+        "instructions": "Is this about billing?",
+        "criteria": {"true": "Billing question", "false": None},
+    }
+
+
+def test_to_wire_choice_preserves_none_descriptions():
+    q = ChoiceQ(instructions="Which one?", criteria={"a": None, "b": "the b option"})
+    assert to_wire(q) == {
+        "type": "choice",
+        "instructions": "Which one?",
+        "criteria": {"a": None, "b": "the b option"},
+    }
+
+
+def test_digest_is_deterministic_and_content_sensitive():
+    a = ScoreQ(instructions="rate it", criteria=["low", "high"])
+    b = ScoreQ(instructions="rate it", criteria=["low", "high"])
+    c = ScoreQ(instructions="rate it", criteria=["low", "medium", "high"])
+    assert digest(a) == digest(b)
+    assert len(digest(a)) == 64  # sha256 hex
+    assert digest(a) != digest(c)
+
+
+def test_limits_holds_the_four_named_fields():
+    limits = Limits(max_in_flight=8, max_state_bytes=28_000, max_options=255, requests_per_minute=1_200)
+    assert (limits.max_in_flight, limits.max_state_bytes, limits.max_options, limits.requests_per_minute) == (
+        8,
+        28_000,
+        255,
+        1_200,
+    )
