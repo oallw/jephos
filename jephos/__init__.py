@@ -12,9 +12,9 @@ its own module (`jephos.primitives.label`/`jephos.primitives.filter`).
 from jephos.backend.base import AskResult, Backend
 from jephos.backend.replay import ReplayBackend
 from jephos.orchestration.cache import Cache, InMemoryCache, cache_key
-from jephos.orchestration.runner import Ask, RunResult, run_judgments, run_judgments_async
-from jephos.primitives.filter import FilteredItems, FilterResult, filter, filter_async
-from jephos.primitives.label import LabelResult, RoutedItems, label, label_async, route
+from jephos.orchestration.runner import Ask, RunResult, RunStats, run_judgments, run_judgments_async, stream_judgments
+from jephos.primitives.filter import FilteredItem, FilteredItems, FilterResult, filter, filter_async, filter_stream
+from jephos.primitives.label import LabeledItem, LabelResult, RoutedItems, label, label_async, label_stream, route
 from jephos.probe import Probe, choice, noul, score
 from jephos.schema import (
     Answer,
@@ -40,10 +40,12 @@ __all__ = [
     "ChoiceQ",
     "DirectHttpBackend",
     "FilterResult",
+    "FilteredItem",
     "FilteredItems",
     "InMemoryCache",
     "JSONContent",
     "LabelResult",
+    "LabeledItem",
     "Limits",
     "NoulA",
     "NoulCriteria",
@@ -53,6 +55,7 @@ __all__ = [
     "ReplayBackend",
     "RoutedItems",
     "RunResult",
+    "RunStats",
     "ScoreA",
     "ScoreQ",
     "TypeSafeBackend",
@@ -60,13 +63,16 @@ __all__ = [
     "choice",
     "filter",
     "filter_async",
+    "filter_stream",
     "label",
     "label_async",
+    "label_stream",
     "noul",
     "route",
     "run_judgments",
     "run_judgments_async",
     "score",
+    "stream_judgments",
 ]
 
 

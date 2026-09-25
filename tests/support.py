@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+import anyio
+
 from jephos.backend.base import AskResult, Limits
 from jephos.schema import ChoiceA, ChoiceQ, JSONContent, NoulA, NoulQ, Question, ScoreA, ScoreQ
 
@@ -63,3 +65,36 @@ class DeterministicBackend:
             input_tokens=10 * len(questions),
             output_tokens=5 * len(questions),
         )
+
+
+class LatencyBackend:
+    """Like DeterministicBackend, but ask() sleeps `delay` seconds first —
+    for exercising the packer's idle-timeout flush and completion-order
+    behavior without real network latency. `delay` can be a float (every
+    call sleeps the same amount) or a callable of the questions dict,
+    for a backend whose latency varies per call (e.g. slower for a
+    specific pack, to test that a faster pack's results arrive first).
+    """
+
+    def __init__(
+        self,
+        delay: float | Callable[[Mapping[str, Question]], float],
+        *,
+        model: str = "jev-test",
+        limits: Limits | None = None,
+    ) -> None:
+        self._delegate = DeterministicBackend(model=model, limits=limits)
+        self._delay = delay
+        self.calls = 0
+        self.received: list[tuple[JSONContent, Mapping[str, Question]]] = []
+
+    @property
+    def limits(self) -> Limits:
+        return self._delegate.limits
+
+    async def ask(self, state: JSONContent, questions: Mapping[str, Question]) -> AskResult:
+        delay = self._delay(questions) if callable(self._delay) else self._delay
+        await anyio.sleep(delay)
+        self.calls += 1
+        self.received.append((state, questions))
+        return await self._delegate.ask(state, questions)

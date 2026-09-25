@@ -1,0 +1,10 @@
+{
+  "name": "dependency_fix_is_safe",
+  "version": 1,
+  "type": "noul",
+  "instructions": "This is a proposed fix applying pandas 2.x's migration guide to one call site found during a major-version dependency bump. Is this fix a safe, mechanical, one-to-one replacement that can be applied automatically without further review?",
+  "criteria": {
+    "true": "The replacement is a pure syntactic rename with identical behavior on every input; nothing about output or edge-case handling changes.",
+    "false": "The replacement changes behavior in some cases, has no exact equivalent, or depends on how the surrounding code actually uses the value."
+  }
+}

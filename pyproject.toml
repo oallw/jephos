@@ -10,12 +10,17 @@ dependencies = [
 
 [project.optional-dependencies]
 typesafe = ["typesafe-sdk>=0.7.0"]
+cli = ["click>=8.1"]
+
+[project.scripts]
+jephos = "jephos.cli.main:run"
 
 [dependency-groups]
 dev = [
     "pytest>=8.0",
     "ruff>=0.8",
     "jephos[typesafe]",
+    "jephos[cli]",
 ]
 
 [build-system]

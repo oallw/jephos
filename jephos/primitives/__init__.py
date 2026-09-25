@@ -6,17 +6,21 @@ a caller wanting either imports it from that primitive's own module
 (`jephos.primitives.label`/`jephos.primitives.filter`) rather than from here.
 """
 
-from jephos.primitives.filter import FilteredItems, FilterResult, filter, filter_async
-from jephos.primitives.label import LabelResult, RoutedItems, label, label_async, route
+from jephos.primitives.filter import FilteredItem, FilteredItems, FilterResult, filter, filter_async, filter_stream
+from jephos.primitives.label import LabeledItem, LabelResult, RoutedItems, label, label_async, label_stream, route
 
 __all__ = [
     "FilterResult",
+    "FilteredItem",
     "FilteredItems",
     "LabelResult",
+    "LabeledItem",
     "RoutedItems",
     "filter",
     "filter_async",
+    "filter_stream",
     "label",
     "label_async",
+    "label_stream",
     "route",
 ]
