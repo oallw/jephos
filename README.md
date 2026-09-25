@@ -10,8 +10,8 @@ jephos names those patterns and implements them:
 
 |            |                                                                                                  |
 |------------|--------------------------------------------------------------------------------------------------|
-| `sift`     | keep the items that match |
-| `label`    | route each item to an outcome — Score levels *are* the outcomes, so there's no threshold to tune |
+| [`filter`](jephos/primitives/filter.py)  | keep the items that match |
+| [`label`](jephos/primitives/label.py)    | route each item to an outcome — Score levels *are* the outcomes, so there's no threshold to tune |
 | `rank`     | put items in order, by one Choice over N or by pairwise tournament |
 | `group`    | partition items into classes you didn't know in advance |
 | `match`    | line up two sets against each other |

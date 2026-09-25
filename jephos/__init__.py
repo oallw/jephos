@@ -1,11 +1,22 @@
-"""jephos — patterns for building with TypeSafe's Jev decision model."""
+"""jephos — patterns for building with TypeSafe's Jev decision model.
 
-from jephos.backend import AskResult, Backend, ReplayBackend, TypeSafeBackend
-from jephos.cache import Cache, InMemoryCache, cache_key
-from jephos.label import LabelResult, label, route
+Core (this import) needs only anyio: no backend-specific SDK. `TypeSafeBackend`
+resolves lazily and needs the `typesafe` extra; `ReplayBackend` and
+`DirectHttpBackend` need nothing extra.
+
+Each primitive's own `build_asks`/`route_answers` are not re-exported here:
+label's and filter's share a name but not a signature, so import either from
+its own module (`jephos.primitives.label`/`jephos.primitives.filter`).
+"""
+
+from jephos.backend.base import AskResult, Backend
+from jephos.backend.replay import ReplayBackend
+from jephos.orchestration.cache import Cache, InMemoryCache, cache_key
+from jephos.orchestration.runner import Ask, RunResult, run_judgments, run_judgments_async
+from jephos.primitives.filter import FilteredItems, FilterResult, filter, filter_async
+from jephos.primitives.label import LabelResult, RoutedItems, label, label_async, route
 from jephos.probe import Probe, choice, noul, score
-from jephos.runner import Judgment, RunResult, run_judgments, run_judgments_async
-from jephos.types import (
+from jephos.schema import (
     Answer,
     ChoiceA,
     ChoiceQ,
@@ -21,14 +32,17 @@ from jephos.types import (
 
 __all__ = [
     "Answer",
+    "Ask",
     "AskResult",
     "Backend",
     "Cache",
     "ChoiceA",
     "ChoiceQ",
+    "DirectHttpBackend",
+    "FilterResult",
+    "FilteredItems",
     "InMemoryCache",
     "JSONContent",
-    "Judgment",
     "LabelResult",
     "Limits",
     "NoulA",
@@ -37,16 +51,28 @@ __all__ = [
     "Probe",
     "Question",
     "ReplayBackend",
+    "RoutedItems",
     "RunResult",
     "ScoreA",
     "ScoreQ",
     "TypeSafeBackend",
     "cache_key",
     "choice",
+    "filter",
+    "filter_async",
     "label",
+    "label_async",
     "noul",
     "route",
     "run_judgments",
     "run_judgments_async",
     "score",
 ]
+
+
+def __getattr__(name: str) -> object:
+    if name in ("TypeSafeBackend", "DirectHttpBackend"):
+        from jephos import backend
+
+        return getattr(backend, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

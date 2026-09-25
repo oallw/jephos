@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from jephos.types import ChoiceQ, JSONContent, NoulCriteria, NoulQ, Question, ScoreQ
-from jephos.types import digest as _digest
+from jephos.schema import ChoiceQ, JSONContent, NoulCriteria, NoulQ, Question, ScoreQ
+from jephos.schema import digest as _digest
 
 
 @dataclass(frozen=True)

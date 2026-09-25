@@ -1,7 +1,7 @@
 import pytest
 
 from jephos.probe import Probe, choice, noul, score
-from jephos.types import ChoiceQ, NoulQ, ScoreQ
+from jephos.schema import ChoiceQ, NoulQ, ScoreQ
 
 
 def test_score_constructor_builds_score_q():

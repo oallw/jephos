@@ -2,7 +2,7 @@ from types import MappingProxyType
 
 import pytest
 
-from jephos.types import ChoiceQ, Limits, NoulCriteria, NoulQ, ScoreQ, digest, to_wire
+from jephos.schema import ChoiceQ, Limits, NoulCriteria, NoulQ, ScoreQ, digest, to_wire
 
 
 def test_score_q_rejects_empty_criteria():

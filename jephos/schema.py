@@ -12,9 +12,9 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TypeAlias, Union
+from typing import TypeAlias
 
-JSONContent: TypeAlias = Union[str, Mapping[str, object], Sequence[object]]
+JSONContent: TypeAlias = str | Mapping[str, object] | Sequence[object]
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class ScoreQ:
             raise ValueError("ScoreQ.criteria levels may not be None")
 
 
-Question: TypeAlias = Union[NoulQ, ChoiceQ, ScoreQ]
+Question: TypeAlias = NoulQ | ChoiceQ | ScoreQ
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ class ScoreA:
     probabilities: Mapping[int, float]
 
 
-Answer: TypeAlias = Union[NoulA, ChoiceA, ScoreA]
+Answer: TypeAlias = NoulA | ChoiceA | ScoreA
 
 
 @dataclass(frozen=True)

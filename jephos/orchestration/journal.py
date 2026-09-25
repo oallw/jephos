@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-from jephos.backend import AskResult
-from jephos.cache import cache_key
+from jephos.backend.base import AskResult
+from jephos.orchestration.cache import cache_key
 from jephos.probe import Probe
-from jephos.types import Answer, Question, answer_to_wire, digest
+from jephos.schema import Answer, Question, answer_to_wire, digest
 
 
 class Journal:
+    """Opens its file once and keeps it for the life of the object (one call
+    per judgment would be wasteful), so `open()` is not inside a `with`.
+    """
+
     def __init__(self, path: str | Path | None) -> None:
-        self._file = open(path, "a") if path is not None else None
+        self._file = open(path, "a") if path is not None else None  # noqa: SIM115 - held open; see class docstring
 
     def write(self, key: str, question: Question, probe: Probe, answer: Answer, result: AskResult, latency: float) -> None:
         if self._file is None:
@@ -27,7 +31,7 @@ class Journal:
             "model": result.model,
             "request_id": result.request_id,
             "answer": answer_to_wire(answer),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "latency": latency,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,

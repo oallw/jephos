@@ -3,15 +3,19 @@ name = "jephos"
 version = "0.1.0"
 description = "Patterns for building with TypeSafe's Jev decision model."
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.11"
 dependencies = [
-    "typesafe-sdk>=0.7.0",
     "anyio>=4.0",
 ]
+
+[project.optional-dependencies]
+typesafe = ["typesafe-sdk>=0.7.0"]
 
 [dependency-groups]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.8",
+    "jephos[typesafe]",
 ]
 
 [build-system]
@@ -20,3 +24,26 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 130
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes (F401: unused imports)
+    "I",        # isort
+    "UP",       # pyupgrade (UP017: datetime.UTC; UP047/UP040 are 3.12+ and won't fire under target-version py311)
+    "SIM",      # flake8-simplify (SIM115: use a context manager for open())
+    "BLE",      # flake8-blind-except (BLE001: no bare `except Exception`)
+    "ISC",      # flake8-implicit-str-concat
+    "ANN",      # flake8-annotations: require type hints on every parameter and return
+]
+ignore = [
+    "ANN401",   # Any is sometimes the honest type for a translation boundary (see backend/typesafe.py)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN"]        # tests favor readability over annotating every fixture and helper
+"examples/*" = ["ANN"]

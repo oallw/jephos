@@ -1,5 +1,4 @@
 import itertools
-import sys
 import time
 
 from dotenv import load_dotenv

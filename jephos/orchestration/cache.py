@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from jephos.probe import Probe
-from jephos.types import Answer
+from jephos.schema import Answer
 
 
 class Cache(Protocol):
@@ -18,7 +18,7 @@ class Cache(Protocol):
 class InMemoryCache:
     def __init__(self) -> None:
         self._store: dict[str, Answer] = {}
-        self.model_id: str | None = None  # see runner.run_judgments_async's docstring
+        self.model_id: str | None = None  # see orchestration.runner.run_judgments_async's docstring
 
     async def get_many(self, keys: Sequence[str]) -> Mapping[str, Answer]:
         return {k: self._store[k] for k in keys if k in self._store}
