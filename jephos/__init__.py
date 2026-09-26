@@ -15,6 +15,7 @@ from jephos.orchestration.cache import Cache, InMemoryCache, cache_key
 from jephos.orchestration.runner import Ask, RunResult, RunStats, run_judgments, run_judgments_async, stream_judgments
 from jephos.primitives.filter import FilteredItem, FilteredItems, FilterResult, filter, filter_async, filter_stream
 from jephos.primitives.label import LabeledItem, LabelResult, RoutedItems, label, label_async, label_stream, route
+from jephos.primitives.rank import RankedItems, RankResult, rank, rank_async
 from jephos.probe import Probe, choice, noul, score
 from jephos.schema import (
     Answer,
@@ -52,6 +53,8 @@ __all__ = [
     "NoulQ",
     "Probe",
     "Question",
+    "RankResult",
+    "RankedItems",
     "ReplayBackend",
     "RoutedItems",
     "RunResult",
@@ -68,6 +71,8 @@ __all__ = [
     "label_async",
     "label_stream",
     "noul",
+    "rank",
+    "rank_async",
     "route",
     "run_judgments",
     "run_judgments_async",

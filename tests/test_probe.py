@@ -69,3 +69,9 @@ def test_probe_is_frozen():
     probe = Probe(name="era", version=1, question=score("q", ["young", "old"]))
     with pytest.raises(AttributeError):
         probe.version = 2
+
+
+def test_probe_name_and_version_default_to_inline_and_zero():
+    probe = Probe(question=score("q", ["young", "old"]))
+    assert probe.name == "inline"
+    assert probe.version == 0

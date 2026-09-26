@@ -22,6 +22,7 @@ from jephos.orchestration.cache import InMemoryCache
 from jephos.orchestration.runner import RunStats
 from jephos.primitives.filter import filter_stream
 from jephos.primitives.label import label_stream
+from jephos.primitives.rank import RankResult, rank_async
 from jephos.probe import Probe
 from jephos.probe_io import load_probe, probe_outcomes
 from jephos.schema import Limits, to_wire
@@ -37,7 +38,10 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
     # are added on top of this list, appearing before all of it.
     options = [
         click.option(
-            "--probe", "probe_path", default=None, type=click.Path(exists=True),
+            "--probe",
+            "probe_path",
+            default=None,
+            type=click.Path(exists=True),
             help="Read the question from a JSON file instead of QUESTION.",
         ),
         click.argument("args", nargs=-1, metavar="[QUESTION] [INPUT_PATH]"),
@@ -45,7 +49,11 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
         click.option("--key-field", default=None, help="With --json, dedup/cache key field instead of the whole value."),
         click.option(
-            "--format", "output_format", type=click.Choice(["ndjson", "text", "tsv"]), default="ndjson", show_default=True,
+            "--format",
+            "output_format",
+            type=click.Choice(["ndjson", "text", "tsv"]),
+            default="ndjson",
+            show_default=True,
             help="Output line format.",
         ),
         click.option("--dry-run", is_flag=True, help="Print the compiled questions; make no requests."),
@@ -54,8 +62,61 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
         click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
         click.option(
-            "--backend", type=click.Choice(["typesafe", "direct-http", "replay"]), default="direct-http",
-            show_default=True, metavar="[typesafe|direct-http]", help="Which service to send requests to.",
+            "--backend",
+            type=click.Choice(["typesafe", "direct-http", "replay"]),
+            default="direct-http",
+            show_default=True,
+            metavar="[typesafe|direct-http]",
+            help="Which service to send requests to.",
+        ),
+        click.option("--replay-fixture", default=None, type=click.Path(exists=True), hidden=True),
+        click.option("-v", "--verbose", is_flag=True, help="Debug logging."),
+    ]
+    for option in reversed(options):
+        f = option(f)
+    return f
+
+
+def _rank_options(f: Callable[..., Any]) -> Callable[..., Any]:
+    """`rank`'s own option list, not `_common_options`: rank has no
+    streaming form, so `--pack-size` doesn't apply, and it has none of
+    filter's/label's own inline-question flags (`--threshold`,
+    `--true`/`--false`, `--outcome`, `--grep`) either. The overlap with
+    `_common_options` (backend selection, --probe, --json, --format, ...)
+    is real but small enough that a shared decorator isn't worth it yet —
+    see docs/00-DESIGN.md's D15 for the same call made about build_asks.
+    """
+    options = [
+        click.option(
+            "--probe",
+            "probe_path",
+            default=None,
+            type=click.Path(exists=True),
+            help="Read the question from a JSON file instead of QUESTION.",
+        ),
+        click.argument("args", nargs=-1, metavar="[QUESTION] [INPUT_PATH]"),
+        click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
+        click.option("--key-field", default=None, help="With --json, dedup/cache key field instead of the whole value."),
+        click.option(
+            "--format",
+            "output_format",
+            type=click.Choice(["ndjson", "text", "tsv"]),
+            default="ndjson",
+            show_default=True,
+            help="Output line format.",
+        ),
+        click.option("--dry-run", is_flag=True, help="Print the compiled questions; make no requests."),
+        click.option("--strict", is_flag=True, help="Exit nonzero if the ranking or any gate judgment failed."),
+        click.option("--model", default=None, help="Pin a model version."),
+        click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
+        click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
+        click.option(
+            "--backend",
+            type=click.Choice(["typesafe", "direct-http", "replay"]),
+            default="direct-http",
+            show_default=True,
+            metavar="[typesafe|direct-http]",
+            help="Which service to send requests to.",
         ),
         click.option("--replay-fixture", default=None, type=click.Path(exists=True), hidden=True),
         click.option("-v", "--verbose", is_flag=True, help="Debug logging."),
@@ -96,14 +157,33 @@ def _build_inline_probe(kind: str, question: str, opts: dict[str, Any]) -> Probe
     from jephos.probe import choice, noul
 
     if kind == "filter":
-        return Probe(name="inline", version=0, question=noul(question, true=opts.get("true"), false=opts.get("false")))
+        return Probe(question=noul(question, true=opts.get("true"), false=opts.get("false")))
     criteria: dict[str, str | None] = {}
     for raw in opts["outcome"]:
         name, has_description, description = raw.partition("=")
         criteria[name] = description if has_description else None
     if len(criteria) < 2:
         raise click.UsageError("label needs at least two --outcome NAME=DESCRIPTION flags, or --probe FILE")
-    return Probe(name="inline", version=0, question=choice(question, criteria))
+    return Probe(question=choice(question, criteria))
+
+
+def _build_inline_rank_probe(question: str) -> Probe:
+    """A rank probe built from the command line alone: empty criteria,
+    since rank() builds the real criteria from the candidate set itself.
+    """
+    from jephos.probe import choice
+
+    return Probe(question=choice(question, {}))
+
+
+def _build_inline_gate_probes(gate_texts: tuple[str, ...]) -> list[Probe]:
+    """Each --gate TEXT becomes its own inline Noul probe. No --gate-probe
+    FILE escape hatch yet for a gate worth naming and versioning — deferred
+    until a caller actually needs one.
+    """
+    from jephos.probe import noul
+
+    return [Probe(name=f"gate_{i}", version=0, question=noul(text)) for i, text in enumerate(gate_texts)]
 
 
 @click.group(help=__doc__, context_settings=CONTEXT_SETTINGS)
@@ -212,8 +292,16 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
     grep = opts.get("grep", False)
     if kind == "filter":
         stream = filter_stream(
-            lines, probe, threshold=opts["threshold"], render=render, key=key, pack_size=opts["pack_size"],
-            backend=backend, cache=cache, journal_path=opts["journal_path"], stats=stats,
+            lines,
+            probe,
+            threshold=opts["threshold"],
+            render=render,
+            key=key,
+            pack_size=opts["pack_size"],
+            backend=backend,
+            cache=cache,
+            journal_path=opts["journal_path"],
+            stats=stats,
         )
         async with contextlib.aclosing(stream):
             async for line, kept, noul in stream:
@@ -225,8 +313,16 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
                 count += 1
     else:
         stream = label_stream(
-            lines, probe, outcomes=outcomes, render=render, key=key, pack_size=opts["pack_size"],
-            backend=backend, cache=cache, journal_path=opts["journal_path"], stats=stats,
+            lines,
+            probe,
+            outcomes=outcomes,
+            render=render,
+            key=key,
+            pack_size=opts["pack_size"],
+            backend=backend,
+            cache=cache,
+            journal_path=opts["journal_path"],
+            stats=stats,
         )
         async with contextlib.aclosing(stream):
             async for line, outcome, score_value, confidence in stream:
@@ -239,7 +335,8 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
     if count < input_count:
         logger.warning(
             "%s of %s item(s) failed after split-on-failure (use --strict to exit nonzero)",
-            input_count - count, input_count,
+            input_count - count,
+            input_count,
         )
     if not grep:
         # grep mode stays exactly as quiet as real grep -- no summary, not
@@ -248,7 +345,11 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
         # per-item progress line had.
         logger.info(
             "%s request(s), %s cache hit(s), %s judgment(s), %s in / %s out tokens, %.2fs",
-            stats.requests, stats.cache_hits, stats.judgments, stats.input_tokens, stats.output_tokens,
+            stats.requests,
+            stats.cache_hits,
+            stats.judgments,
+            stats.input_tokens,
+            stats.output_tokens,
             time.monotonic() - stats.started,
         )
     return count == input_count
@@ -303,6 +404,91 @@ async def _run_with_sigint(kind: str, opts: dict[str, Any]) -> int:
     return 0 if (ok or not opts["strict"]) else 1
 
 
+def _write_rank_summary(result: RankResult, output_format: str) -> None:
+    """One trailing line with no "item" field -- separation and the gate
+    readings are properties of the whole ranking, not any one candidate,
+    so they don't belong repeated on every candidate's own line.
+    """
+    if output_format == "ndjson":
+        print(json.dumps({"separation": result.separation, "gate": result.gate}, sort_keys=True), flush=True)
+    elif output_format == "tsv":
+        print(f"{result.separation}\t{json.dumps(result.gate, sort_keys=True)}", flush=True)
+    else:
+        print(f"separation={result.separation}, gate={result.gate}", flush=True)
+
+
+async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
+    probe = load_probe(opts["probe_path"]) if opts["probe_path"] is not None else _build_inline_rank_probe(opts["question"])
+    gate_probes = _build_inline_gate_probes(opts["gate_texts"])
+    input_path = None if opts["input_path"] == "-" else opts["input_path"]
+
+    key_field = opts["key_field"]
+    render = lambda line: line.parsed  # noqa: E731 - JSONContent identity, matches the parsed value directly
+    key = lambda line: content_key(line.parsed, key_field)  # noqa: E731
+
+    lines = [line async for line in read_lines(input_path, ndjson=opts["ndjson"], key_field=key_field)]
+
+    if opts["dry_run"]:
+        from jephos.primitives.rank import build_asks as rank_build_asks
+
+        asks, _groups = rank_build_asks(lines, probe, gate=gate_probes, render=render, key=key)
+        for ask in asks:
+            print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
+        return True
+
+    backend = _build_backend(opts["backend"], opts["model"], opts["replay_fixture"], opts["max_in_flight"])
+    result = await rank_async(
+        lines,
+        probe,
+        gate=gate_probes or None,
+        render=render,
+        key=key,
+        backend=backend,
+        journal_path=opts["journal_path"],
+    )
+
+    for line in result.ordered:
+        write_result(line, {"item": line.raw, "probability": result.probabilities[line]}, format=opts["output_format"])
+    _write_rank_summary(result, opts["output_format"])
+
+    if result.run.failed:
+        logger.warning(
+            "%s judgment(s) failed after split-on-failure (use --strict to exit nonzero): %s",
+            len(result.run.failed),
+            ", ".join(result.run.failed),
+        )
+    logger.info(
+        "%s request(s), %s cache hit(s), %s judgment(s), %s in / %s out tokens, %.2fs",
+        result.run.requests,
+        result.run.cache_hits,
+        result.run.judgments,
+        result.run.input_tokens,
+        result.run.output_tokens,
+        result.run.wall_time,
+    )
+    return not result.run.failed
+
+
+async def _run_rank(opts: dict[str, Any]) -> bool:
+    """Mirrors _run_stream's clean-error wrapping. Unlike filter_stream's/
+    label_stream's, rank_async's own validation (build_asks) raises before
+    any task group opens, so there's no ExceptionGroup to unwrap here.
+    """
+    try:
+        return await _run_rank_unwrapped(opts)
+    except (ValueError, TypeError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _invoke_rank(**opts: Any) -> None:
+    question, opts["input_path"] = _resolve_positional_args(opts["probe_path"], opts.pop("args"))
+    opts["question"] = question
+    level = logging.DEBUG if opts.get("verbose") else logging.INFO
+    logging.basicConfig(level=level, format="%(message)s")
+    ok = anyio.run(_run_rank, opts)
+    sys.exit(0 if (ok or not opts["strict"]) else 1)
+
+
 def _invoke(kind: str, **opts: Any) -> None:
     question, opts["input_path"] = _resolve_positional_args(opts["probe_path"], opts.pop("args"))
     opts["question"] = question
@@ -329,12 +515,28 @@ def filter_command(**opts: Any) -> None:
 
 @cli.command("label", help="Semantic classify: route each item to one of the given outcomes.")
 @click.option(
-    "--outcome", multiple=True, metavar="NAME[=DESCRIPTION]",
+    "--outcome",
+    multiple=True,
+    metavar="NAME[=DESCRIPTION]",
     help="A named outcome, repeatable, at least two required (only with an inline QUESTION).",
 )
 @_common_options
 def label_command(**opts: Any) -> None:
     _invoke("label", **opts)
+
+
+@cli.command("rank", help="Semantic sort: put candidates in order by how well each answers the question.")
+@click.option(
+    "--gate",
+    "gate_texts",
+    multiple=True,
+    metavar="TEXT",
+    help="An absolute yes/no question travelling in the same request, repeatable -- "
+    "reports whether the ranking is worth acting on at all.",
+)
+@_rank_options
+def rank_command(**opts: Any) -> None:
+    _invoke_rank(**opts)
 
 
 def run() -> None:

@@ -41,10 +41,18 @@ class Ask:
     transformation from "N items, one render() each" to "one request per
     pack of N questions" happens there, not here; this module only runs
     whatever Asks it is given.
+
+    `probe` optionally overrides the probe used for THIS ask's cache key
+    and journal entry, falling back to whatever probe the caller passed to
+    stream_judgments/run_judgments_async when unset. Every Ask in a batch
+    normally shares one implicit probe; an Ask that sets its own is for a
+    caller mixing asks built from genuinely different probes into one
+    physical request.
     """
 
     key: str
     question: Question
+    probe: Probe | None = None
 
 
 @dataclass(frozen=True)
@@ -148,7 +156,7 @@ async def _ask_with_split(
     for name, ask in names.items():
         answer = result.answers[name]
         answers[ask.key] = answer
-        journal.write(ask.key, ask.question, probe, answer, result, latency)
+        journal.write(ask.key, ask.question, ask.probe or probe, answer, result, latency)
     return answers, result.model
 
 
@@ -166,7 +174,7 @@ async def _run_pack(
     async with results_send:
         misses = pack
         if stats.model is not None:
-            keys = [cache_key(stats.model, probe, ask.key) for ask in pack]
+            keys = [cache_key(stats.model, ask.probe or probe, ask.key) for ask in pack]
             hits = await cache.get_many(keys)
             misses = [ask for ask, k in zip(pack, keys, strict=True) if k not in hits]
             for ask, k in zip(pack, keys, strict=True):
@@ -180,7 +188,8 @@ async def _run_pack(
         if model is not None:
             stats.model = model
             if answers:
-                await cache.set_many({cache_key(model, probe, key): answer for key, answer in answers.items()})
+                probes_by_key = {ask.key: (ask.probe or probe) for ask in misses}
+                await cache.set_many({cache_key(model, probes_by_key[key], key): answer for key, answer in answers.items()})
         for key, answer in answers.items():
             with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
                 await results_send.send((key, answer))
@@ -260,7 +269,7 @@ async def stream_judgments(
         # of the pre-existing batch API from one request to one per pack
         # touching any miss.
         asks_list = list(asks)
-        keys = [cache_key(stats.model, probe, ask.key) for ask in asks_list]
+        keys = [cache_key(stats.model, ask.probe or probe, ask.key) for ask in asks_list]
         hits = await cache.get_many(keys)
         # A list, not a dict keyed by ask.key: asks isn't deduped by
         # stream_judgments itself, so two Asks sharing a key must still
@@ -292,9 +301,7 @@ async def stream_judgments(
     async def _consume() -> None:
         async with results_send, anyio.create_task_group() as pack_tg:
             async for pack in _pack(asks_receive, pack_size, idle_timeout):
-                pack_tg.start_soon(
-                    _run_pack, pack, probe, state, backend, cache, journal, limiter, stats, results_send.clone()
-                )
+                pack_tg.start_soon(_run_pack, pack, probe, state, backend, cache, journal, limiter, stats, results_send.clone())
 
     body_exc: BaseException | None = None
     try:
@@ -350,9 +357,12 @@ async def run_judgments_async(
         )
 
     answers: dict[str, Answer] = {}
-    async with stream_judgments(
-        asks, probe, backend=backend, cache=cache, state=state, pack_size=pack_size, journal_path=journal_path
-    ) as (stats, results), contextlib.aclosing(results):
+    async with (
+        stream_judgments(
+            asks, probe, backend=backend, cache=cache, state=state, pack_size=pack_size, journal_path=journal_path
+        ) as (stats, results),
+        contextlib.aclosing(results),
+    ):
         async for key, answer in results:
             answers[key] = answer
     return stats.freeze(answers)

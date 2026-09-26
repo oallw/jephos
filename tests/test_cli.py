@@ -14,9 +14,15 @@ def _write_probe(tmp_path, content):
 
 
 def _noul_probe_file(tmp_path):
-    return _write_probe(tmp_path, {
-        "name": "is_safe", "version": 1, "type": "noul", "instructions": "Is this safe?",
-    })
+    return _write_probe(
+        tmp_path,
+        {
+            "name": "is_safe",
+            "version": 1,
+            "type": "noul",
+            "instructions": "Is this safe?",
+        },
+    )
 
 
 def _noul_fixture(tmp_path, probe, items_with_noul):
@@ -28,14 +34,19 @@ def _noul_fixture(tmp_path, probe, items_with_noul):
             item_question = probe.question.__class__(
                 instructions={"question": probe.question.instructions, "item": item}, criteria=None
             )
-            f.write(json.dumps({
-                "question_digest": digest(item_question),
-                "model": "jev-test",
-                "request_id": f"req-{i}",
-                "answer": answer_to_wire(NoulA(noul=noul_value)),
-                "input_tokens": 5,
-                "output_tokens": 1,
-            }) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "question_digest": digest(item_question),
+                        "model": "jev-test",
+                        "request_id": f"req-{i}",
+                        "answer": answer_to_wire(NoulA(noul=noul_value)),
+                        "input_tokens": 5,
+                        "output_tokens": 1,
+                    }
+                )
+                + "\n"
+            )
     return fixture_path
 
 
@@ -44,6 +55,7 @@ def test_cli_help():
     assert result.exit_code == 0
     assert "filter" in result.output
     assert "label" in result.output
+    assert "rank" in result.output
 
 
 def test_cli_version():
@@ -87,14 +99,19 @@ def test_filter_backend_replay_still_works_even_though_hidden(tmp_path):
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(NoulA(noul=0.9)),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(NoulA(noul=0.9)),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
 
     result = CliRunner().invoke(
         cli,
@@ -130,25 +147,19 @@ def test_label_help_lists_outcome_before_generic_options():
 
 def test_filter_json_flag_parses_structured_items(tmp_path):
     probe_path = _noul_probe_file(tmp_path)
-    result = CliRunner().invoke(
-        cli, ["filter", "--probe", str(probe_path), "--json", "--dry-run"], input='"fix one"\n'
-    )
+    result = CliRunner().invoke(cli, ["filter", "--probe", str(probe_path), "--json", "--dry-run"], input='"fix one"\n')
     assert result.exit_code == 0, result.output
 
 
 def test_filter_old_ndjson_flag_name_no_longer_exists(tmp_path):
     probe_path = _noul_probe_file(tmp_path)
-    result = CliRunner().invoke(
-        cli, ["filter", "--probe", str(probe_path), "--ndjson", "--dry-run"], input='"fix one"\n'
-    )
+    result = CliRunner().invoke(cli, ["filter", "--probe", str(probe_path), "--ndjson", "--dry-run"], input='"fix one"\n')
     assert result.exit_code == 2
 
 
 def test_filter_dry_run_prints_compiled_asks_without_a_backend(tmp_path):
     probe_path = _noul_probe_file(tmp_path)
-    result = CliRunner().invoke(
-        cli, ["filter", "--probe", str(probe_path), "--dry-run"], input="fix one\nfix two\n"
-    )
+    result = CliRunner().invoke(cli, ["filter", "--probe", str(probe_path), "--dry-run"], input="fix one\nfix two\n")
     assert result.exit_code == 0
     lines = [json.loads(line) for line in result.stdout.strip().splitlines()]
     assert len(lines) == 2
@@ -160,23 +171,34 @@ def test_filter_replay_backend_end_to_end(tmp_path):
     from jephos.schema import NoulA, answer_to_wire, digest
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
-    probe_path = _write_probe(tmp_path, {
-        "name": "is_safe", "version": 1, "type": "noul", "instructions": "Is this safe?",
-    })
+    probe_path = _write_probe(
+        tmp_path,
+        {
+            "name": "is_safe",
+            "version": 1,
+            "type": "noul",
+            "instructions": "Is this safe?",
+        },
+    )
 
     item_question = probe.question.__class__(
         instructions={"question": probe.question.instructions, "item": "fix one"}, criteria=None
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(NoulA(noul=0.9)),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(NoulA(noul=0.9)),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
 
     result = CliRunner().invoke(
         cli,
@@ -217,8 +239,16 @@ def test_filter_grep_ignores_format(tmp_path):
     result = CliRunner().invoke(
         cli,
         [
-            "filter", "--probe", str(probe_path), "--backend", "replay", "--replay-fixture", str(fixture_path),
-            "--grep", "--format", "tsv",
+            "filter",
+            "--probe",
+            str(probe_path),
+            "--backend",
+            "replay",
+            "--replay-fixture",
+            str(fixture_path),
+            "--grep",
+            "--format",
+            "tsv",
         ],
         input="fix one\n",
     )
@@ -257,7 +287,13 @@ def test_filter_grep_does_not_log_a_run_summary(tmp_path, caplog):
         result = CliRunner().invoke(
             cli,
             [
-                "filter", "--probe", str(probe_path), "--backend", "replay", "--replay-fixture", str(fixture_path),
+                "filter",
+                "--probe",
+                str(probe_path),
+                "--backend",
+                "replay",
+                "--replay-fixture",
+                str(fixture_path),
                 "--grep",
             ],
             input="fix one\n",
@@ -272,23 +308,35 @@ def test_label_logs_a_run_summary_by_default(tmp_path, caplog):
     from jephos.schema import ScoreA, answer_to_wire, digest
 
     probe = Probe(name="era", version=1, question=score("How old?", ["young", "old"]))
-    probe_path = _write_probe(tmp_path, {
-        "name": "era", "version": 1, "type": "score", "instructions": "How old?",
-        "criteria": ["young", "old"], "outcomes": ["is_young", "is_old"],
-    })
+    probe_path = _write_probe(
+        tmp_path,
+        {
+            "name": "era",
+            "version": 1,
+            "type": "score",
+            "instructions": "How old?",
+            "criteria": ["young", "old"],
+            "outcomes": ["is_young", "is_old"],
+        },
+    )
     item_question = probe.question.__class__(
         instructions={"question": probe.question.instructions, "item": "Al"}, criteria=["young", "old"]
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(ScoreA(score=0.0, confidence=0.9, probabilities={0: 0.9, 1: 0.1})),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(ScoreA(score=0.0, confidence=0.9, probabilities={0: 0.9, 1: 0.1})),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
 
     with caplog.at_level("INFO"):
         result = CliRunner().invoke(
@@ -368,24 +416,36 @@ def test_label_replay_backend_reports_outcome(tmp_path):
     from jephos.schema import ScoreA, answer_to_wire, digest
 
     probe = Probe(name="era", version=1, question=score("How old?", ["young", "old"]))
-    probe_path = _write_probe(tmp_path, {
-        "name": "era", "version": 1, "type": "score", "instructions": "How old?",
-        "criteria": ["young", "old"], "outcomes": ["is_young", "is_old"],
-    })
+    probe_path = _write_probe(
+        tmp_path,
+        {
+            "name": "era",
+            "version": 1,
+            "type": "score",
+            "instructions": "How old?",
+            "criteria": ["young", "old"],
+            "outcomes": ["is_young", "is_old"],
+        },
+    )
 
     item_question = probe.question.__class__(
         instructions={"question": probe.question.instructions, "item": "a name"}, criteria=probe.question.criteria
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(ScoreA(score=1.0, confidence=0.8, probabilities={0: 0.1, 1: 0.9})),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(ScoreA(score=1.0, confidence=0.8, probabilities={0: 0.1, 1: 0.9})),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
 
     result = CliRunner().invoke(
         cli,
@@ -421,8 +481,16 @@ def test_filter_ndjson_missing_key_field_is_a_clean_error_not_a_traceback(tmp_pa
     result = CliRunner().invoke(
         cli,
         [
-            "filter", "--probe", str(probe_path), "--json", "--key-field", "id",
-            "--backend", "replay", "--replay-fixture", str(empty_fixture),
+            "filter",
+            "--probe",
+            str(probe_path),
+            "--json",
+            "--key-field",
+            "id",
+            "--backend",
+            "replay",
+            "--replay-fixture",
+            str(empty_fixture),
         ],
         input=json.dumps({"item": "fix one"}) + "\n",  # no "id" field
     )
@@ -435,9 +503,16 @@ def test_filter_ndjson_missing_key_field_is_a_clean_error_not_a_traceback(tmp_pa
 def test_filter_wrong_probe_type_is_a_clean_error_not_a_traceback(tmp_path):
     # filter requires a Noul probe; passing a Score probe should be a clean
     # click error, not a raw TypeError traceback.
-    probe_path = _write_probe(tmp_path, {
-        "name": "era", "version": 1, "type": "score", "instructions": "How old?", "criteria": ["young", "old"],
-    })
+    probe_path = _write_probe(
+        tmp_path,
+        {
+            "name": "era",
+            "version": 1,
+            "type": "score",
+            "instructions": "How old?",
+            "criteria": ["young", "old"],
+        },
+    )
     empty_fixture = tmp_path / "empty.jsonl"
     empty_fixture.write_text("")
 
@@ -459,10 +534,15 @@ def test_filter_dry_run_dedup_matches_the_real_run_ndjson_key_field(tmp_path):
     # A dry-run that used str()/repr() of the whole item as its render/key
     # instead would see the lines as distinct and wrongly emit two Asks.
     probe_path = _noul_probe_file(tmp_path)
-    input_lines = "\n".join([
-        json.dumps({"id": "shared", "extra": "one"}),
-        json.dumps({"id": "shared", "extra": "two"}),
-    ]) + "\n"
+    input_lines = (
+        "\n".join(
+            [
+                json.dumps({"id": "shared", "extra": "one"}),
+                json.dumps({"id": "shared", "extra": "two"}),
+            ]
+        )
+        + "\n"
+    )
 
     result = CliRunner().invoke(
         cli,
@@ -487,14 +567,19 @@ def test_filter_duplicate_lines_produce_one_result_per_input_line(tmp_path):
             item_question = probe.question.__class__(
                 instructions={"question": probe.question.instructions, "item": item_text}, criteria=None
             )
-            f.write(json.dumps({
-                "question_digest": digest(item_question),
-                "model": "jev-test",
-                "request_id": f"req-{item_text}",
-                "answer": answer_to_wire(NoulA(noul=0.9)),
-                "input_tokens": 5,
-                "output_tokens": 1,
-            }) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "question_digest": digest(item_question),
+                        "model": "jev-test",
+                        "request_id": f"req-{item_text}",
+                        "answer": answer_to_wire(NoulA(noul=0.9)),
+                        "input_tokens": 5,
+                        "output_tokens": 1,
+                    }
+                )
+                + "\n"
+            )
 
     result = CliRunner().invoke(
         cli,
@@ -572,9 +657,7 @@ def test_build_inline_probe_label_with_two_outcomes():
     from jephos.cli.main import _build_inline_probe
     from jephos.schema import ChoiceQ
 
-    probe = _build_inline_probe(
-        "label", "which team?", {"outcome": ("billing=payment issues", "technical=bugs or errors")}
-    )
+    probe = _build_inline_probe("label", "which team?", {"outcome": ("billing=payment issues", "technical=bugs or errors")})
     assert isinstance(probe.question, ChoiceQ)
     assert dict(probe.question.criteria) == {"billing": "payment issues", "technical": "bugs or errors"}
 
@@ -606,14 +689,19 @@ def test_filter_inline_question_no_probe_file_needed(tmp_path):
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(NoulA(noul=0.9)),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(NoulA(noul=0.9)),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
 
     result = CliRunner().invoke(
         cli,
@@ -639,14 +727,19 @@ def test_filter_with_probe_treats_the_lone_positional_as_input_path_not_a_questi
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(NoulA(noul=0.9)),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(NoulA(noul=0.9)),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
     input_path = tmp_path / "is this safe.txt"  # a file whose name reads like a question
     input_path.write_text("fix one\n")
 
@@ -661,9 +754,7 @@ def test_filter_with_probe_treats_the_lone_positional_as_input_path_not_a_questi
 
 def test_filter_true_false_ignored_error_when_given_with_probe(tmp_path):
     probe_path = _noul_probe_file(tmp_path)
-    result = CliRunner().invoke(
-        cli, ["filter", "--probe", str(probe_path), "--true", "a rename"], input="x\n"
-    )
+    result = CliRunner().invoke(cli, ["filter", "--probe", str(probe_path), "--true", "a rename"], input="x\n")
     assert result.exit_code == 2
 
 
@@ -672,7 +763,8 @@ def test_label_inline_question_with_outcomes_no_probe_file(tmp_path):
     from jephos.schema import ChoiceA, answer_to_wire, digest
 
     probe = Probe(
-        name="inline", version=0,
+        name="inline",
+        version=0,
         question=choice("which team?", {"billing": "payment issues", "technical": "bugs or errors"}),
     )
     item_question = probe.question.__class__(
@@ -681,20 +773,34 @@ def test_label_inline_question_with_outcomes_no_probe_file(tmp_path):
     )
     fixture_path = tmp_path / "fixture.jsonl"
     with open(fixture_path, "w") as f:
-        f.write(json.dumps({
-            "question_digest": digest(item_question),
-            "model": "jev-test",
-            "request_id": "req-1",
-            "answer": answer_to_wire(ChoiceA(choice="billing", confidence=0.9, probabilities={"billing": 0.9, "technical": 0.1})),
-            "input_tokens": 5,
-            "output_tokens": 1,
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(item_question),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(
+                        ChoiceA(choice="billing", confidence=0.9, probabilities={"billing": 0.9, "technical": 0.1})
+                    ),
+                    "input_tokens": 5,
+                    "output_tokens": 1,
+                }
+            )
+            + "\n"
+        )
 
     result = CliRunner().invoke(
         cli,
         [
-            "label", "--backend", "replay", "--replay-fixture", str(fixture_path),
-            "--outcome", "billing=payment issues", "--outcome", "technical=bugs or errors",
+            "label",
+            "--backend",
+            "replay",
+            "--replay-fixture",
+            str(fixture_path),
+            "--outcome",
+            "billing=payment issues",
+            "--outcome",
+            "technical=bugs or errors",
             "which team?",
         ],
         input="my invoice is wrong\n",
@@ -705,7 +811,225 @@ def test_label_inline_question_with_outcomes_no_probe_file(tmp_path):
 
 
 def test_label_errors_with_fewer_than_two_outcomes():
-    result = CliRunner().invoke(
-        cli, ["label", "--outcome", "billing=payment issues", "which team?"], input="x\n"
-    )
+    result = CliRunner().invoke(cli, ["label", "--outcome", "billing=payment issues", "which team?"], input="x\n")
     assert result.exit_code == 2
+
+
+# --- rank ---
+
+
+def _rank_fixture(tmp_path, choice_q, choice_answer, gate_records=()):
+    """gate_records: list of (NoulQ, NoulA) pairs, one journal line each,
+    all sharing choice_answer's request_id so token accounting matches a
+    real one-physical-request choice+gate call.
+    """
+    from jephos.schema import answer_to_wire, digest
+
+    fixture_path = tmp_path / "fixture.jsonl"
+    with open(fixture_path, "w") as f:
+        f.write(
+            json.dumps(
+                {
+                    "question_digest": digest(choice_q),
+                    "model": "jev-test",
+                    "request_id": "req-1",
+                    "answer": answer_to_wire(choice_answer),
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                }
+            )
+            + "\n"
+        )
+        for gate_q, gate_a in gate_records:
+            f.write(
+                json.dumps(
+                    {
+                        "question_digest": digest(gate_q),
+                        "model": "jev-test",
+                        "request_id": "req-1",
+                        "answer": answer_to_wire(gate_a),
+                        "input_tokens": 100,
+                        "output_tokens": 20,
+                    }
+                )
+                + "\n"
+            )
+    return fixture_path
+
+
+def test_rank_help_alias_dash_h():
+    result = CliRunner().invoke(cli, ["rank", "-h"])
+    assert result.exit_code == 0
+
+
+def test_rank_usage_error_when_neither_question_nor_probe_given():
+    result = CliRunner().invoke(cli, ["rank"], input="a\nb\n")
+    assert result.exit_code == 2
+
+
+def test_rank_dry_run_prints_compiled_asks_without_a_backend(tmp_path):
+    result = CliRunner().invoke(
+        cli,
+        ["rank", "which is best?", "--gate", "is any of these valid?", "--dry-run"],
+        input="fix one\nfix two\n",
+    )
+    assert result.exit_code == 0, result.output
+    lines = [json.loads(line) for line in result.stdout.strip().splitlines()]
+    assert lines[0]["key"] == "choice"
+    # The gate key carries the candidate set's digest too (see rank.py's
+    # build_asks) -- exact suffix aside, it must still be gate_0's own key.
+    assert lines[1]["key"].startswith("gate:gate_0:")
+    assert set(lines[0]["question"]["criteria"].values()) == {"fix one", "fix two"}
+
+
+def test_rank_replay_backend_orders_candidates_by_probability(tmp_path):
+    import hashlib
+
+    from jephos.schema import ChoiceA, ChoiceQ
+
+    candidates = ["the cache is stale", "a dependency was bumped", "the test is flaky"]
+    keys = {c: hashlib.sha256(c.encode()).hexdigest() for c in candidates}
+    choice_q = ChoiceQ(instructions="which cause is most likely?", criteria={keys[c]: c for c in candidates})
+    probabilities = {keys["the cache is stale"]: 0.29, keys["a dependency was bumped"]: 0.62, keys["the test is flaky"]: 0.09}
+    fixture_path = _rank_fixture(
+        tmp_path, choice_q, ChoiceA(choice=keys["a dependency was bumped"], confidence=0.7, probabilities=probabilities)
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        ["rank", "which cause is most likely?", "--backend", "replay", "--replay-fixture", str(fixture_path)],
+        input="\n".join(candidates) + "\n",
+    )
+    assert result.exit_code == 0, result.output
+    lines = [json.loads(line) for line in result.stdout.strip().splitlines()]
+    *ranked, summary = lines
+    assert [line["item"] for line in ranked] == ["a dependency was bumped", "the cache is stale", "the test is flaky"]
+    assert ranked[0]["probability"] == 0.62
+    assert "item" not in summary
+    assert summary["separation"] == pytest.approx(0.62 / 0.29)
+    assert summary["gate"] == {}
+
+
+def test_rank_gate_reports_alongside_separation(tmp_path):
+    import hashlib
+
+    from jephos.schema import ChoiceA, ChoiceQ, NoulA, NoulQ
+
+    candidates = ["a", "b"]
+    keys = {c: hashlib.sha256(c.encode()).hexdigest() for c in candidates}
+    choice_q = ChoiceQ(instructions="which is best?", criteria={keys[c]: c for c in candidates})
+    gate_q = NoulQ(instructions="is any of these valid?")
+    fixture_path = _rank_fixture(
+        tmp_path,
+        choice_q,
+        ChoiceA(choice=keys["a"], confidence=0.6, probabilities={keys["a"]: 0.6, keys["b"]: 0.4}),
+        gate_records=[(gate_q, NoulA(noul=0.88))],
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "rank",
+            "which is best?",
+            "--gate",
+            "is any of these valid?",
+            "--backend",
+            "replay",
+            "--replay-fixture",
+            str(fixture_path),
+        ],
+        input="a\nb\n",
+    )
+    assert result.exit_code == 0, result.output
+    *_ranked, summary = [json.loads(line) for line in result.stdout.strip().splitlines()]
+    assert summary["gate"] == {"gate_0": 0.88}
+
+
+def test_rank_logs_a_run_summary_by_default(tmp_path, caplog):
+    import hashlib
+
+    from jephos.schema import ChoiceA, ChoiceQ
+
+    candidates = ["a", "b"]
+    keys = {c: hashlib.sha256(c.encode()).hexdigest() for c in candidates}
+    choice_q = ChoiceQ(instructions="which is best?", criteria={keys[c]: c for c in candidates})
+    fixture_path = _rank_fixture(
+        tmp_path, choice_q, ChoiceA(choice=keys["a"], confidence=0.6, probabilities={keys["a"]: 0.6, keys["b"]: 0.4})
+    )
+
+    with caplog.at_level("INFO"):
+        result = CliRunner().invoke(
+            cli, ["rank", "which is best?", "--backend", "replay", "--replay-fixture", str(fixture_path)], input="a\nb\n"
+        )
+    assert result.exit_code == 0, result.output
+    assert any("1 request(s)" in r.message for r in caplog.records)
+
+
+def test_rank_strict_flag_exits_nonzero_when_the_choice_judgment_fails(tmp_path):
+    empty_fixture = tmp_path / "empty.jsonl"
+    empty_fixture.write_text("")
+
+    result = CliRunner().invoke(
+        cli,
+        ["rank", "which is best?", "--backend", "replay", "--replay-fixture", str(empty_fixture), "--strict"],
+        input="a\nb\n",
+    )
+    assert result.exit_code == 1
+
+
+def test_rank_without_strict_exits_zero_even_when_the_choice_judgment_fails(tmp_path):
+    empty_fixture = tmp_path / "empty.jsonl"
+    empty_fixture.write_text("")
+
+    result = CliRunner().invoke(
+        cli, ["rank", "which is best?", "--backend", "replay", "--replay-fixture", str(empty_fixture)], input="a\nb\n"
+    )
+    assert result.exit_code == 0
+    # The choice failed, so no candidate lines -- only the gate/separation summary (both empty/None here).
+    (summary,) = [json.loads(line) for line in result.stdout.strip().splitlines()]
+    assert summary == {"gate": {}, "separation": None}
+
+
+def test_rank_wrong_probe_type_is_a_clean_error_not_a_traceback(tmp_path):
+    probe_path = _noul_probe_file(tmp_path)  # a Noul probe, not a Choice one
+    result = CliRunner().invoke(cli, ["rank", "--probe", str(probe_path)], input="a\nb\n")
+    assert result.exit_code == 1
+    assert "Choice probe" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_rank_probe_with_non_empty_criteria_is_a_clean_error_not_a_traceback(tmp_path):
+    probe_path = _write_probe(
+        tmp_path,
+        {
+            "name": "bad",
+            "version": 1,
+            "type": "choice",
+            "instructions": "which is best?",
+            "criteria": {"a": "desc"},
+        },
+    )
+    result = CliRunner().invoke(cli, ["rank", "--probe", str(probe_path)], input="a\nb\n")
+    assert result.exit_code == 1
+    assert "criteria" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_build_inline_rank_probe_has_empty_criteria():
+    from jephos.cli.main import _build_inline_rank_probe
+    from jephos.schema import ChoiceQ
+
+    probe = _build_inline_rank_probe("which is best?")
+    assert isinstance(probe.question, ChoiceQ)
+    assert dict(probe.question.criteria) == {}
+    assert probe.question.instructions == "which is best?"
+
+
+def test_build_inline_gate_probes_builds_one_noul_probe_per_text():
+    from jephos.cli.main import _build_inline_gate_probes
+    from jephos.schema import NoulQ
+
+    probes = _build_inline_gate_probes(("is this valid?", "does this need review?"))
+    assert [p.question.instructions for p in probes] == ["is this valid?", "does this need review?"]
+    assert all(isinstance(p.question, NoulQ) for p in probes)
+    assert len({p.name for p in probes}) == 2  # distinct names, so build_asks's dup-name check never fires here

@@ -139,6 +139,110 @@ def test_cache_key_changes_when_model_id_changes():
     assert a != b
 
 
+def test_ask_probe_overrides_batch_probe_for_cache_correctness():
+    """An Ask may carry its own probe, distinct from the batch-level probe
+    passed to run_judgments (rank's shape: a Choice ask plus gate asks, each
+    tagged with its own probe, in one call). The cache key for such an ask
+    must reflect ITS OWN probe, not the batch-level one -- otherwise two
+    different per-ask probes reusing the same ask.key collide on one entry.
+    """
+    batch_probe = _probe(version=1)  # an unrelated probe, standing in for rank's ranking probe
+    gate_v1 = Probe(name="needs_action", version=1, question=score("act now?", ["no", "yes"]))
+    gate_v2 = Probe(name="needs_action", version=2, question=score("act now?!", ["no", "yes"]))
+    ask_question = ScoreQ(instructions="act now?", criteria=["no", "yes"])
+
+    backend = DeterministicBackend()
+    cache = InMemoryCache()
+
+    first = run_judgments([Ask(key="gate", question=ask_question, probe=gate_v1)], batch_probe, backend=backend, cache=cache)
+    assert first.requests == 1
+
+    second = run_judgments([Ask(key="gate", question=ask_question, probe=gate_v2)], batch_probe, backend=backend, cache=cache)
+    # Same ask.key ("gate") and the same batch-level probe, but a DIFFERENT
+    # per-ask probe (version bumped) -- must be a fresh request, not a cache
+    # hit silently reusing gate_v1's stale answer.
+    assert second.cache_hits == 0
+    assert second.requests == 1
+    assert backend.calls == 2
+
+    # And a THIRD call reusing gate_v1 (the first call's own probe) must be a
+    # cache hit -- proving the first call's cache WRITE was itself correctly
+    # keyed by gate_v1, not by batch_probe. Without this, a broken
+    # write-through could store everything under batch_probe's key and the
+    # two assertions above would still pass (gate_v1's and gate_v2's lookups
+    # would simply both miss the wrong stored key), leaving the write path
+    # completely unverified.
+    third = run_judgments([Ask(key="gate", question=ask_question, probe=gate_v1)], batch_probe, backend=backend, cache=cache)
+    assert third.cache_hits == 1
+    assert backend.calls == 2  # no new request
+
+
+def test_up_front_cache_lookup_computes_keys_from_each_ask_own_probe():
+    """The Sequence[Ask] up-front lookup inside stream_judgments (taken when
+    the whole input is known ahead of time and the cache is already warm) is
+    a separate code path from _run_pack's per-pack lookup and needs the same
+    fix independently. This can't be proven via hit/miss/request counts the
+    way test_ask_probe_overrides_batch_probe_for_cache_correctness does:
+    _run_pack's own per-pack lookup is a complete backstop for any ask that
+    survives the up-front filter (it runs again regardless, since stats.model
+    is already known), so a broken up-front lookup that merely computes the
+    wrong key still produces the exact same cache_hits/requests/backend.calls
+    as a correct one -- _run_pack catches what the up-front lookup misses,
+    silently. The only way to observe the up-front lookup's own computation
+    is to inspect the keys it actually passes to cache.get_many, which is
+    what this test does with a spy cache.
+    """
+    batch_probe = _probe(version=1)
+    gate = Probe(name="needs_action", version=7, question=score("act now?", ["no", "yes"]))
+    ask_question = ScoreQ(instructions="act now?", criteria=["no", "yes"])
+
+    class _SpyCache:
+        model_id = "jev-test"
+
+        def __init__(self):
+            self.lookups: list[list[str]] = []
+
+        async def get_many(self, keys):
+            self.lookups.append(list(keys))
+            return {}  # never a hit, so both the up-front check and _run_pack's own run and get recorded
+
+        async def set_many(self, items):
+            pass
+
+    cache = _SpyCache()
+    run_judgments(
+        [Ask(key="gate", question=ask_question, probe=gate)],
+        batch_probe,
+        backend=DeterministicBackend(model="jev-test"),
+        cache=cache,
+    )
+
+    expected_key = cache_key("jev-test", gate, "gate")
+    wrong_key = cache_key("jev-test", batch_probe, "gate")
+    assert any(expected_key in lookup for lookup in cache.lookups)
+    assert not any(wrong_key in lookup for lookup in cache.lookups)
+
+
+def test_journal_records_the_ask_own_probe_not_the_batch_level_one(tmp_path):
+    batch_probe = _probe(version=1)
+    gate = Probe(name="needs_action", version=3, question=score("act now?", ["no", "yes"]))
+    ask_question = ScoreQ(instructions="act now?", criteria=["no", "yes"])
+    journal_path = tmp_path / "journal.jsonl"
+
+    run_judgments(
+        [Ask(key="gate", question=ask_question, probe=gate)],
+        batch_probe,
+        backend=DeterministicBackend(),
+        cache=InMemoryCache(),
+        journal_path=journal_path,
+    )
+
+    with open(journal_path) as f:
+        line = json.loads(f.readline())
+    assert line["probe_name"] == "needs_action"
+    assert line["probe_version"] == 3
+
+
 def test_journal_writes_one_line_per_judgment_and_replays_to_identical_results():
     asks = _asks(7)
     backend = DeterministicBackend()
@@ -391,9 +495,10 @@ async def test_stream_judgments_checks_cache_per_micro_batch():
 
         cache = InMemoryCache()
         backend = ReplayBackend(fixture_path)
-        async with stream_judgments(
-            _as_async_iter(asks), _probe(), backend=backend, cache=cache, pack_size=10
-        ) as (stats, results):
+        async with stream_judgments(_as_async_iter(asks), _probe(), backend=backend, cache=cache, pack_size=10) as (
+            stats,
+            results,
+        ):
             async for _key, _answer in results:
                 pass
         assert stats.requests == 1
@@ -401,9 +506,10 @@ async def test_stream_judgments_checks_cache_per_micro_batch():
         # second stream, same cache, SMALLER pack_size so multiple packs each do
         # their own cache lookup: every item still comes from cache, no backend call
         second_backend = ReplayBackend(fixture_path)
-        async with stream_judgments(
-            _as_async_iter(asks), _probe(), backend=second_backend, cache=cache, pack_size=2
-        ) as (stats2, results2):
+        async with stream_judgments(_as_async_iter(asks), _probe(), backend=second_backend, cache=cache, pack_size=2) as (
+            stats2,
+            results2,
+        ):
             hits = [pair async for pair in results2]
         assert stats2.cache_hits == 5
         assert stats2.requests == 0
@@ -452,9 +558,13 @@ async def test_stream_judgments_closes_cleanly_on_an_early_break():
     with tempfile.TemporaryDirectory() as tmp:
         journal_path = Path(tmp) / "journal.jsonl"
         first_key = None
-        async with stream_judgments(
-            asks, _probe(), backend=backend, cache=cache, pack_size=1, journal_path=journal_path
-        ) as (_stats, results), contextlib.aclosing(results):
+        async with (
+            stream_judgments(asks, _probe(), backend=backend, cache=cache, pack_size=1, journal_path=journal_path) as (
+                _stats,
+                results,
+            ),
+            contextlib.aclosing(results),
+        ):
             async for key, _answer in results:
                 first_key = key
                 break  # early exit while other packs are still in flight
@@ -487,9 +597,10 @@ async def test_stream_judgments_populates_an_externally_supplied_stats_object():
     backend = DeterministicBackend()
     external_stats = RunStats()
 
-    async with stream_judgments(
-        asks, _probe(), backend=backend, cache=InMemoryCache(), pack_size=5, stats=external_stats
-    ) as (stats, results):
+    async with stream_judgments(asks, _probe(), backend=backend, cache=InMemoryCache(), pack_size=5, stats=external_stats) as (
+        stats,
+        results,
+    ):
         assert stats is external_stats
         async for _key, _answer in results:
             pass
