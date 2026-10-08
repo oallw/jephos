@@ -3,7 +3,6 @@
 What jephos's filter() gets for free that this loop does not:
 - packing: 15 requests here vs. 3 in dependency_fixes.py at pack_size=5
   (question-carried payload; see orchestration.runner)
-- caching: a repeated fix in the input pays for a second request here
 - split-on-failure: one bad request here loses that fix's judgment outright,
   with nothing else attempted; filter() isolates a failing item instead of
   losing a whole batch to it

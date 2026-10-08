@@ -4,7 +4,7 @@
 
 _Early work in progress_
 
-Jev answers one small judgment in ~100ms for about $0.00004. Most real problems need thousands of them, and the interesting part is what you do with the answers: packing judgments into few requests, caching them against a pinned model version, and turning noisy per-item answers into a structure you can act on.
+Jev answers one small judgment in ~100ms for about $0.00004. Most real problems need thousands of them, and the interesting part is what you do with the answers: packing judgments into few requests, scheduling and dispatching those requests efficiently, and turning noisy per-item answers into a structure you can act on.
 
 jephos names those patterns and implements them:
 
@@ -18,7 +18,7 @@ jephos names those patterns and implements them:
 | `minimize` | shrink a misbehaving input to the part that actually decides it |
 | `search`   | walk a tree to the right leaf |
 
-Each one handles the parts that are tedious to get right every time: request packing, caching keyed on the resolved model version so a version bump gives you a dirty set instead of silent staleness, resuming a run that died at 80%, and reporting where the structure it built is untrustworthy.
+Each one handles the parts that are tedious to get right every time: request packing, concurrency-aware scheduling, split-on-failure so one bad item doesn't lose a whole batch, and reporting where the structure it built is untrustworthy.
 
 ## Command line
 
@@ -40,7 +40,7 @@ $ jephos filter "does this need billing team attention?" tickets.txt
 {"item": "customer says billing is broken", "kept": true, "noul": 0.75}
 {"item": "customer says app crashes on login", "kept": false, "noul": 0.11}
 {"item": "customer wants a refund for a duplicate charge", "kept": true, "noul": 0.92}
-1 request(s), 0 cache hit(s), 3 judgment(s), 359 in / 55 out tokens, 0.57s
+1 request(s), 3 judgment(s), 359 in / 55 out tokens, 0.57s
 ```
 
 `cat tickets.txt | jephos filter "..."` reads the same way from stdin. Stdout carries results only — the trailing `N request(s), ...` line goes to stderr, so it's always safe to pipe stdout straight into `jq` or another tool without redirecting anything away.
@@ -62,7 +62,7 @@ $ jephos label "which team should handle this?" \
 {"confidence": 0.41, "item": "customer says billing is broken", "outcome": "billing"}
 {"confidence": 1.0, "item": "customer says app crashes on login", "outcome": "technical"}
 {"confidence": 1.0, "item": "customer wants a refund for a duplicate charge", "outcome": "billing"}
-1 request(s), 0 cache hit(s), 3 judgment(s), 503 in / 90 out tokens, 0.57s
+1 request(s), 3 judgment(s), 503 in / 90 out tokens, 0.57s
 ```
 
 `rank` takes a question and puts the candidates in order by how well each answers it — useful where several candidates are plausible and none is obviously *the* answer, like triaging which of a few root causes actually explains a failure:
@@ -79,7 +79,7 @@ $ jephos rank "the build log shows a different package version being resolved th
 {"item": "a dependency was bumped", "probability": 0.49}
 {"item": "the test is flaky", "probability": 0.0}
 {"gate": {}, "separation": 1.04}
-1 request(s), 0 cache hit(s), 1 judgment(s), 516 in / 259 out tokens, 0.24s
+1 request(s), 1 judgment(s), 516 in / 259 out tokens, 0.24s
 ```
 
 The last line carries `separation` (top probability over second — how decisive the pick is) and `gate`, which stays empty unless `--gate` names one or more absolute yes/no questions to check alongside the ranking (`--gate "does any of these actually explain the failure?"`), all in the same request.

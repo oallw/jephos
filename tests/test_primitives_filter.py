@@ -9,20 +9,15 @@ from support import DeterministicBackend
 from jephos.backend.base import Limits
 from jephos.orchestration.runner import Ask, RunStats
 from jephos.primitives.filter import FilteredItem, FilterResult, build_asks, filter, filter_stream, route_answers
-from jephos.probe import Probe, noul, score
-from jephos.schema import NoulA
+from jephos.schema import NoulA, noul, score
 
 
-def _probe() -> Probe:
-    return Probe(name="is_safe_fix", version=1, question=noul("Is this fix safe to apply automatically?"))
+def _question():
+    return noul("Is this fix safe to apply automatically?")
 
 
-def _probe_with_criteria() -> Probe:
-    return Probe(
-        name="is_safe_fix",
-        version=1,
-        question=noul("Is this fix safe to apply automatically?", true="mechanical rename only", false="changes behavior"),
-    )
+def _question_with_criteria():
+    return noul("Is this fix safe to apply automatically?", true="mechanical rename only", false="changes behavior")
 
 
 class _NeverCalledBackend:
@@ -32,36 +27,18 @@ class _NeverCalledBackend:
         raise AssertionError("backend must not be called when the probe is rejected")
 
 
-class _NoHitCache:
-    """A Cache that never returns a hit, so a re-sent Ask always reaches the
-    backend. Used to make test_filter_stream_handles_a_late_duplicate_...
-    actually distinguish "the late duplicate was answered from
-    groups.done" from "a second Ask went out but the run's own cache
-    absorbed it" — with the default cache, both look identical from
-    backend.calls alone.
-    """
-
-    async def get_many(self, keys):
-        return {}
-
-    async def set_many(self, items):
-        pass
-
-
 def test_build_asks_rejects_a_non_noul_probe():
-    score_probe = Probe(name="era", version=1, question=score("How old-sounding is this name?", ["young", "old"]))
-    with pytest.raises(TypeError, match="Noul probe"):
-        build_asks(["x"], score_probe)
+    with pytest.raises(TypeError, match="Noul question"):
+        build_asks(["x"], score("How old-sounding is this name?", ["young", "old"]))
 
 
 def test_filter_rejects_a_non_noul_probe():
-    score_probe = Probe(name="era", version=1, question=score("How old-sounding is this name?", ["young", "old"]))
-    with pytest.raises(TypeError, match="Noul probe"):
-        filter(["x"], score_probe, backend=_NeverCalledBackend())
+    with pytest.raises(TypeError, match="Noul question"):
+        filter(["x"], score("How old-sounding is this name?", ["young", "old"]), backend=_NeverCalledBackend())
 
 
 def test_build_asks_is_pure_no_backend_or_io_involved():
-    asks, groups = build_asks(["fix_a", "fix_a", "fix_b"], _probe())
+    asks, groups = build_asks(["fix_a", "fix_a", "fix_b"], _question())
 
     assert isinstance(asks, list)
     assert all(isinstance(a, Ask) for a in asks)
@@ -71,13 +48,13 @@ def test_build_asks_is_pure_no_backend_or_io_involved():
 
 
 def test_build_asks_sends_the_combined_question_and_item_as_instructions():
-    probe = _probe_with_criteria()
-    asks, _groups = build_asks(["rename foo to bar"], probe)
+    question = _question_with_criteria()
+    asks, _groups = build_asks(["rename foo to bar"], question)
 
     assert len(asks) == 1
     sent = asks[0].question
-    assert sent.instructions == {"question": probe.question.instructions, "item": "rename foo to bar"}
-    assert sent.criteria == probe.question.criteria
+    assert sent.instructions == {"question": question.instructions, "item": "rename foo to bar"}
+    assert sent.criteria == question.criteria
 
 
 def test_route_answers_partitions_by_threshold():
@@ -96,7 +73,7 @@ def test_route_answers_partitions_by_threshold():
 
 
 def test_route_answers_excludes_items_missing_from_answers():
-    _asks, groups = build_asks(["fix_a"], _probe())
+    _asks, groups = build_asks(["fix_a"], _question())
 
     routed = route_answers(groups, {})  # nothing answered (e.g. a failed judgment)
 
@@ -106,8 +83,8 @@ def test_route_answers_excludes_items_missing_from_answers():
 
 
 def test_route_answers_is_pure_and_composes_with_build_asks():
-    probe = _probe()
-    asks, groups = build_asks(["fix_a", "fix_b"], probe)
+    question = _question()
+    asks, groups = build_asks(["fix_a", "fix_b"], question)
 
     # A caller with their own scheduling (no orchestration.runner, no
     # backend) could produce these answers however it likes; route_answers
@@ -123,7 +100,7 @@ def test_route_answers_is_pure_and_composes_with_build_asks():
 def test_filter_deduplicates_identical_items_into_one_judgment():
     backend = DeterministicBackend()
 
-    result = filter(["fix_a", "fix_a", "fix_a"], _probe(), backend=backend)
+    result = filter(["fix_a", "fix_a", "fix_a"], _question(), backend=backend)
 
     assert backend.calls == 1
     _state, questions = backend.received[0]
@@ -138,7 +115,7 @@ def test_filter_uses_custom_render_and_key():
     backend = DeterministicBackend()
     items = [("id1", "aaa"), ("id2", "aaaaaaaaaa")]
 
-    result = filter(items, _probe(), render=lambda item: item[1], key=lambda item: item[0], backend=backend)
+    result = filter(items, _question(), render=lambda item: item[1], key=lambda item: item[0], backend=backend)
 
     assert backend.calls == 1
     assert set(result.noul) == set(items)
@@ -148,7 +125,7 @@ def test_filter_writes_a_journal_when_journal_path_is_given(tmp_path):
     import json
 
     journal_path = tmp_path / "journal.jsonl"
-    filter(["fix_a", "fix_b"], _probe(), backend=DeterministicBackend(), journal_path=journal_path)
+    filter(["fix_a", "fix_b"], _question(), backend=DeterministicBackend(), journal_path=journal_path)
 
     with open(journal_path) as f:
         lines = [json.loads(line) for line in f]
@@ -158,7 +135,7 @@ def test_filter_writes_a_journal_when_journal_path_is_given(tmp_path):
 def test_filter_empty_items_is_a_fast_path_no_journal_file_zero_wall_time(tmp_path):
     journal_path = tmp_path / "journal.jsonl"
 
-    result = filter([], _probe(), backend=_NeverCalledBackend(), journal_path=journal_path)
+    result = filter([], _question(), backend=_NeverCalledBackend(), journal_path=journal_path)
 
     assert result.kept == []
     assert result.discarded == []
@@ -172,7 +149,7 @@ def test_filter_partitions_kept_and_discarded_self_consistently_with_noul():
     backend = DeterministicBackend()
     items = ["fix_a", "fix_bcdefgh", "fix_ijklmnopqrst"]
 
-    result = filter(items, _probe(), backend=backend)
+    result = filter(items, _question(), backend=backend)
 
     assert isinstance(result, FilterResult)
     assert set(result.kept) | set(result.discarded) == set(items)
@@ -187,8 +164,8 @@ def test_filter_custom_threshold_changes_partitioning():
     backend = DeterministicBackend()
     items = ["fix_a", "fix_bcdefgh", "fix_ijklmnopqrst"]
 
-    keep_all = filter(items, _probe(), backend=backend, threshold=0.0)
-    discard_all = filter(items, _probe(), backend=backend, threshold=1.1)
+    keep_all = filter(items, _question(), backend=backend, threshold=0.0)
+    discard_all = filter(items, _question(), backend=backend, threshold=1.1)
 
     assert set(keep_all.kept) == set(items)
     assert keep_all.discarded == []
@@ -201,7 +178,7 @@ async def test_filter_stream_yields_one_result_per_item():
     backend = DeterministicBackend()
     items = ["fix_a", "fix_bcdefgh", "fix_ijklmnopqrst"]
 
-    results = [r async for r in filter_stream(items, _probe(), backend=backend)]
+    results = [r async for r in filter_stream(items, _question(), backend=backend)]
 
     assert {r.item for r in results} == set(items)
     assert all(isinstance(r, FilteredItem) for r in results)
@@ -214,7 +191,7 @@ async def test_filter_stream_emits_one_result_per_duplicate_item_not_deduped_in_
     backend = DeterministicBackend()
     items = ["fix_a", "fix_a", "fix_a"]
 
-    results = [r async for r in filter_stream(items, _probe(), backend=backend)]
+    results = [r async for r in filter_stream(items, _question(), backend=backend)]
 
     assert len(results) == 3  # one output per input item, even though it's one judgment
     assert backend.calls == 1
@@ -226,10 +203,12 @@ async def test_filter_stream_handles_a_late_duplicate_arriving_after_its_answer_
     # A plain sleep() here would race DEFAULT_IDLE_TIMEOUT (also 0.05s): the
     # duplicate could land in time to be batched into the *same* pack as the
     # original, in which case backend.calls stays 1 even if the done-check
-    # in build_asks_stream is missing entirely (see _NoHitCache above for
-    # the other half of that gap). An Event set only once the first result
-    # has actually streamed out removes the race: the duplicate cannot
-    # arrive until after the first judgment's backend call has completed.
+    # in build_asks_stream is missing entirely. An Event set only once the
+    # first result has actually streamed out removes the race: the
+    # duplicate cannot arrive until after the first judgment's backend call
+    # has completed. With no cache at all, a genuine second Ask for the
+    # same key always reaches the backend for real, so backend.calls == 1
+    # only holds if the done-check actually worked.
     first_streamed = anyio.Event()
 
     async def source():
@@ -237,12 +216,8 @@ async def test_filter_stream_handles_a_late_duplicate_arriving_after_its_answer_
         await first_streamed.wait()
         yield "fix_a"
 
-    # _NoHitCache (not the default InMemoryCache filter_stream would build
-    # itself) so backend.calls actually proves the late duplicate was
-    # answered from groups.done rather than merely landing on a warm cache:
-    # a second Ask for the same key would be a guaranteed miss here.
     results = []
-    async for r in filter_stream(source(), _probe(), backend=backend, cache=_NoHitCache()):
+    async for r in filter_stream(source(), _question(), backend=backend):
         results.append(r)
         first_streamed.set()
 
@@ -256,13 +231,13 @@ async def test_filter_stream_populates_an_externally_supplied_stats_object():
     # filter_stream itself yields plain FilteredItem results, not a (stats,
     # results) tuple like stream_judgments -- an external RunStats, passed
     # in and mutated in place, is how a caller (the CLI) still gets a final
-    # requests/cache-hits/tokens summary without changing filter_stream's
+    # requests/tokens summary without changing filter_stream's
     # AsyncIterator return shape for every other caller.
     backend = DeterministicBackend()
     items = ["fix_a", "fix_bcdefgh", "fix_ijklmnopqrst"]
     external_stats = RunStats()
 
-    results = [r async for r in filter_stream(items, _probe(), backend=backend, stats=external_stats)]
+    results = [r async for r in filter_stream(items, _question(), backend=backend, stats=external_stats)]
 
     assert len(results) == 3
     assert external_stats.judgments == 3
@@ -271,16 +246,16 @@ async def test_filter_stream_populates_an_externally_supplied_stats_object():
 
 @pytest.mark.anyio
 async def test_filter_stream_rejects_a_non_noul_probe_before_any_request():
-    score_probe = Probe(name="era", version=1, question=score("How old-sounding is this name?", ["young", "old"]))
-
-    with pytest.raises(TypeError, match="Noul probe"):
-        async for _ in filter_stream(["x"], score_probe, backend=_NeverCalledBackend()):
+    with pytest.raises(TypeError, match="Noul question"):
+        async for _ in filter_stream(
+            ["x"], score("How old-sounding is this name?", ["young", "old"]), backend=_NeverCalledBackend()
+        ):
             pass
 
 
 @pytest.mark.anyio
 async def test_filter_stream_on_empty_input_yields_nothing():
-    results = [r async for r in filter_stream([], _probe(), backend=DeterministicBackend())]
+    results = [r async for r in filter_stream([], _question(), backend=DeterministicBackend())]
     assert results == []
 
 
@@ -297,7 +272,7 @@ async def test_filter_stream_closes_cleanly_on_early_aclose():
     # later (or only under -W error, or not at all in a normal run).
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        stream = filter_stream(items, _probe(), backend=backend, pack_size=1)
+        stream = filter_stream(items, _question(), backend=backend, pack_size=1)
         async with contextlib.aclosing(stream):
             first = await anext(stream)
         del stream

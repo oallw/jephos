@@ -1,12 +1,8 @@
 """Packs judgments, gates concurrency, and drives them through a backend.
 
-Pipeline: judgments -> CACHE LOOKUP (once up front for a known Sequence, per
-pack for an unbounded source) -> pack misses -> concurrency gate ->
-backend.ask -> journal -> cache write-through -> merge. See stream_judgments's
-docstring for why the lookup timing splits on input shape like that, and for
-how it squares with model_id being unknowable before any response exists.
-Caching (orchestration.cache) and journaling (orchestration.journal) are
-their own modules; this one only orchestrates.
+Pipeline: judgments -> pack -> concurrency gate -> backend.ask -> journal ->
+merge. Journaling (orchestration.journal) is its own module; this one only
+orchestrates.
 """
 
 from __future__ import annotations
@@ -22,9 +18,7 @@ from pathlib import Path
 import anyio
 
 from jephos.backend.base import Backend
-from jephos.orchestration.cache import Cache, cache_key
 from jephos.orchestration.journal import Journal
-from jephos.probe import Probe
 from jephos.schema import Answer, JSONContent, Question
 
 logger = logging.getLogger(__name__)
@@ -42,24 +36,27 @@ class Ask:
     pack of N questions" happens there, not here; this module only runs
     whatever Asks it is given.
 
-    `probe` optionally overrides the probe used for THIS ask's cache key
-    and journal entry, falling back to whatever probe the caller passed to
-    stream_judgments/run_judgments_async when unset. Every Ask in a batch
-    normally shares one implicit probe; an Ask that sets its own is for a
-    caller mixing asks built from genuinely different probes into one
-    physical request.
+    `probe_name`/`probe_version` optionally override the name/version this
+    ask's judgment is attributed to in the journal, falling back to
+    whatever the enclosing run_judgments_async/stream_judgments call was
+    given when unset (`None` on either field means "use the call's own").
+    Every Ask in a batch normally shares one implicit name/version; an Ask
+    that sets its own is for a caller mixing asks attributed to genuinely
+    different probes into one physical request (rank's shape: one Choice
+    ask plus one Noul ask per gate, each needing its own journal
+    name).
     """
 
     key: str
     question: Question
-    probe: Probe | None = None
+    probe_name: str | None = None
+    probe_version: int | None = None
 
 
 @dataclass(frozen=True)
 class RunResult:
     answers: Mapping[str, Answer]
     requests: int
-    cache_hits: int
     judgments: int
     input_tokens: int
     output_tokens: int
@@ -75,9 +72,7 @@ class RunStats:
     returned.
     """
 
-    model: str | None = None
     requests: int = 0
-    cache_hits: int = 0
     judgments: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
@@ -88,7 +83,6 @@ class RunStats:
         return RunResult(
             answers=dict(answers),
             requests=self.requests,
-            cache_hits=self.cache_hits,
             judgments=self.judgments,
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
@@ -124,72 +118,63 @@ async def _pack(
 
 async def _ask_with_split(
     pack: list[Ask],
-    probe: Probe,
+    name: str | None,
+    version: int,
     state: JSONContent,
     backend: Backend,
     journal: Journal,
     stats: RunStats,
     limiter: anyio.CapacityLimiter,
-) -> tuple[dict[str, Answer], str | None]:
+) -> dict[str, Answer]:
     # A failing pack is halved and retried recursively, not resent as-is, so
     # one bad item can't poison the rest; a failing pack of one is recorded.
     names = {f"i{i}": ask for i, ask in enumerate(pack)}
     started = time.monotonic()
     try:
         async with limiter:
-            result = await backend.ask(state, {name: ask.question for name, ask in names.items()})
+            result = await backend.ask(state, {n: ask.question for n, ask in names.items()})
     except Exception as exc:  # noqa: BLE001 - Backend is a Protocol; any implementation may raise anything here
         if len(pack) == 1:
             logger.warning("judgment %r failed: %r", pack[0].key, exc)
             stats.failed.append(pack[0].key)
-            return {}, None
+            return {}
         mid = len(pack) // 2
-        left, left_model = await _ask_with_split(pack[:mid], probe, state, backend, journal, stats, limiter)
-        right, right_model = await _ask_with_split(pack[mid:], probe, state, backend, journal, stats, limiter)
-        return {**left, **right}, left_model or right_model
+        left = await _ask_with_split(pack[:mid], name, version, state, backend, journal, stats, limiter)
+        right = await _ask_with_split(pack[mid:], name, version, state, backend, journal, stats, limiter)
+        return {**left, **right}
 
     latency = time.monotonic() - started
     stats.requests += 1
     stats.input_tokens += result.input_tokens or 0
     stats.output_tokens += result.output_tokens or 0
     answers: dict[str, Answer] = {}
-    for name, ask in names.items():
-        answer = result.answers[name]
+    for n, ask in names.items():
+        answer = result.answers[n]
         answers[ask.key] = answer
-        journal.write(ask.key, ask.question, ask.probe or probe, answer, result, latency)
-    return answers, result.model
+        journal.write(
+            ask.question,
+            ask.probe_name if ask.probe_name is not None else name,
+            ask.probe_version if ask.probe_version is not None else version,
+            answer,
+            result,
+            latency,
+        )
+    return answers
 
 
 async def _run_pack(
     pack: list[Ask],
-    probe: Probe,
+    name: str | None,
+    version: int,
     state: JSONContent,
     backend: Backend,
-    cache: Cache,
     journal: Journal,
     limiter: anyio.CapacityLimiter,
     stats: RunStats,
     results_send: anyio.streams.memory.MemoryObjectSendStream[tuple[str, Answer]],
 ) -> None:
     async with results_send:
-        misses = pack
-        if stats.model is not None:
-            keys = [cache_key(stats.model, ask.probe or probe, ask.key) for ask in pack]
-            hits = await cache.get_many(keys)
-            misses = [ask for ask, k in zip(pack, keys, strict=True) if k not in hits]
-            for ask, k in zip(pack, keys, strict=True):
-                if k in hits:
-                    stats.cache_hits += 1
-                    with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
-                        await results_send.send((ask.key, hits[k]))
-        if not misses:
-            return
-        answers, model = await _ask_with_split(misses, probe, state, backend, journal, stats, limiter)
-        if model is not None:
-            stats.model = model
-            if answers:
-                probes_by_key = {ask.key: (ask.probe or probe) for ask in misses}
-                await cache.set_many({cache_key(model, probes_by_key[key], key): answer for key, answer in answers.items()})
+        answers = await _ask_with_split(pack, name, version, state, backend, journal, stats, limiter)
         for key, answer in answers.items():
             with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
                 await results_send.send((key, answer))
@@ -207,17 +192,17 @@ async def _as_async_iterable(asks: Sequence[Ask] | AsyncIterable[Ask]) -> AsyncI
 @contextlib.asynccontextmanager
 async def stream_judgments(
     asks: Sequence[Ask] | AsyncIterable[Ask],
-    probe: Probe,
     *,
     backend: Backend,
-    cache: Cache,
+    name: str | None = None,
+    version: int = 0,
     state: JSONContent = "",
     pack_size: int = 25,
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     journal_path: str | Path | None = None,
     stats: RunStats | None = None,
 ) -> AsyncIterator[tuple[RunStats, AsyncIterator[tuple[str, Answer]]]]:
-    """Run every Ask through backend, packed and cached, yielding results as packs complete.
+    """Run every Ask through backend, packed, yielding results as packs complete.
 
     Use as `async with stream_judgments(...) as (stats, results): async for
     key, answer in results: ...`. `stats` is safe to read at any point
@@ -231,54 +216,9 @@ async def stream_judgments(
     contextlib.aclosing) cancels whatever is still in flight rather than
     running the rest of the input to completion — the point of streaming
     is that a consumer like `| head -1` doesn't pay for work nobody reads.
-
-    Cache lookup timing depends on whether the whole input is known ahead of
-    time. A `Sequence[Ask]` (what run_judgments_async/filter/label and their
-    sync forms pass) gets one `cache.get_many` up front, same as before this
-    module streamed at all: every hit goes straight into the results stream,
-    only misses reach the packer. An `AsyncIterable[Ask]` (the CLI's
-    streaming stdin, or filter_stream's/label_stream's own internal
-    MemoryObjectReceiveStream) can't be looked up all at once before it's
-    fully known, so that path still does one `cache.get_many` per pack, as
-    each pack forms. `model_id`, when carried (InMemoryCache does), is a
-    best-effort memo of the last resolved model_id seen — not part of the
-    Cache protocol, but without it a second call sharing the cache could
-    never look anything up (model_id isn't knowable before a response
-    exists), including for the Sequence up-front lookup above.
     """
     if stats is None:
-        stats = RunStats(model=getattr(cache, "model_id", None))
-    elif stats.model is None:
-        stats.model = getattr(cache, "model_id", None)
-
-    # Resolve the up-front cache lookup (if any) before creating the journal
-    # or any anyio streams below — cache.get_many is an await, and if it
-    # raises (or is cancelled) with those resources already open, nothing
-    # past this point runs to close them. Doing it first means a failure
-    # here leaves nothing to clean up.
-    known_hits: list[tuple[str, Answer]] = []
-    feed_source: Sequence[Ask] | AsyncIterable[Ask] = asks
-    if isinstance(asks, Sequence) and stats.model is not None:
-        # The whole input is known ahead of time and the cache is already
-        # warm — look up every hit once, the way the pre-streaming batch
-        # path always did, instead of leaving it to each pack's own
-        # lookup. Per-pack lookup exists so an unbounded source (the CLI
-        # streaming stdin, an AsyncIterable) doesn't have to be fully known
-        # before anything can be looked up — a Sequence has no such reason
-        # to pay that cost, and paying it regressed a mostly-cached rerun
-        # of the pre-existing batch API from one request to one per pack
-        # touching any miss.
-        asks_list = list(asks)
-        keys = [cache_key(stats.model, ask.probe or probe, ask.key) for ask in asks_list]
-        hits = await cache.get_many(keys)
-        # A list, not a dict keyed by ask.key: asks isn't deduped by
-        # stream_judgments itself, so two Asks sharing a key must still
-        # each count as their own judgment/cache hit and each get their own
-        # emitted result, matching what per-pack lookup would have done.
-        known_hits = [(ask.key, hits[k]) for ask, k in zip(asks_list, keys, strict=True) if k in hits]
-        stats.cache_hits += len(known_hits)
-        stats.judgments += len(known_hits)
-        feed_source = [ask for ask, k in zip(asks_list, keys, strict=True) if k not in hits]
+        stats = RunStats()
 
     journal = Journal(journal_path)
     limiter = anyio.CapacityLimiter(backend.limits.max_in_flight)
@@ -287,29 +227,21 @@ async def stream_judgments(
 
     async def _feed() -> None:
         async with asks_send:
-            async for ask in _as_async_iterable(feed_source):
+            async for ask in _as_async_iterable(asks):
                 stats.judgments += 1
                 with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
                     await asks_send.send(ask)
 
-    async def _emit_known_hits(send: anyio.streams.memory.MemoryObjectSendStream[tuple[str, Answer]]) -> None:
-        async with send:
-            for key, answer in known_hits:
-                with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
-                    await send.send((key, answer))
-
     async def _consume() -> None:
         async with results_send, anyio.create_task_group() as pack_tg:
             async for pack in _pack(asks_receive, pack_size, idle_timeout):
-                pack_tg.start_soon(_run_pack, pack, probe, state, backend, cache, journal, limiter, stats, results_send.clone())
+                pack_tg.start_soon(_run_pack, pack, name, version, state, backend, journal, limiter, stats, results_send.clone())
 
     body_exc: BaseException | None = None
     try:
         async with anyio.create_task_group() as tg:
             tg.start_soon(_feed)
             tg.start_soon(_consume)
-            if known_hits:
-                tg.start_soon(_emit_known_hits, results_send.clone())
             try:
                 async with results_receive:
                     yield stats, results_receive
@@ -326,9 +258,6 @@ async def stream_judgments(
         # `except BrokenPipeError:` downstream (e.g. a CLI) can't catch. So
         # instead we catch it above, let the task group exit cleanly, and
         # re-raise the original exception here, unwrapped.
-        if stats.model is not None:
-            with contextlib.suppress(AttributeError):
-                cache.model_id = stats.model
         if body_exc is not None:
             raise body_exc
     finally:
@@ -337,29 +266,27 @@ async def stream_judgments(
 
 async def run_judgments_async(
     asks: Sequence[Ask],
-    probe: Probe,
     *,
     backend: Backend,
-    cache: Cache,
+    name: str | None = None,
+    version: int = 0,
     state: JSONContent = "",
     pack_size: int = 25,
     journal_path: str | Path | None = None,
 ) -> RunResult:
-    """Run every Ask through backend, cached and packed. A thin drain wrapper
-    over stream_judgments — collects every (key, Answer) pair into one
-    RunResult rather than yielding them incrementally. See stream_judgments
-    for the streaming entry point this is built on.
+    """Run every Ask through backend, packed. A thin drain wrapper over
+    stream_judgments — collects every (key, Answer) pair into one RunResult
+    rather than yielding them incrementally. See stream_judgments for the
+    streaming entry point this is built on.
     """
     asks = list(asks)
     if not asks:
-        return RunResult(
-            answers={}, requests=0, cache_hits=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0
-        )
+        return RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0)
 
     answers: dict[str, Answer] = {}
     async with (
         stream_judgments(
-            asks, probe, backend=backend, cache=cache, state=state, pack_size=pack_size, journal_path=journal_path
+            asks, backend=backend, name=name, version=version, state=state, pack_size=pack_size, journal_path=journal_path
         ) as (stats, results),
         contextlib.aclosing(results),
     ):
@@ -370,10 +297,10 @@ async def run_judgments_async(
 
 def run_judgments(
     asks: Sequence[Ask],
-    probe: Probe,
     *,
     backend: Backend,
-    cache: Cache,
+    name: str | None = None,
+    version: int = 0,
     state: JSONContent = "",
     pack_size: int = 25,
     journal_path: str | Path | None = None,
@@ -381,6 +308,6 @@ def run_judgments(
     """Thin sync façade over run_judgments_async."""
     return anyio.run(
         lambda: run_judgments_async(
-            asks, probe, backend=backend, cache=cache, state=state, pack_size=pack_size, journal_path=journal_path
+            asks, backend=backend, name=name, version=version, state=state, pack_size=pack_size, journal_path=journal_path
         )
     )

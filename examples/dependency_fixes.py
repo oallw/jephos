@@ -24,7 +24,7 @@ Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/dependency_fixes.py
 
 Expected output:
-    15 fix(es), 3 request(s), 0 cache hit(s), 0.73s, 3655+267 tokens (in+out)
+    15 fix(es), 3 request(s), 0.73s, 3655+267 tokens (in+out)
 
     5 fix(es) safe to auto-apply:
       etl/frames.py:14            for k, v in df.iteritems(): -> for k, v in df.items():  (noul=0.81)
@@ -52,7 +52,7 @@ import logging
 import os
 from pathlib import Path
 
-from jephos import Probe, ReplayBackend, filter, noul
+from jephos import ReplayBackend, filter, noul
 
 FIXTURE_PATH = Path(__file__).parent / "dependency_fixes_fixture.jsonl"
 
@@ -192,11 +192,7 @@ def summary(fix: str, noul_value: float) -> str:
 def main() -> None:
     logging.basicConfig(level=os.environ.get("JEPHOS_LOG_LEVEL", "WARNING"))
 
-    probe = Probe(
-        name="dependency_fix_is_safe",
-        version=1,
-        question=noul(QUESTION, true=TRUE_CRITERIA, false=FALSE_CRITERIA),
-    )
+    question = noul(QUESTION, true=TRUE_CRITERIA, false=FALSE_CRITERIA)
 
     api_key = os.environ.get("TYPESAFE_API_KEY")
     if api_key:
@@ -207,11 +203,11 @@ def main() -> None:
         backend = ReplayBackend(FIXTURE_PATH)
 
     # small pack_size so packing actually splits work across requests
-    result = filter(FIXES, probe=probe, backend=backend, pack_size=5)
+    result = filter(FIXES, question, name="dependency_fix_is_safe", version=1, backend=backend, pack_size=5)
     run = result.run
 
     print(
-        f"{len(FIXES)} fix(es), {run.requests} request(s), {run.cache_hits} cache hit(s), "
+        f"{len(FIXES)} fix(es), {run.requests} request(s), "
         f"{run.wall_time:.2f}s, {run.input_tokens}+{run.output_tokens} tokens (in+out)\n"
     )
     if run.failed:

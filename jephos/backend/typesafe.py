@@ -34,10 +34,10 @@ class TypeSafeBackend(Backend):
     """Defers HTTP retry entirely to the client's own RetryPolicy; this backend does not retry.
 
     `client` defaults to `AsyncTypeSafeClient(model="jev-latest")` for a
-    quick start. A caller who cares about cache stability across model
-    bumps — which is the normal case once a probe's criteria are settled —
-    should still pass their own client pinned to an exact version, e.g.
-    `TypeSafeBackend(AsyncTypeSafeClient(model="jev-1.13.0"))`.
+    quick start. A caller who cares about reproducible judgments across
+    model bumps — which is the normal case once a probe's criteria are
+    settled — should still pass their own client pinned to an exact version,
+    e.g. `TypeSafeBackend(AsyncTypeSafeClient(model="jev-1.13.0"))`.
     """
 
     def __init__(self, client: AsyncTypeSafeClient | None = None, *, limits: Limits | None = None) -> None:

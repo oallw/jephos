@@ -17,7 +17,7 @@ instead. Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/feature_flag_choice.py
 
 Expected output:
-    16 call sites, 4 request(s), 0 cache hit(s), 0.55s, 5159+652 tokens (in+out)
+    16 call sites, 4 request(s), 0.55s, 5159+652 tokens (in+out)
 
     keep_disabled: 1
     needs_review: 11
@@ -44,7 +44,7 @@ import os
 from pathlib import Path
 
 from examples.feature_flag_score import CALL_SITES, QUESTION
-from jephos import Probe, ReplayBackend, choice, label
+from jephos import ReplayBackend, choice, label
 
 FIXTURE_PATH = Path(__file__).parent / "feature_flag_choice_fixture.jsonl"
 
@@ -73,7 +73,7 @@ CRITERIA = {
 def main() -> None:
     logging.basicConfig(level=os.environ.get("JEPHOS_LOG_LEVEL", "WARNING"))
 
-    probe = Probe(name="feature_flag_removal_choice", version=1, question=choice(instructions=QUESTION, criteria=CRITERIA))
+    question = choice(instructions=QUESTION, criteria=CRITERIA)
 
     api_key = os.environ.get("TYPESAFE_API_KEY")
     if api_key:
@@ -84,11 +84,11 @@ def main() -> None:
         backend = ReplayBackend(FIXTURE_PATH)
 
     # small pack_size so packing actually splits work across requests
-    result = label(CALL_SITES, probe=probe, backend=backend, pack_size=4)
+    result = label(CALL_SITES, question, name="feature_flag_removal_choice", version=1, backend=backend, pack_size=4)
     run = result.run
 
     print(
-        f"{len(CALL_SITES)} call sites, {run.requests} request(s), {run.cache_hits} cache hit(s), "
+        f"{len(CALL_SITES)} call sites, {run.requests} request(s), "
         f"{run.wall_time:.2f}s, {run.input_tokens}+{run.output_tokens} tokens (in+out)\n"
     )
     if run.failed:

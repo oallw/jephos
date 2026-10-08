@@ -2,7 +2,7 @@ from types import MappingProxyType
 
 import pytest
 
-from jephos.schema import ChoiceQ, Limits, NoulCriteria, NoulQ, ScoreQ, digest, to_wire
+from jephos.schema import ChoiceQ, Limits, NoulCriteria, NoulQ, ScoreQ, choice, digest, noul, score, to_wire
 
 
 def test_score_q_rejects_empty_criteria():
@@ -83,3 +83,27 @@ def test_limits_holds_the_four_named_fields():
         255,
         1_200,
     )
+
+
+def test_score_constructor_builds_score_q():
+    q = score("How old-sounding is this name?", ["young", "middle", "old"])
+    assert isinstance(q, ScoreQ)
+    assert q.criteria == ("young", "middle", "old")
+
+
+def test_noul_constructor_without_criteria():
+    q = noul("Is this about billing?")
+    assert isinstance(q, NoulQ)
+    assert q.criteria is None
+
+
+def test_noul_constructor_with_criteria():
+    q = noul("Is this about billing?", true="Billing question", false="Not billing")
+    assert q.criteria is not None
+    assert (q.criteria.true, q.criteria.false) == ("Billing question", "Not billing")
+
+
+def test_choice_constructor_builds_choice_q():
+    q = choice("Which one?", {"a": None, "b": "the b option"})
+    assert isinstance(q, ChoiceQ)
+    assert dict(q.criteria) == {"a": None, "b": "the b option"}

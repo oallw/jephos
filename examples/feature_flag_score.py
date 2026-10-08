@@ -4,8 +4,8 @@ Score form: the three outcomes are an ordered rubric, picked by rounding a
 continuous score to its nearest level (see jephos.primitives.label.route).
 See examples/feature_flag_choice.py for the same task and outcomes on a
 Choice probe instead, and examples/feature_flag_score_naive.py for the
-same task without jephos at all — what packing, dedup, and caching
-actually buy over one request per item.
+same task without jephos at all — what packing and dedup actually buy
+over one request per item.
 
 Run:
     uv run python examples/feature_flag_score.py
@@ -18,7 +18,7 @@ one. Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/feature_flag_score.py
 
 Expected output:
-    16 call sites, 4 request(s), 0 cache hit(s), 0.64s, 4759+240 tokens (in+out)
+    16 call sites, 4 request(s), 0.64s, 4759+240 tokens (in+out)
 
     keep_disabled: 1
     needs_review: 10
@@ -43,7 +43,7 @@ import logging
 import os
 from pathlib import Path
 
-from jephos import Probe, ReplayBackend, label, score
+from jephos import ReplayBackend, label, score
 
 FIXTURE_PATH = Path(__file__).parent / "feature_flag_score_fixture.jsonl"
 
@@ -181,7 +181,7 @@ QUESTION = (
 def main() -> None:
     logging.basicConfig(level=os.environ.get("JEPHOS_LOG_LEVEL", "WARNING"))
 
-    probe = Probe(name="feature_flag_removal", version=1, question=score(instructions=QUESTION, criteria=LEVELS))
+    question = score(instructions=QUESTION, criteria=LEVELS)
 
     api_key = os.environ.get("TYPESAFE_API_KEY")
     if api_key:
@@ -192,11 +192,11 @@ def main() -> None:
         backend = ReplayBackend(FIXTURE_PATH)
 
     # small pack_size so packing actually splits work across requests
-    result = label(CALL_SITES, probe=probe, outcomes=OUTCOMES, backend=backend, pack_size=4)
+    result = label(CALL_SITES, question, outcomes=OUTCOMES, name="feature_flag_removal", version=1, backend=backend, pack_size=4)
     run = result.run
 
     print(
-        f"{len(CALL_SITES)} call sites, {run.requests} request(s), {run.cache_hits} cache hit(s), "
+        f"{len(CALL_SITES)} call sites, {run.requests} request(s), "
         f"{run.wall_time:.2f}s, {run.input_tokens}+{run.output_tokens} tokens (in+out)\n"
     )
     if run.failed:

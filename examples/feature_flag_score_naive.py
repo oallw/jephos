@@ -7,7 +7,6 @@ What jephos's label() gets for free that this loop does not:
   real run (7867 here vs. 4759 there), not just fewer round trips: each of
   these 16 requests pays some fixed per-request overhead that a request
   carrying 4 questions pays once for all 4
-- caching: a call site repeated in the input pays for a second request here
 - split-on-failure: one bad request here loses that site's judgment outright,
   with nothing else attempted; label() isolates a failing item instead of
   losing a whole batch to it

@@ -18,14 +18,12 @@ import click
 import jephos
 from jephos.backend.base import Backend
 from jephos.cli.io import Line, content_key, read_lines, write_result
-from jephos.orchestration.cache import InMemoryCache
 from jephos.orchestration.runner import RunStats
 from jephos.primitives.filter import filter_stream
 from jephos.primitives.label import label_stream
 from jephos.primitives.rank import RankResult, rank_async
-from jephos.probe import Probe
 from jephos.probe_io import load_probe, probe_outcomes
-from jephos.schema import Limits, to_wire
+from jephos.schema import ChoiceQ, Limits, NoulQ, Question, to_wire
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +45,7 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.argument("args", nargs=-1, metavar="[QUESTION] [INPUT_PATH]"),
         click.option("--pack-size", default=25, show_default=True, help="Judgments per request."),
         click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
-        click.option("--key-field", default=None, help="With --json, dedup/cache key field instead of the whole value."),
+        click.option("--key-field", default=None, help="With --json, dedup key field instead of the whole value."),
         click.option(
             "--format",
             "output_format",
@@ -96,7 +94,7 @@ def _rank_options(f: Callable[..., Any]) -> Callable[..., Any]:
         ),
         click.argument("args", nargs=-1, metavar="[QUESTION] [INPUT_PATH]"),
         click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
-        click.option("--key-field", default=None, help="With --json, dedup/cache key field instead of the whole value."),
+        click.option("--key-field", default=None, help="With --json, dedup key field instead of the whole value."),
         click.option(
             "--format",
             "output_format",
@@ -145,8 +143,8 @@ def _resolve_positional_args(probe_path: str | None, args: tuple[str, ...]) -> t
     return args[0], (args[1] if len(args) > 1 else "-")
 
 
-def _build_inline_probe(kind: str, question: str, opts: dict[str, Any]) -> Probe:
-    """A Probe built from the command line alone — no `--probe` file needed.
+def _build_inline_probe(kind: str, question: str, opts: dict[str, Any]) -> Question:
+    """An inline Question built from the command line alone — no `--probe` file needed.
 
     `noul`/`choice` are imported locally, not at module level: this file
     also uses `noul` as a per-item probability value further down (from
@@ -154,36 +152,36 @@ def _build_inline_probe(kind: str, question: str, opts: dict[str, Any]) -> Probe
     this module's top-level namespace avoids that name meaning two
     different things depending on where you're reading.
     """
-    from jephos.probe import choice, noul
+    from jephos.schema import choice, noul
 
     if kind == "filter":
-        return Probe(question=noul(question, true=opts.get("true"), false=opts.get("false")))
+        return noul(question, true=opts.get("true"), false=opts.get("false"))
     criteria: dict[str, str | None] = {}
     for raw in opts["outcome"]:
         name, has_description, description = raw.partition("=")
         criteria[name] = description if has_description else None
     if len(criteria) < 2:
         raise click.UsageError("label needs at least two --outcome NAME=DESCRIPTION flags, or --probe FILE")
-    return Probe(question=choice(question, criteria))
+    return choice(question, criteria)
 
 
-def _build_inline_rank_probe(question: str) -> Probe:
-    """A rank probe built from the command line alone: empty criteria,
+def _build_inline_rank_probe(question: str) -> ChoiceQ:
+    """A rank question built from the command line alone: empty criteria,
     since rank() builds the real criteria from the candidate set itself.
     """
-    from jephos.probe import choice
+    from jephos.schema import choice
 
-    return Probe(question=choice(question, {}))
+    return choice(question, {})
 
 
-def _build_inline_gate_probes(gate_texts: tuple[str, ...]) -> list[Probe]:
-    """Each --gate TEXT becomes its own inline Noul probe. No --gate-probe
-    FILE escape hatch yet for a gate worth naming and versioning — deferred
-    until a caller actually needs one.
+def _build_inline_gate_probes(gate_texts: tuple[str, ...]) -> dict[str, NoulQ]:
+    """Each --gate TEXT becomes its own inline Noul question, named by
+    position. No --gate-probe FILE escape hatch yet for a gate worth
+    naming and versioning — deferred until a caller actually needs one.
     """
-    from jephos.probe import noul
+    from jephos.schema import noul
 
-    return [Probe(name=f"gate_{i}", version=0, question=noul(text)) for i, text in enumerate(gate_texts)]
+    return {f"gate_{i}": noul(text) for i, text in enumerate(gate_texts)}
 
 
 @click.group(help=__doc__, context_settings=CONTEXT_SETTINGS)
@@ -243,10 +241,12 @@ async def _run_stream(kind: str, opts: dict[str, Any]) -> bool:
 
 async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
     if opts["probe_path"] is not None:
-        probe = load_probe(opts["probe_path"])
+        loaded = load_probe(opts["probe_path"])
+        question, probe_name, probe_version = loaded.question, loaded.name, loaded.version
         outcomes = probe_outcomes(opts["probe_path"]) if kind == "label" else None
     else:
-        probe = _build_inline_probe(kind, opts["question"], opts)
+        question = _build_inline_probe(kind, opts["question"], opts)
+        probe_name, probe_version = None, 0
         outcomes = None  # a Choice probe's own criteria dict keys already name the outcomes
     input_path = None if opts["input_path"] == "-" else opts["input_path"]
 
@@ -264,13 +264,12 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
         # dedup) always match what a real run would actually send, rather
         # than risking two definitions that can drift apart.
         build_asks = filter_build_asks if kind == "filter" else label_build_asks
-        asks, _groups = build_asks(lines, probe, render=render, key=key)
+        asks, _groups = build_asks(lines, question, render=render, key=key)
         for ask in asks:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
     backend = _build_backend(opts["backend"], opts["model"], opts["replay_fixture"], opts["max_in_flight"])
-    cache = InMemoryCache()
     stats = RunStats()
 
     # A failed judgment is excluded silently by filter_stream/label_stream
@@ -292,16 +291,10 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
     grep = opts.get("grep", False)
     if kind == "filter":
         stream = filter_stream(
-            lines,
-            probe,
-            threshold=opts["threshold"],
-            render=render,
-            key=key,
-            pack_size=opts["pack_size"],
-            backend=backend,
-            cache=cache,
-            journal_path=opts["journal_path"],
-            stats=stats,
+            lines, question,
+            name=probe_name, version=probe_version, threshold=opts["threshold"],
+            render=render, key=key, pack_size=opts["pack_size"], backend=backend,
+            journal_path=opts["journal_path"], stats=stats,
         )
         async with contextlib.aclosing(stream):
             async for line, kept, noul in stream:
@@ -313,16 +306,10 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
                 count += 1
     else:
         stream = label_stream(
-            lines,
-            probe,
-            outcomes=outcomes,
-            render=render,
-            key=key,
-            pack_size=opts["pack_size"],
-            backend=backend,
-            cache=cache,
-            journal_path=opts["journal_path"],
-            stats=stats,
+            lines, question,
+            name=probe_name, version=probe_version, outcomes=outcomes,
+            render=render, key=key, pack_size=opts["pack_size"], backend=backend,
+            journal_path=opts["journal_path"], stats=stats,
         )
         async with contextlib.aclosing(stream):
             async for line, outcome, score_value, confidence in stream:
@@ -344,9 +331,8 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
         # per-item, so it earns its keep without the noise the old
         # per-item progress line had.
         logger.info(
-            "%s request(s), %s cache hit(s), %s judgment(s), %s in / %s out tokens, %.2fs",
+            "%s request(s), %s judgment(s), %s in / %s out tokens, %.2fs",
             stats.requests,
-            stats.cache_hits,
             stats.judgments,
             stats.input_tokens,
             stats.output_tokens,
@@ -418,7 +404,12 @@ def _write_rank_summary(result: RankResult, output_format: str) -> None:
 
 
 async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
-    probe = load_probe(opts["probe_path"]) if opts["probe_path"] is not None else _build_inline_rank_probe(opts["question"])
+    if opts["probe_path"] is not None:
+        loaded = load_probe(opts["probe_path"])
+        question, probe_name, probe_version = loaded.question, loaded.name, loaded.version
+    else:
+        question = _build_inline_rank_probe(opts["question"])
+        probe_name, probe_version = None, 0
     gate_probes = _build_inline_gate_probes(opts["gate_texts"])
     input_path = None if opts["input_path"] == "-" else opts["input_path"]
 
@@ -431,20 +422,18 @@ async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
     if opts["dry_run"]:
         from jephos.primitives.rank import build_asks as rank_build_asks
 
-        asks, _groups = rank_build_asks(lines, probe, gate=gate_probes, render=render, key=key)
+        asks, _groups = rank_build_asks(
+            lines, question, name=probe_name, version=probe_version, gate=gate_probes, render=render, key=key
+        )
         for ask in asks:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
     backend = _build_backend(opts["backend"], opts["model"], opts["replay_fixture"], opts["max_in_flight"])
     result = await rank_async(
-        lines,
-        probe,
-        gate=gate_probes or None,
-        render=render,
-        key=key,
-        backend=backend,
-        journal_path=opts["journal_path"],
+        lines, question,
+        name=probe_name, version=probe_version, gate=gate_probes or None,
+        render=render, key=key, backend=backend, journal_path=opts["journal_path"],
     )
 
     for line in result.ordered:
@@ -458,9 +447,8 @@ async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
             ", ".join(result.run.failed),
         )
     logger.info(
-        "%s request(s), %s cache hit(s), %s judgment(s), %s in / %s out tokens, %.2fs",
+        "%s request(s), %s judgment(s), %s in / %s out tokens, %.2fs",
         result.run.requests,
-        result.run.cache_hits,
         result.run.judgments,
         result.run.input_tokens,
         result.run.output_tokens,

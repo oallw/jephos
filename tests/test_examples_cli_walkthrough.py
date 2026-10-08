@@ -6,8 +6,8 @@ the same question as examples/dependency_fixes.py's inline Probe.
 from pathlib import Path
 
 from examples.dependency_fixes import FALSE_CRITERIA, QUESTION, TRUE_CRITERIA
-from jephos.probe import Probe, noul
-from jephos.probe_io import load_probe
+from jephos.probe_io import Probe, load_probe
+from jephos.schema import noul
 
 PROBE_PATH = Path(__file__).parent.parent / "examples" / "dependency_fixes_probe.json"
 

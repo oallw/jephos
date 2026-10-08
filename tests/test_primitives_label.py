@@ -18,19 +18,19 @@ from jephos.primitives.label import (
     route,
     route_answers,
 )
-from jephos.probe import Probe, choice, noul, score
-from jephos.schema import ChoiceA, ScoreA
+from jephos.schema import ChoiceA, ScoreA, choice, noul, score
 
 LEVELS = ["young", "middle", "old"]
 CRITERIA = {"young": "sounds young", "middle": "sounds middle-aged", "old": "sounds old"}
+PROBE_NAME = "era"
 
 
-def _probe() -> Probe:
-    return Probe(name="era", version=1, question=score("How old-sounding is this name?", LEVELS))
+def _question():
+    return score("How old-sounding is this name?", LEVELS)
 
 
-def _choice_probe() -> Probe:
-    return Probe(name="era_choice", version=1, question=choice("How old-sounding is this name?", CRITERIA))
+def _choice_question():
+    return choice("How old-sounding is this name?", CRITERIA)
 
 
 def test_route_rounds_to_nearest_level_and_a_half_rounds_up():
@@ -53,38 +53,21 @@ class _NeverCalledBackend:
         raise AssertionError("backend must not be called when outcomes length is invalid")
 
 
-class _NoHitCache:
-    """A Cache that never returns a hit, so a re-sent Ask always reaches the
-    backend. Used to make test_label_stream_handles_a_late_duplicate
-    actually distinguish "the late duplicate was answered from
-    groups.done" from "a second Ask went out but the run's own cache
-    absorbed it" — with the default cache, both look identical from
-    backend.calls alone.
-    """
-
-    async def get_many(self, keys):
-        return {}
-
-    async def set_many(self, items):
-        pass
-
-
 def test_mismatched_outcomes_length_raises_at_call_time_not_access_time():
     with pytest.raises(ValueError, match="outcomes"):
-        label(["Mildred"], _probe(), outcomes=["only_one"], backend=_NeverCalledBackend())
+        label(["Mildred"], _question(), outcomes=["only_one"], backend=_NeverCalledBackend())
 
 
 def test_label_rejects_a_noul_probe():
-    noul_probe = Probe(name="billing", version=1, question=noul("Is this about billing?"))
-    with pytest.raises(TypeError, match="Score or Choice probe"):
-        label(["x"], noul_probe, backend=_NeverCalledBackend())
+    with pytest.raises(TypeError, match="Score or Choice question"):
+        label(["x"], noul("Is this about billing?"), backend=_NeverCalledBackend())
 
 
 def test_label_routes_items_scores_and_confidences():
     names = ["Al", "Mildred and Gertrude"]
     backend = DeterministicBackend()
 
-    result = label(names, _probe(), outcomes=LEVELS, backend=backend)
+    result = label(names, _question(), outcomes=LEVELS, backend=backend, name=PROBE_NAME, version=1)
 
     assert isinstance(result, LabelResult)
     assert set(result.assignments) == set(names)
@@ -100,7 +83,7 @@ def test_label_routes_items_scores_and_confidences():
 def test_label_empty_items_is_a_fast_path_no_journal_file_zero_wall_time(tmp_path):
     journal_path = tmp_path / "journal.jsonl"
 
-    result = label([], _probe(), outcomes=LEVELS, backend=_NeverCalledBackend(), journal_path=journal_path)
+    result = label([], _question(), outcomes=LEVELS, backend=_NeverCalledBackend(), journal_path=journal_path)
 
     assert result.assignments == {}
     assert result.routed == {level: [] for level in LEVELS}  # every outcome pre-seeded, same shape as a non-empty call
@@ -114,7 +97,7 @@ def test_label_empty_items_is_a_fast_path_no_journal_file_zero_wall_time(tmp_pat
 def test_label_deduplicates_identical_items_into_one_judgment():
     backend = DeterministicBackend()
 
-    result = label(["Mildred", "Mildred", "Mildred"], _probe(), backend=backend)
+    result = label(["Mildred", "Mildred", "Mildred"], _question(), backend=backend)
 
     assert backend.calls == 1
     _state, questions = backend.received[0]
@@ -129,7 +112,7 @@ def test_label_uses_custom_render_and_key():
     backend = DeterministicBackend()
     items = [("id1", "aaa"), ("id2", "aaaaaaaaaa")]
 
-    result = label(items, _probe(), render=lambda item: item[1], key=lambda item: item[0], backend=backend)
+    result = label(items, _question(), render=lambda item: item[1], key=lambda item: item[0], backend=backend)
 
     assert backend.calls == 1
     assert set(result.assignments) == set(items)
@@ -137,7 +120,7 @@ def test_label_uses_custom_render_and_key():
 
 def test_label_outcomes_default_to_level_indices():
     backend = DeterministicBackend()
-    result = label(["x"], _probe(), backend=backend)
+    result = label(["x"], _question(), backend=backend)
     assert set(result.routed) == {"0", "1", "2"}
 
 
@@ -145,7 +128,7 @@ def test_label_writes_a_journal_when_journal_path_is_given(tmp_path):
     import json
 
     journal_path = tmp_path / "journal.jsonl"
-    label(["Mildred", "Al"], _probe(), backend=DeterministicBackend(), journal_path=journal_path)
+    label(["Mildred", "Al"], _question(), backend=DeterministicBackend(), journal_path=journal_path)
 
     with open(journal_path) as f:
         lines = [json.loads(line) for line in f]
@@ -154,27 +137,27 @@ def test_label_writes_a_journal_when_journal_path_is_given(tmp_path):
 
 def test_label_sends_the_combined_question_and_item_as_the_request_content():
     """Both transformations, asserted on the actual request content: (1) items
-    -> Asks combines the probe's fixed instructions with each item's
+    -> Asks combines the question's fixed instructions with each item's
     rendered text; (2) answers -> outcomes reads the routed result back.
     """
-    probe = _probe()
+    question = _question()
     backend = DeterministicBackend()
 
-    result = label(["Mildred"], probe, outcomes=LEVELS, backend=backend)
+    result = label(["Mildred"], question, outcomes=LEVELS, backend=backend)
 
     assert backend.calls == 1
     state, questions = backend.received[0]
     assert state == ""
     assert len(questions) == 1
     sent = next(iter(questions.values()))
-    assert sent.instructions == {"question": probe.question.instructions, "item": "Mildred"}
+    assert sent.instructions == {"question": question.instructions, "item": "Mildred"}
     assert list(sent.criteria) == LEVELS
 
     assert result.assignments["Mildred"] == LEVELS[route(result.scores["Mildred"], len(LEVELS))]
 
 
 def test_build_asks_is_pure_no_backend_or_io_involved():
-    asks, groups = build_asks(["Mildred", "Mildred", "Al"], _probe())
+    asks, groups = build_asks(["Mildred", "Mildred", "Al"], _question())
 
     assert isinstance(asks, list)
     assert all(isinstance(a, Ask) for a in asks)
@@ -184,21 +167,20 @@ def test_build_asks_is_pure_no_backend_or_io_involved():
 
 
 def test_build_asks_rejects_a_noul_probe():
-    noul_probe = Probe(name="billing", version=1, question=noul("Is this about billing?"))
-    with pytest.raises(TypeError, match="Score or Choice probe"):
-        build_asks(["x"], noul_probe)
+    with pytest.raises(TypeError, match="Score or Choice question"):
+        build_asks(["x"], noul("Is this about billing?"))
 
 
 def test_route_answers_is_pure_and_composes_with_build_asks():
-    probe = _probe()
-    asks, groups = build_asks(["Mildred", "Al"], probe)
+    question = _question()
+    asks, groups = build_asks(["Mildred", "Al"], question)
 
     # A caller with their own scheduling (no orchestration.runner, no
     # backend) could produce these answers however it likes; route_answers
     # only needs them keyed like build_asks's groups.
     answers = {ask.key: ScoreA(score=2.0, confidence=0.9, probabilities={0: 0.0, 1: 0.0, 2: 1.0}) for ask in asks}
 
-    routed = route_answers(groups, answers, probe, LEVELS)
+    routed = route_answers(groups, answers, question, LEVELS)
 
     assert routed.assignments == {"Mildred": "old", "Al": "old"}
     assert routed.routed["old"] == ["Mildred", "Al"]
@@ -206,27 +188,27 @@ def test_route_answers_is_pure_and_composes_with_build_asks():
 
 
 def test_route_answers_excludes_items_missing_from_answers():
-    probe = _probe()
-    _asks, groups = build_asks(["Mildred"], probe)
+    question = _question()
+    _asks, groups = build_asks(["Mildred"], question)
 
-    routed = route_answers(groups, {}, probe, LEVELS)  # nothing answered (e.g. a failed judgment)
+    routed = route_answers(groups, {}, question, LEVELS)  # nothing answered (e.g. a failed judgment)
 
     assert routed.assignments == {}
     assert routed.routed == {outcome: [] for outcome in LEVELS}
 
 
 def test_route_answers_rejects_mismatched_outcomes():
-    probe = _probe()
-    _asks, groups = build_asks(["Mildred"], probe)
+    question = _question()
+    _asks, groups = build_asks(["Mildred"], question)
     with pytest.raises(ValueError, match="outcomes"):
-        route_answers(groups, {}, probe, outcomes=["only_one"])
+        route_answers(groups, {}, question, outcomes=["only_one"])
 
 
 # --- Choice form ---
 
 
 def test_build_asks_builds_a_choice_question_with_no_rounding_needed():
-    asks, _groups = build_asks(["Mildred"], _choice_probe())
+    asks, _groups = build_asks(["Mildred"], _choice_question())
 
     assert len(asks) == 1
     sent = asks[0].question
@@ -239,7 +221,7 @@ def test_label_choice_does_not_need_an_outcomes_argument():
     # are its keys, unlike Score where outcomes names an unnamed level list.
     backend = DeterministicBackend()
 
-    result = label(["Mildred"], _choice_probe(), backend=backend)
+    result = label(["Mildred"], _choice_question(), backend=backend)
 
     assert set(result.routed) == set(CRITERIA)
     assert result.assignments["Mildred"] in CRITERIA
@@ -247,7 +229,7 @@ def test_label_choice_does_not_need_an_outcomes_argument():
 
 def test_label_choice_leaves_scores_empty():
     backend = DeterministicBackend()
-    result = label(["Mildred", "Al"], _choice_probe(), backend=backend)
+    result = label(["Mildred", "Al"], _choice_question(), backend=backend)
 
     assert result.scores == {}
     assert set(result.confidences) == {"Mildred", "Al"}  # confidence still populated
@@ -255,17 +237,17 @@ def test_label_choice_leaves_scores_empty():
 
 def test_label_choice_rejects_outcomes_not_matching_criteria_keys():
     with pytest.raises(ValueError, match="outcomes"):
-        label(["Mildred"], _choice_probe(), outcomes=["not_a_real_outcome"], backend=_NeverCalledBackend())
+        label(["Mildred"], _choice_question(), outcomes=["not_a_real_outcome"], backend=_NeverCalledBackend())
 
 
 def test_route_answers_choice_uses_the_answer_directly_no_rounding():
-    probe = _choice_probe()
-    asks, groups = build_asks(["Mildred", "Al"], probe)
+    question = _choice_question()
+    asks, groups = build_asks(["Mildred", "Al"], question)
 
     probabilities = {"young": 0.0, "middle": 0.05, "old": 0.95}
     answers = {ask.key: ChoiceA(choice="old", confidence=0.95, probabilities=probabilities) for ask in asks}
 
-    routed = route_answers(groups, answers, probe)
+    routed = route_answers(groups, answers, question)
 
     assert routed.assignments == {"Mildred": "old", "Al": "old"}
     assert routed.routed["old"] == ["Mildred", "Al"]
@@ -282,7 +264,7 @@ async def test_label_stream_populates_an_externally_supplied_stats_object():
     items = ["Al", "Mildred and Gertrude", "the longest name of the three by far"]
     external_stats = RunStats()
 
-    results = [r async for r in label_stream(items, _probe(), outcomes=LEVELS, backend=backend, stats=external_stats)]
+    results = [r async for r in label_stream(items, _question(), outcomes=LEVELS, backend=backend, stats=external_stats)]
 
     assert len(results) == 3
     assert external_stats.judgments == 3
@@ -294,7 +276,7 @@ async def test_label_stream_yields_one_result_per_item_score_form():
     backend = DeterministicBackend()
     items = ["Al", "Mildred and Gertrude", "the longest name of the three by far"]
 
-    results = [r async for r in label_stream(items, _probe(), outcomes=LEVELS, backend=backend)]
+    results = [r async for r in label_stream(items, _question(), outcomes=LEVELS, backend=backend)]
 
     assert {r.item for r in results} == set(items)
     assert all(isinstance(r, LabeledItem) for r in results)
@@ -304,7 +286,7 @@ async def test_label_stream_yields_one_result_per_item_score_form():
     # backend, so the same rendered instructions land on the same level):
     # proves _route_one's ScoreQ branch actually rounds via route(), not
     # just that it returns something outcome-shaped.
-    expected = await label_async(items, _probe(), outcomes=LEVELS, backend=DeterministicBackend())
+    expected = await label_async(items, _question(), outcomes=LEVELS, backend=DeterministicBackend())
     assert {r.item: r.outcome for r in results} == expected.assignments
     assert {r.item: r.score for r in results} == expected.scores
 
@@ -318,20 +300,20 @@ async def test_label_stream_yields_one_result_per_item_choice_form():
     # returns the first outcome pass by coincidence.
     items = ["Al", "Dee", "Quin"]
 
-    results = [r async for r in label_stream(items, _choice_probe(), backend=backend)]
+    results = [r async for r in label_stream(items, _choice_question(), backend=backend)]
 
     assert len(results) == 3
     assert all(r.score is None for r in results)  # no continuous value for a Choice answer
     # Cross-check against the non-streaming path: proves _route_one's
     # ChoiceQ branch returns answer.choice itself, not just any known outcome.
-    expected = await label_async(items, _choice_probe(), backend=DeterministicBackend())
+    expected = await label_async(items, _choice_question(), backend=DeterministicBackend())
     assert {r.item: r.outcome for r in results} == expected.assignments
 
 
 @pytest.mark.anyio
 async def test_label_stream_emits_one_result_per_duplicate_item():
     backend = DeterministicBackend()
-    results = [r async for r in label_stream(["Mildred"] * 3, _probe(), outcomes=LEVELS, backend=backend)]
+    results = [r async for r in label_stream(["Mildred"] * 3, _question(), outcomes=LEVELS, backend=backend)]
 
     assert len(results) == 3
     assert backend.calls == 1
@@ -343,15 +325,12 @@ async def test_label_stream_handles_a_late_duplicate():
     # default): the duplicate could land in time to be batched into the
     # SAME pack as the original, in which case backend.calls stays 1 even
     # if the groups.done check in build_asks_stream is missing entirely -
-    # this test would then pass vacuously (confirmed via mutation testing:
-    # deleting the done-check and watching this test still pass). Two
-    # fixes, both required:
-    # 1. `_NoHitCache` instead of the default InMemoryCache, so a genuine
-    #    second Ask for the same key is a guaranteed miss, not silently
-    #    absorbed by cache warmth.
-    # 2. An anyio.Event set only once the first result has actually
-    #    streamed out, instead of sleep() - the duplicate provably cannot
-    #    arrive until after the first judgment's backend call completed.
+    # this test would then pass vacuously. An anyio.Event set only once the
+    # first result has actually streamed out, instead of sleep(), removes
+    # the race: the duplicate provably cannot arrive until after the first
+    # judgment's backend call completed. With no cache at all, a genuine
+    # second Ask for the same key always reaches the backend for real, so
+    # backend.calls == 1 only holds if the done-check actually worked.
     backend = DeterministicBackend()
     first_streamed = anyio.Event()
 
@@ -361,7 +340,7 @@ async def test_label_stream_handles_a_late_duplicate():
         yield "Mildred"
 
     results = []
-    async for r in label_stream(source(), _probe(), outcomes=LEVELS, backend=backend, cache=_NoHitCache()):
+    async for r in label_stream(source(), _question(), outcomes=LEVELS, backend=backend):
         results.append(r)
         first_streamed.set()
 
@@ -372,13 +351,13 @@ async def test_label_stream_handles_a_late_duplicate():
 @pytest.mark.anyio
 async def test_label_stream_rejects_outcomes_that_dont_fit_the_probe_before_any_request():
     with pytest.raises(ValueError, match="outcomes"):
-        async for _ in label_stream(["x"], _probe(), outcomes=["only_one"], backend=_NeverCalledBackend()):
+        async for _ in label_stream(["x"], _question(), outcomes=["only_one"], backend=_NeverCalledBackend()):
             pass
 
 
 @pytest.mark.anyio
 async def test_label_stream_on_empty_input_yields_nothing():
-    results = [r async for r in label_stream([], _probe(), outcomes=LEVELS, backend=DeterministicBackend())]
+    results = [r async for r in label_stream([], _question(), outcomes=LEVELS, backend=DeterministicBackend())]
     assert results == []
 
 
@@ -399,7 +378,7 @@ async def test_label_stream_closes_cleanly_on_early_aclose():
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        stream = label_stream(items, _probe(), outcomes=LEVELS, backend=backend, pack_size=1)
+        stream = label_stream(items, _question(), outcomes=LEVELS, backend=backend, pack_size=1)
         async with contextlib.aclosing(stream):
             first = await anext(stream)
         del stream

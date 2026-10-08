@@ -84,7 +84,7 @@ async def read_lines(path: str | Path | None, *, ndjson: bool, key_field: str | 
 
 
 def content_key(parsed: JSONContent, key_field: str | None) -> str:
-    """A stable dedup/cache key for one item's parsed content."""
+    """A stable dedup key for one item's parsed content."""
     if key_field is not None:
         value = parsed[key_field]  # type: ignore[index] - callers only pass key_field for Mapping-shaped parsed
         return hashlib.sha256(str(value).encode("utf-8")).hexdigest()

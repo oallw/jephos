@@ -29,8 +29,6 @@ run. `label()` instead:
   orchestration.runner), cutting requests toward O(n / q) for q items per
   request;
 - deduplicates identical items to one judgment before sending anything;
-- caches every judgment, so a second run over overlapping items costs
-  O(1) requests for whatever was already answered;
 - isolates a failing item via split-on-failure, rather than losing an
   entire batch to one bad request.
 
@@ -57,9 +55,7 @@ from typing import Any, Generic, NamedTuple, TypeVar
 import anyio
 
 from jephos.backend.base import Backend
-from jephos.orchestration.cache import Cache, InMemoryCache
 from jephos.orchestration.runner import DEFAULT_IDLE_TIMEOUT, Ask, RunResult, RunStats, stream_judgments
-from jephos.probe import Probe
 from jephos.schema import Answer, ChoiceQ, ScoreQ
 
 T = TypeVar("T")
@@ -73,7 +69,7 @@ def route(score: float, n_levels: int) -> int:
 @dataclass(frozen=True)
 class LabelResult:
     """assignments/routed/scores/confidences are label()'s own; run-level stats
-    (requests, cache hits, tokens, wall time, failures) are in `run`.
+    (requests, tokens, wall time, failures) are in `run`.
 
     `scores` is empty for a Choice-based label — `ChoiceA` has no
     continuous value, only the picked outcome and confidence.
@@ -102,21 +98,21 @@ class LabeledItem(NamedTuple):
     confidence: float
 
 
-def _resolve_outcomes(probe: Probe, outcomes: Sequence[str] | None) -> list[str]:
-    """Outcome names for probe's question. Raises if outcomes doesn't fit the probe."""
-    question = probe.question
+def _resolve_outcomes(question: ScoreQ | ChoiceQ, outcomes: Sequence[str] | None, name: str | None) -> list[str]:
+    """Outcome names for question. Raises if outcomes doesn't fit the question."""
+    suffix = f" (probe {name!r})" if name is not None else ""
     if isinstance(question, ScoreQ):
         levels = question.criteria
         resolved = list(outcomes) if outcomes is not None else [str(i) for i in range(len(levels))]
         if len(resolved) != len(levels):
-            raise ValueError(f"outcomes has {len(resolved)} entries but probe {probe.name!r} has {len(levels)} levels")
+            raise ValueError(f"outcomes has {len(resolved)} entries but {len(levels)} levels are defined{suffix}")
         return resolved
     if isinstance(question, ChoiceQ):
         names = list(question.criteria)
         if outcomes is not None and set(outcomes) != set(names):
-            raise ValueError(f"outcomes {sorted(outcomes)} do not match probe {probe.name!r}'s criteria keys {sorted(names)}")
+            raise ValueError(f"outcomes {sorted(outcomes)} do not match criteria keys {sorted(names)}{suffix}")
         return list(outcomes) if outcomes is not None else names
-    raise TypeError("label() requires a Score or Choice probe")
+    raise TypeError("label() requires a Score or Choice question")
 
 
 def _ask_question(question: ScoreQ | ChoiceQ, payload: Mapping[str, Any]) -> ScoreQ | ChoiceQ:
@@ -127,20 +123,20 @@ def _ask_question(question: ScoreQ | ChoiceQ, payload: Mapping[str, Any]) -> Sco
 
 def build_asks(
     items: Iterable[T],
-    probe: Probe,
+    question: ScoreQ | ChoiceQ,
     *,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
 ) -> tuple[list[Ask], dict[str, list[T]]]:
     """items -> Asks, deduplicated by key.
 
-    Each Ask's question is the probe's fixed instructions plus this item's
-    rendered content — the item goes in the question, not state. Also
-    returns the key -> items groups `route_answers()` needs afterward.
+    Each Ask's question is the given question's fixed instructions plus
+    this item's rendered content — the item goes in the question, not
+    state. Also returns the key -> items groups `route_answers()` needs
+    afterward.
     """
-    question = probe.question
     if not isinstance(question, (ScoreQ, ChoiceQ)):
-        raise TypeError("label() requires a Score or Choice probe")
+        raise TypeError("label() requires a Score or Choice question")
     render_fn = render or str
     key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
 
@@ -160,8 +156,10 @@ def build_asks(
 def route_answers(
     groups: Mapping[str, Sequence[T]],
     answers: Mapping[str, Answer],
-    probe: Probe,
+    question: ScoreQ | ChoiceQ,
     outcomes: Sequence[str] | None = None,
+    *,
+    name: str | None = None,
 ) -> RoutedItems:
     """answers (keyed like build_asks's groups) -> outcomes, scores, confidences.
 
@@ -169,8 +167,7 @@ def route_answers(
     IS the outcome. A key missing from `answers` (a failed judgment) is
     excluded silently.
     """
-    question = probe.question
-    resolved_outcomes = _resolve_outcomes(probe, outcomes)
+    resolved_outcomes = _resolve_outcomes(question, outcomes, name)
 
     assignments: dict[Any, str] = {}
     scores: dict[Any, float] = {}
@@ -218,7 +215,7 @@ class _PendingGroups(Generic[T]):
 
 async def build_asks_stream(
     items: AsyncIterator[T],
-    probe: Probe,
+    question: ScoreQ | ChoiceQ,
     groups: _PendingGroups[T],
     *,
     render: Callable[[T], str] | None = None,
@@ -229,12 +226,11 @@ async def build_asks_stream(
     duplicate item whose key has already resolved. A duplicate for a key
     still awaiting its answer is folded into that key's pending group with
     no extra yield. Deduping-by-key is otherwise unchanged from build_asks.
-    Rebuilds a ScoreQ or ChoiceQ to match probe.question's type, same as
+    Rebuilds a ScoreQ or ChoiceQ to match question's type, same as
     build_asks.
     """
-    question = probe.question
     if not isinstance(question, (ScoreQ, ChoiceQ)):
-        raise TypeError("label() requires a Score or Choice probe")
+        raise TypeError("label() requires a Score or Choice question")
     render_fn = render or str
     key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
 
@@ -251,8 +247,7 @@ async def build_asks_stream(
             yield Ask(key=k, question=_ask_question(question, {"question": question.instructions, "item": render_fn(item)}))
 
 
-def _route_one(answer: Answer, probe: Probe, resolved_outcomes: list[str]) -> tuple[str, float | None, float]:
-    question = probe.question
+def _route_one(answer: Answer, question: ScoreQ | ChoiceQ, resolved_outcomes: list[str]) -> tuple[str, float | None, float]:
     if isinstance(question, ScoreQ):
         outcome = resolved_outcomes[route(answer.score, len(question.criteria))]
         return outcome, answer.score, answer.confidence
@@ -261,15 +256,16 @@ def _route_one(answer: Answer, probe: Probe, resolved_outcomes: list[str]) -> tu
 
 async def label_stream(
     items: Iterable[T] | AsyncIterator[T],
-    probe: Probe,
+    question: ScoreQ | ChoiceQ,
     *,
+    name: str | None = None,
+    version: int = 0,
     outcomes: Sequence[str] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     pack_size: int = 25,
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
     stats: RunStats | None = None,
 ) -> AsyncIterator[LabeledItem]:
@@ -280,10 +276,10 @@ async def label_stream(
     stream_judgments cancel whatever's still in flight instead of running
     the rest of the input for nothing. Pass `stats=` an existing `RunStats`
     to have it populated in place — read after the loop for a final
-    requests/cache-hits/tokens summary, since this generator itself only
-    yields LabeledItems, not stream_judgments's own `(stats, results)`.
+    requests/tokens summary, since this generator itself only yields
+    LabeledItems, not stream_judgments's own `(stats, results)`.
     """
-    resolved_outcomes = _resolve_outcomes(probe, outcomes)
+    resolved_outcomes = _resolve_outcomes(question, outcomes, name)
 
     items_iter = items if hasattr(items, "__aiter__") else _sync_to_async_iter(items)
     groups: _PendingGroups[T] = _PendingGroups()
@@ -292,12 +288,12 @@ async def label_stream(
 
     async def _feed() -> None:
         async with asks_send, out_send.clone() as late_out:
-            async for produced in build_asks_stream(items_iter, probe, groups, render=render, key=key):
+            async for produced in build_asks_stream(items_iter, question, groups, render=render, key=key):
                 if isinstance(produced, Ask):
                     await asks_send.send(produced)
                 else:
                     item, answer = produced
-                    outcome, score_value, confidence = _route_one(answer, probe, resolved_outcomes)
+                    outcome, score_value, confidence = _route_one(answer, question, resolved_outcomes)
                     await late_out.send(LabeledItem(item=item, outcome=outcome, score=score_value, confidence=confidence))
 
     async def _drain() -> None:
@@ -307,13 +303,13 @@ async def label_stream(
         async with (
             asks_receive,
             stream_judgments(
-                asks_receive, probe, backend=backend, cache=cache or InMemoryCache(),
+                asks_receive, backend=backend, name=name, version=version,
                 pack_size=pack_size, idle_timeout=idle_timeout, journal_path=journal_path, stats=stats,
             ) as (run_stats, results),
             out_send,
         ):
             async for k, answer in results:
-                outcome, score_value, confidence = _route_one(answer, probe, resolved_outcomes)
+                outcome, score_value, confidence = _route_one(answer, question, resolved_outcomes)
                 for item in groups.resolve(k, answer):
                     await out_send.send(LabeledItem(item=item, outcome=outcome, score=score_value, confidence=confidence))
             for k in run_stats.failed:
@@ -326,7 +322,7 @@ async def label_stream(
     # group exit cleanly, and re-raise the original exception afterward,
     # unwrapped. Cancel only on this early-exit path, not unconditionally —
     # cancelling on normal completion too could cut off _drain's tail
-    # inside stream_judgments (the model_id memo write, journal close).
+    # inside stream_judgments (journal close).
     # Mirrors orchestration.runner.stream_judgments's identical fix.
     body_exc: BaseException | None = None
     async with anyio.create_task_group() as tg:
@@ -350,62 +346,55 @@ async def _sync_to_async_iter(items: Iterable[T]) -> AsyncIterator[T]:
 
 async def label_async(
     items: Iterable[T],
-    probe: Probe,
+    question: ScoreQ | ChoiceQ,
     *,
+    name: str | None = None,
+    version: int = 0,
     outcomes: Sequence[str] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     pack_size: int = 25,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
 ) -> LabelResult:
-    _resolve_outcomes(probe, outcomes)  # fail before any request if outcomes doesn't fit the probe
+    _resolve_outcomes(question, outcomes, name)  # fail before any request if outcomes doesn't fit the question
 
-    asks, groups = build_asks(items, probe, render=render, key=key)
+    asks, groups = build_asks(items, question, render=render, key=key)
     if not asks:
         # route_answers(groups, {}, ...) rather than a bare `routed={}`: it
         # still pre-seeds every resolved outcome with an empty list (same
         # shape a non-empty call always returns), so `result.routed[name]`
         # doesn't raise KeyError just because the input happened to be empty.
         return LabelResult(
-            *route_answers(groups, {}, probe, outcomes),
-            run=RunResult(
-                answers={}, requests=0, cache_hits=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0
-            ),
+            *route_answers(groups, {}, question, outcomes, name=name),
+            run=RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0),
         )
     answers: dict[str, Answer] = {}
     async with stream_judgments(
-        asks, probe, backend=backend, cache=cache or InMemoryCache(), pack_size=pack_size, journal_path=journal_path
+        asks, backend=backend, name=name, version=version, pack_size=pack_size, journal_path=journal_path
     ) as (stats, results), contextlib.aclosing(results):
         async for k, answer in results:
             answers[k] = answer
-    return LabelResult(*route_answers(groups, answers, probe, outcomes), run=stats.freeze(answers))
+    return LabelResult(*route_answers(groups, answers, question, outcomes, name=name), run=stats.freeze(answers))
 
 
 def label(
     items: Iterable[T],
-    probe: Probe,
+    question: ScoreQ | ChoiceQ,
     *,
+    name: str | None = None,
+    version: int = 0,
     outcomes: Sequence[str] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     pack_size: int = 25,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
 ) -> LabelResult:
     """Thin sync façade over label_async."""
     return anyio.run(
         lambda: label_async(
-            items,
-            probe,
-            outcomes=outcomes,
-            render=render,
-            key=key,
-            pack_size=pack_size,
-            backend=backend,
-            cache=cache,
-            journal_path=journal_path,
+            items, question, name=name, version=version, outcomes=outcomes, render=render, key=key,
+            pack_size=pack_size, backend=backend, journal_path=journal_path,
         )
     )

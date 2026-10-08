@@ -89,8 +89,8 @@ def test_filter_help_does_not_document_replay_backend():
 
 
 def test_filter_backend_replay_still_works_even_though_hidden(tmp_path):
-    from jephos.probe import Probe, noul
-    from jephos.schema import NoulA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import NoulA, answer_to_wire, digest, noul
 
     probe_path = _noul_probe_file(tmp_path)
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
@@ -121,12 +121,10 @@ def test_filter_backend_replay_still_works_even_though_hidden(tmp_path):
     assert result.exit_code == 0, result.output
 
 
-def test_filter_help_no_longer_mentions_the_in_memory_cache_gap():
-    # The "nothing persists between invocations" disclosure is moved out
-    # of --help as noise (still documented elsewhere); --key-field's own
-    # help text legitimately says "cache key" and stays.
+def test_filter_help_omits_caching_language():
     result = CliRunner().invoke(cli, ["filter", "--help"])
     assert "in-memory" not in result.output.lower()
+    assert "cache" not in result.output.lower()
     assert "between separate invocations" not in result.output.lower()
 
 
@@ -167,8 +165,8 @@ def test_filter_dry_run_prints_compiled_asks_without_a_backend(tmp_path):
 
 
 def test_filter_replay_backend_end_to_end(tmp_path):
-    from jephos.probe import Probe, noul
-    from jephos.schema import NoulA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import NoulA, answer_to_wire, digest, noul
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
     probe_path = _write_probe(
@@ -212,7 +210,8 @@ def test_filter_replay_backend_end_to_end(tmp_path):
 
 
 def test_filter_grep_outputs_only_the_kept_items_raw_text(tmp_path):
-    from jephos.probe import Probe, noul
+    from jephos.probe_io import Probe
+    from jephos.schema import noul
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
     probe_path = _noul_probe_file(tmp_path)
@@ -230,7 +229,8 @@ def test_filter_grep_outputs_only_the_kept_items_raw_text(tmp_path):
 def test_filter_grep_ignores_format(tmp_path):
     # --grep is its own raw-text output mode; --format (ndjson/text/tsv)
     # only applies to the JSON-shaped default output, not this one.
-    from jephos.probe import Probe, noul
+    from jephos.probe_io import Probe
+    from jephos.schema import noul
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
     probe_path = _noul_probe_file(tmp_path)
@@ -257,7 +257,8 @@ def test_filter_grep_ignores_format(tmp_path):
 
 
 def test_filter_logs_a_run_summary_by_default(tmp_path, caplog):
-    from jephos.probe import Probe, noul
+    from jephos.probe_io import Probe
+    from jephos.schema import noul
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
     probe_path = _noul_probe_file(tmp_path)
@@ -277,7 +278,8 @@ def test_filter_logs_a_run_summary_by_default(tmp_path, caplog):
 def test_filter_grep_does_not_log_a_run_summary(tmp_path, caplog):
     # Grep mode is meant to behave like grep: only matched lines, nothing
     # else -- no summary noise even on stderr.
-    from jephos.probe import Probe, noul
+    from jephos.probe_io import Probe
+    from jephos.schema import noul
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
     probe_path = _noul_probe_file(tmp_path)
@@ -304,8 +306,8 @@ def test_filter_grep_does_not_log_a_run_summary(tmp_path, caplog):
 
 
 def test_label_logs_a_run_summary_by_default(tmp_path, caplog):
-    from jephos.probe import Probe, score
-    from jephos.schema import ScoreA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import ScoreA, answer_to_wire, digest, score
 
     probe = Probe(name="era", version=1, question=score("How old?", ["young", "old"]))
     probe_path = _write_probe(
@@ -412,8 +414,8 @@ def test_filter_reports_failure_count_when_judgments_fail(tmp_path, caplog):
 
 
 def test_label_replay_backend_reports_outcome(tmp_path):
-    from jephos.probe import Probe, score
-    from jephos.schema import ScoreA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import ScoreA, answer_to_wire, digest, score
 
     probe = Probe(name="era", version=1, question=score("How old?", ["young", "old"]))
     probe_path = _write_probe(
@@ -555,8 +557,8 @@ def test_filter_dry_run_dedup_matches_the_real_run_ndjson_key_field(tmp_path):
 
 
 def test_filter_duplicate_lines_produce_one_result_per_input_line(tmp_path):
-    from jephos.probe import Probe, noul
-    from jephos.schema import NoulA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import NoulA, answer_to_wire, digest, noul
 
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
     probe_path = _noul_probe_file(tmp_path)
@@ -640,26 +642,26 @@ def test_build_inline_probe_filter_with_no_criteria():
     from jephos.cli.main import _build_inline_probe
     from jephos.schema import NoulQ
 
-    probe = _build_inline_probe("filter", "is this safe?", {"true": None, "false": None})
-    assert isinstance(probe.question, NoulQ)
-    assert probe.question.instructions == "is this safe?"
-    assert probe.question.criteria is None
+    question = _build_inline_probe("filter", "is this safe?", {"true": None, "false": None})
+    assert isinstance(question, NoulQ)
+    assert question.instructions == "is this safe?"
+    assert question.criteria is None
 
 
 def test_build_inline_probe_filter_with_true_false_criteria():
     from jephos.cli.main import _build_inline_probe
 
-    probe = _build_inline_probe("filter", "is this safe?", {"true": "a clean rename", "false": "changes behavior"})
-    assert (probe.question.criteria.true, probe.question.criteria.false) == ("a clean rename", "changes behavior")
+    question = _build_inline_probe("filter", "is this safe?", {"true": "a clean rename", "false": "changes behavior"})
+    assert (question.criteria.true, question.criteria.false) == ("a clean rename", "changes behavior")
 
 
 def test_build_inline_probe_label_with_two_outcomes():
     from jephos.cli.main import _build_inline_probe
     from jephos.schema import ChoiceQ
 
-    probe = _build_inline_probe("label", "which team?", {"outcome": ("billing=payment issues", "technical=bugs or errors")})
-    assert isinstance(probe.question, ChoiceQ)
-    assert dict(probe.question.criteria) == {"billing": "payment issues", "technical": "bugs or errors"}
+    question = _build_inline_probe("label", "which team?", {"outcome": ("billing=payment issues", "technical=bugs or errors")})
+    assert isinstance(question, ChoiceQ)
+    assert dict(question.criteria) == {"billing": "payment issues", "technical": "bugs or errors"}
 
 
 def test_build_inline_probe_label_rejects_fewer_than_two_outcomes():
@@ -675,13 +677,13 @@ def test_build_inline_probe_label_allows_an_outcome_with_no_description():
     # `JSONContent | None` for exactly this case.
     from jephos.cli.main import _build_inline_probe
 
-    probe = _build_inline_probe("label", "which team?", {"outcome": ("billing", "technical=bugs")})
-    assert dict(probe.question.criteria) == {"billing": None, "technical": "bugs"}
+    question = _build_inline_probe("label", "which team?", {"outcome": ("billing", "technical=bugs")})
+    assert dict(question.criteria) == {"billing": None, "technical": "bugs"}
 
 
 def test_filter_inline_question_no_probe_file_needed(tmp_path):
-    from jephos.probe import Probe, noul
-    from jephos.schema import NoulA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import NoulA, answer_to_wire, digest, noul
 
     probe = Probe(name="inline", version=0, question=noul("is this safe?"))
     item_question = probe.question.__class__(
@@ -717,8 +719,8 @@ def test_filter_with_probe_treats_the_lone_positional_as_input_path_not_a_questi
     # With --probe given, an extra positional is always INPUT_PATH -- never
     # sniffed as a question, even when it reads like one. No ambiguity to
     # resolve: --probe already supplies the question.
-    from jephos.probe import Probe, noul
-    from jephos.schema import NoulA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import NoulA, answer_to_wire, digest, noul
 
     probe_path = _noul_probe_file(tmp_path)
     probe = Probe(name="is_safe", version=1, question=noul("Is this safe?"))
@@ -759,8 +761,8 @@ def test_filter_true_false_ignored_error_when_given_with_probe(tmp_path):
 
 
 def test_label_inline_question_with_outcomes_no_probe_file(tmp_path):
-    from jephos.probe import Probe, choice
-    from jephos.schema import ChoiceA, answer_to_wire, digest
+    from jephos.probe_io import Probe
+    from jephos.schema import ChoiceA, answer_to_wire, choice, digest
 
     probe = Probe(
         name="inline",
@@ -876,9 +878,7 @@ def test_rank_dry_run_prints_compiled_asks_without_a_backend(tmp_path):
     assert result.exit_code == 0, result.output
     lines = [json.loads(line) for line in result.stdout.strip().splitlines()]
     assert lines[0]["key"] == "choice"
-    # The gate key carries the candidate set's digest too (see rank.py's
-    # build_asks) -- exact suffix aside, it must still be gate_0's own key.
-    assert lines[1]["key"].startswith("gate:gate_0:")
+    assert lines[1]["key"] == "gate:gate_0"
     assert set(lines[0]["question"]["criteria"].values()) == {"fix one", "fix two"}
 
 
@@ -991,10 +991,20 @@ def test_rank_without_strict_exits_zero_even_when_the_choice_judgment_fails(tmp_
 
 
 def test_rank_wrong_probe_type_is_a_clean_error_not_a_traceback(tmp_path):
+    # --backend replay (with an empty fixture, never consulted since the
+    # type check raises first) keeps this hermetic -- the default backend,
+    # direct-http, would need a real API key just to construct, before this
+    # test's own validation ever gets a chance to run.
     probe_path = _noul_probe_file(tmp_path)  # a Noul probe, not a Choice one
-    result = CliRunner().invoke(cli, ["rank", "--probe", str(probe_path)], input="a\nb\n")
+    empty_fixture = tmp_path / "empty.jsonl"
+    empty_fixture.write_text("")
+    result = CliRunner().invoke(
+        cli,
+        ["rank", "--probe", str(probe_path), "--backend", "replay", "--replay-fixture", str(empty_fixture)],
+        input="a\nb\n",
+    )
     assert result.exit_code == 1
-    assert "Choice probe" in result.output
+    assert "Choice question" in result.output
     assert "Traceback" not in result.output
 
 
@@ -1009,7 +1019,13 @@ def test_rank_probe_with_non_empty_criteria_is_a_clean_error_not_a_traceback(tmp
             "criteria": {"a": "desc"},
         },
     )
-    result = CliRunner().invoke(cli, ["rank", "--probe", str(probe_path)], input="a\nb\n")
+    empty_fixture = tmp_path / "empty.jsonl"
+    empty_fixture.write_text("")
+    result = CliRunner().invoke(
+        cli,
+        ["rank", "--probe", str(probe_path), "--backend", "replay", "--replay-fixture", str(empty_fixture)],
+        input="a\nb\n",
+    )
     assert result.exit_code == 1
     assert "criteria" in result.output
     assert "Traceback" not in result.output
@@ -1019,17 +1035,17 @@ def test_build_inline_rank_probe_has_empty_criteria():
     from jephos.cli.main import _build_inline_rank_probe
     from jephos.schema import ChoiceQ
 
-    probe = _build_inline_rank_probe("which is best?")
-    assert isinstance(probe.question, ChoiceQ)
-    assert dict(probe.question.criteria) == {}
-    assert probe.question.instructions == "which is best?"
+    question = _build_inline_rank_probe("which is best?")
+    assert isinstance(question, ChoiceQ)
+    assert dict(question.criteria) == {}
+    assert question.instructions == "which is best?"
 
 
 def test_build_inline_gate_probes_builds_one_noul_probe_per_text():
     from jephos.cli.main import _build_inline_gate_probes
     from jephos.schema import NoulQ
 
-    probes = _build_inline_gate_probes(("is this valid?", "does this need review?"))
-    assert [p.question.instructions for p in probes] == ["is this valid?", "does this need review?"]
-    assert all(isinstance(p.question, NoulQ) for p in probes)
-    assert len({p.name for p in probes}) == 2  # distinct names, so build_asks's dup-name check never fires here
+    gates = _build_inline_gate_probes(("is this valid?", "does this need review?"))
+    assert list(gates) == ["gate_0", "gate_1"]
+    assert [q.instructions for q in gates.values()] == ["is this valid?", "does this need review?"]
+    assert all(isinstance(q, NoulQ) for q in gates.values())

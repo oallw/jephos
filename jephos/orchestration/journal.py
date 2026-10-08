@@ -7,8 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from jephos.backend.base import AskResult
-from jephos.orchestration.cache import cache_key
-from jephos.probe import Probe
 from jephos.schema import Answer, Question, answer_to_wire, digest
 
 
@@ -20,14 +18,15 @@ class Journal:
     def __init__(self, path: str | Path | None) -> None:
         self._file = open(path, "a") if path is not None else None  # noqa: SIM115 - held open; see class docstring
 
-    def write(self, key: str, question: Question, probe: Probe, answer: Answer, result: AskResult, latency: float) -> None:
+    def write(
+        self, question: Question, name: str | None, version: int, answer: Answer, result: AskResult, latency: float
+    ) -> None:
         if self._file is None:
             return
         line = {
-            "key": cache_key(result.model, probe, key),
             "question_digest": digest(question),
-            "probe_name": probe.name,
-            "probe_version": probe.version,
+            "probe_name": name,
+            "probe_version": version,
             "model": result.model,
             "request_id": result.request_id,
             "answer": answer_to_wire(answer),

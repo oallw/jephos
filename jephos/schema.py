@@ -36,7 +36,7 @@ class ChoiceQ:
 
     def __post_init__(self) -> None:
         # A plain dict in a frozen dataclass is a footgun: a caller mutates it
-        # after construction and the cached Probe.digest silently goes stale.
+        # after construction and any cached digest of it silently goes stale.
         object.__setattr__(self, "criteria", MappingProxyType(dict(self.criteria)))
 
 
@@ -54,6 +54,19 @@ class ScoreQ:
 
 
 Question: TypeAlias = NoulQ | ChoiceQ | ScoreQ
+
+
+def noul(instructions: JSONContent, *, true: JSONContent | None = None, false: JSONContent | None = None) -> NoulQ:
+    criteria = NoulCriteria(true=true, false=false) if (true is not None or false is not None) else None
+    return NoulQ(instructions=instructions, criteria=criteria)
+
+
+def choice(instructions: JSONContent, criteria: dict[str, JSONContent | None]) -> ChoiceQ:
+    return ChoiceQ(instructions=instructions, criteria=criteria)
+
+
+def score(instructions: JSONContent, criteria: list[JSONContent]) -> ScoreQ:
+    return ScoreQ(instructions=instructions, criteria=criteria)
 
 
 @dataclass(frozen=True)
@@ -107,7 +120,7 @@ def digest(question: Question) -> str:
     """A stable content hash over a question's wire form.
 
     Identical content hashes identically across processes (json.dumps with
-    sort_keys, never hash()/repr()). Shared by Probe.digest (probe.py),
+    sort_keys, never hash()/repr()). Shared by Probe.digest (probe_io.py),
     ReplayBackend's fixture lookup, and runner.py's journal (backend.py,
     runner.py), which is why it lives here rather than beside any one caller.
     """

@@ -1,8 +1,8 @@
 """The same feature-flag triage as feature_flag_choice.py, without jephos: one request per site.
 
 What jephos's label() gets for free that this loop does not: see
-feature_flag_score_naive.py's docstring — packing, caching, and
-split-on-failure apply the same way regardless of Score vs Choice.
+feature_flag_score_naive.py's docstring — packing and split-on-failure
+apply the same way regardless of Score vs Choice.
 
 Run (live API key required; there is no offline fixture for this script):
     TYPESAFE_API_KEY=... uv run python examples/feature_flag_choice_naive.py

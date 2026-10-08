@@ -23,8 +23,6 @@ way to tell a decisive pick from a coin flip. `rank()` instead:
   regardless of how many candidates, not one request per candidate or per
   pair;
 - deduplicates identical candidates to one option before sending anything;
-- caches the choice judgment, and each gate's independently, so a rerun
-  over the same candidates and gate costs nothing;
 - isolates a failing gate from a succeeding choice (or vice versa) via
   split-on-failure, rather than losing the whole request to one bad
   question;
@@ -53,9 +51,7 @@ from typing import Any, NamedTuple, TypeVar
 import anyio
 
 from jephos.backend.base import Backend
-from jephos.orchestration.cache import Cache, InMemoryCache
 from jephos.orchestration.runner import Ask, RunResult, run_judgments_async
-from jephos.probe import Probe
 from jephos.schema import Answer, ChoiceA, ChoiceQ, NoulQ
 
 T = TypeVar("T")
@@ -64,7 +60,7 @@ T = TypeVar("T")
 @dataclass(frozen=True)
 class RankResult:
     """ordered/probabilities/confidence/separation/gate are rank()'s own;
-    run-level stats (requests, cache hits, tokens, wall time, failures) are
+    run-level stats (requests, tokens, wall time, failures) are
     in `run`.
 
     confidence/separation are both None when the choice judgment itself
@@ -88,40 +84,37 @@ class RankedItems(NamedTuple):
     gate: dict[str, float]
 
 
-def _resolve_gates(gate: Probe | Sequence[Probe] | None) -> list[Probe]:
-    if gate is None:
-        return []
-    if isinstance(gate, Probe):
-        return [gate]
-    return list(gate)
-
-
 def build_asks(
     candidates: Iterable[T],
-    probe: Probe,
+    question: ChoiceQ,
     *,
-    gate: Sequence[Probe] = (),
+    name: str | None = None,
+    version: int = 0,
+    gate: Mapping[str, NoulQ] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     max_options: int = 255,
 ) -> tuple[list[Ask], dict[str, list[T]]]:
     """candidates -> a small, fixed-size Ask list: one Choice ask over the
-    whole deduplicated candidate set, plus one Noul ask per gate probe.
+    whole deduplicated candidate set, plus one Noul ask per gate. `gate`
+    keys are the gate names, so gate names are unique by construction.
     Also returns the key -> candidates groups route_answers() needs
     afterward to fan a deduplicated option's answer back out to every
     candidate that shared its key.
     """
-    question = probe.question
     if not isinstance(question, ChoiceQ):
-        raise TypeError("rank() requires a Choice probe")
+        raise TypeError("rank() requires a Choice question")
     if question.criteria:
         raise ValueError(
-            f"rank() probe {probe.name!r} must have empty criteria at authoring time; "
+            "rank() question must have empty criteria at authoring time; "
             "rank builds criteria from the candidate set at call time"
         )
-    for g in gate:
-        if not isinstance(g.question, NoulQ):
-            raise TypeError(f"rank() gate probe {g.name!r} must be a Noul probe")
+    gate_map = gate or {}
+    if not isinstance(gate_map, Mapping):
+        raise TypeError(f"rank() gate must be a mapping of name -> NoulQ, got {type(gate_map).__name__}")
+    for gate_name, gate_question in gate_map.items():
+        if not isinstance(gate_question, NoulQ):
+            raise TypeError(f"rank() gate {gate_name!r} must be a Noul question")
 
     render_fn = render or str
     key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
@@ -140,22 +133,9 @@ def build_asks(
         raise ValueError(f"rank() got {len(groups)} candidates after deduplication, exceeding max_options={max_options}")
 
     choice_q = ChoiceQ(instructions=question.instructions, criteria=dict(rendered))
-    choice_probe = Probe(name=probe.name, version=probe.version, question=choice_q)
-    asks = [Ask(key="choice", question=choice_q, probe=choice_probe)]
-
-    # A gate's answer depends on the candidate set (it reads them via the
-    # shared `state`, not via its own fixed instructions), so its cache key
-    # must carry the candidate set's identity too -- otherwise a cache
-    # shared across calls with the same gate probe but different candidates
-    # would silently reuse a stale reading. choice_probe.digest already
-    # covers exactly the built candidate set, so it doubles as that marker.
-    candidate_digest = choice_probe.digest
-    seen_gate_names: set[str] = set()
-    for g in gate:
-        if g.name in seen_gate_names:
-            raise ValueError(f"rank() got two gate probes named {g.name!r}; gate probe names must be unique")
-        seen_gate_names.add(g.name)
-        asks.append(Ask(key=f"gate:{g.name}:{candidate_digest}", question=g.question, probe=g))
+    asks = [Ask(key="choice", question=choice_q, probe_name=name, probe_version=version)]
+    for gate_name, gate_question in gate_map.items():
+        asks.append(Ask(key=f"gate:{gate_name}", question=gate_question, probe_name=gate_name))
 
     return asks, groups
 
@@ -163,13 +143,10 @@ def build_asks(
 def route_answers(
     groups: Mapping[str, Sequence[T]],
     answers: Mapping[str, Answer],
-    gate: Sequence[Probe] = (),
-    candidate_digest: str = "",
+    gate: Mapping[str, NoulQ] | None = None,
 ) -> RankedItems:
-    """answers (keyed like build_asks's groups, plus one "gate:<name>:<candidate_digest>"
-    key per gate probe -- candidate_digest must be build_asks's own choice
-    ask's probe.digest for the same call) -> the ranking, its diagnostics,
-    and the gate readings.
+    """answers (keyed like build_asks's groups, plus one "gate:<name>" key
+    per gate) -> the ranking, its diagnostics, and the gate readings.
 
     A missing "choice" answer (a failed judgment) leaves
     ordered/probabilities/confidence/separation empty/None; a missing gate
@@ -195,10 +172,10 @@ def route_answers(
             separation = math.inf if ranked_probs[1] == 0 else ranked_probs[0] / ranked_probs[1]
 
     gate_readings: dict[str, float] = {}
-    for g in gate:
-        answer = answers.get(f"gate:{g.name}:{candidate_digest}")
+    for gate_name in gate or {}:
+        answer = answers.get(f"gate:{gate_name}")
         if answer is not None:
-            gate_readings[g.name] = answer.noul
+            gate_readings[gate_name] = answer.noul
 
     return RankedItems(
         ordered=ordered, probabilities=probabilities, confidence=confidence, separation=separation, gate=gate_readings
@@ -207,60 +184,56 @@ def route_answers(
 
 async def rank_async(
     candidates: Iterable[T],
-    probe: Probe,
+    question: ChoiceQ,
     *,
-    gate: Probe | Sequence[Probe] | None = None,
+    name: str | None = None,
+    version: int = 0,
+    gate: Mapping[str, NoulQ] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
 ) -> RankResult:
-    gate_probes = _resolve_gates(gate)
-    asks, groups = build_asks(candidates, probe, gate=gate_probes, render=render, key=key, max_options=backend.limits.max_options)
+    gate_map = gate or {}
+    asks, groups = build_asks(
+        candidates, question, name=name, version=version, gate=gate_map, render=render, key=key,
+        max_options=backend.limits.max_options,
+    )
     if not asks:
         return RankResult(
-            ordered=[],
-            probabilities={},
-            confidence=None,
-            separation=None,
-            gate={},
-            run=RunResult(
-                answers={}, requests=0, cache_hits=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0
-            ),
+            ordered=[], probabilities={}, confidence=None, separation=None, gate={},
+            run=RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0),
         )
 
     choice_ask = next(a for a in asks if a.key == "choice")
-    state = dict(choice_ask.question.criteria) if gate_probes else ""
+    state = dict(choice_ask.question.criteria) if gate_map else ""
 
     run_result = await run_judgments_async(
-        asks, probe, backend=backend, cache=cache or InMemoryCache(), state=state, journal_path=journal_path
+        asks, backend=backend, name=name, version=version, state=state, journal_path=journal_path
     )
-    ranked = route_answers(groups, run_result.answers, gate_probes, choice_ask.probe.digest)
+    ranked = route_answers(groups, run_result.answers, gate_map)
     return RankResult(
-        ordered=ranked.ordered,
-        probabilities=ranked.probabilities,
-        confidence=ranked.confidence,
-        separation=ranked.separation,
-        gate=ranked.gate,
-        run=run_result,
+        ordered=ranked.ordered, probabilities=ranked.probabilities, confidence=ranked.confidence,
+        separation=ranked.separation, gate=ranked.gate, run=run_result,
     )
 
 
 def rank(
     candidates: Iterable[T],
-    probe: Probe,
+    question: ChoiceQ,
     *,
-    gate: Probe | Sequence[Probe] | None = None,
+    name: str | None = None,
+    version: int = 0,
+    gate: Mapping[str, NoulQ] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
 ) -> RankResult:
     """Thin sync façade over rank_async."""
     return anyio.run(
         lambda: rank_async(
-            candidates, probe, gate=gate, render=render, key=key, backend=backend, cache=cache, journal_path=journal_path
+            candidates, question, name=name, version=version, gate=gate, render=render, key=key,
+            backend=backend, journal_path=journal_path,
         )
     )

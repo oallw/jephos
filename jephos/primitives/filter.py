@@ -21,8 +21,6 @@ run. `filter()` instead:
   orchestration.runner), cutting requests toward O(n / q) for q items per
   request;
 - deduplicates identical items to one judgment before sending anything;
-- caches every judgment, so a second run over overlapping items costs
-  O(1) requests for whatever was already answered;
 - isolates a failing item via split-on-failure, rather than losing an
   entire batch to one bad request.
 
@@ -49,9 +47,7 @@ from typing import Any, Generic, NamedTuple, TypeVar
 import anyio
 
 from jephos.backend.base import Backend
-from jephos.orchestration.cache import Cache, InMemoryCache
 from jephos.orchestration.runner import DEFAULT_IDLE_TIMEOUT, Ask, RunResult, RunStats, stream_judgments
-from jephos.probe import Probe
 from jephos.schema import Answer, NoulQ
 
 T = TypeVar("T")
@@ -60,7 +56,7 @@ T = TypeVar("T")
 @dataclass(frozen=True)
 class FilterResult:
     """kept/discarded/noul are filter()'s own; run-level stats (requests,
-    cache hits, tokens, wall time, failures) are in `run`.
+    tokens, wall time, failures) are in `run`.
 
     `noul` has no confidence counterpart: a Noul answer carries only
     P(yes), unlike a Score or Choice answer's `confidence`.
@@ -88,20 +84,20 @@ class FilteredItem(NamedTuple):
 
 def build_asks(
     items: Iterable[T],
-    probe: Probe,
+    question: NoulQ,
     *,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
 ) -> tuple[list[Ask], dict[str, list[T]]]:
     """items -> Asks, deduplicated by key.
 
-    Each Ask's question is the probe's fixed instructions plus this item's
-    rendered content — the item goes in the question, not state. Also
-    returns the key -> items groups `route_answers()` needs afterward.
+    Each Ask's question is the given question's fixed instructions plus
+    this item's rendered content — the item goes in the question, not
+    state. Also returns the key -> items groups `route_answers()` needs
+    afterward.
     """
-    question = probe.question
     if not isinstance(question, NoulQ):
-        raise TypeError("filter() requires a Noul probe")
+        raise TypeError("filter() requires a Noul question")
     render_fn = render or str
     key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
 
@@ -171,7 +167,7 @@ class _PendingGroups(Generic[T]):
 
 async def build_asks_stream(
     items: AsyncIterator[T],
-    probe: Probe,
+    question: NoulQ,
     groups: _PendingGroups[T],
     *,
     render: Callable[[T], str] | None = None,
@@ -183,9 +179,8 @@ async def build_asks_stream(
     still awaiting its answer is folded into that key's pending group with
     no extra yield. Deduping-by-key is otherwise unchanged from build_asks.
     """
-    question = probe.question
     if not isinstance(question, NoulQ):
-        raise TypeError("filter() requires a Noul probe")
+        raise TypeError("filter() requires a Noul question")
     render_fn = render or str
     key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
 
@@ -213,15 +208,16 @@ def _route_one(item: T, answer: Answer, threshold: float) -> FilteredItem:
 
 async def filter_stream(
     items: Iterable[T] | AsyncIterator[T],
-    probe: Probe,
+    question: NoulQ,
     *,
+    name: str | None = None,
+    version: int = 0,
     threshold: float = 0.5,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     pack_size: int = 25,
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
     stats: RunStats | None = None,
 ) -> AsyncIterator[FilteredItem]:
@@ -232,12 +228,11 @@ async def filter_stream(
     stream_judgments cancel whatever's still in flight instead of running
     the rest of the input for nothing. Pass `stats=` an existing `RunStats`
     to have it populated in place — read after the loop for a final
-    requests/cache-hits/tokens summary, since this generator itself only
-    yields FilteredItems, not stream_judgments's own `(stats, results)`.
+    requests/tokens summary, since this generator itself only yields
+    FilteredItems, not stream_judgments's own `(stats, results)`.
     """
-    question = probe.question
     if not isinstance(question, NoulQ):
-        raise TypeError("filter() requires a Noul probe")
+        raise TypeError("filter() requires a Noul question")
 
     items_iter = items if hasattr(items, "__aiter__") else _sync_to_async_iter(items)
     groups: _PendingGroups[T] = _PendingGroups()
@@ -246,7 +241,7 @@ async def filter_stream(
 
     async def _feed() -> None:
         async with asks_send, out_send.clone() as late_out:
-            async for produced in build_asks_stream(items_iter, probe, groups, render=render, key=key):
+            async for produced in build_asks_stream(items_iter, question, groups, render=render, key=key):
                 if isinstance(produced, Ask):
                     await asks_send.send(produced)
                 else:
@@ -255,12 +250,12 @@ async def filter_stream(
 
     async def _drain() -> None:
         # stream_judgments only iterates asks_receive, it doesn't close it
-        # (it's the caller's stream to own) - close it here or it leaks
+        # (it's the caller's stream to own) — close it here or it leaks
         # (ResourceWarning on GC).
         async with (
             asks_receive,
             stream_judgments(
-                asks_receive, probe, backend=backend, cache=cache or InMemoryCache(),
+                asks_receive, backend=backend, name=name, version=version,
                 pack_size=pack_size, idle_timeout=idle_timeout, journal_path=journal_path, stats=stats,
             ) as (run_stats, results),
             out_send,
@@ -271,6 +266,15 @@ async def filter_stream(
             for k in run_stats.failed:
                 groups.resolve_failed(k)  # drop silently, matching route_answers
 
+    # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through it —
+    # even GeneratorExit from this generator's own aclose() — into an
+    # ExceptionGroup, which a plain `except GeneratorExit` (what
+    # contextlib.aclosing relies on) can't catch. So stash it, let the task
+    # group exit cleanly, and re-raise the original exception afterward,
+    # unwrapped. Cancel only on this early-exit path, not unconditionally —
+    # cancelling on normal completion too could cut off _drain's tail
+    # inside stream_judgments (journal close).
+    # Mirrors orchestration.runner.stream_judgments's identical fix.
     body_exc: BaseException | None = None
     async with anyio.create_task_group() as tg:
         tg.start_soon(_feed)
@@ -281,45 +285,33 @@ async def filter_stream(
                     yield result
         except BaseException as exc:  # noqa: BLE001 - stashed and re-raised unwrapped below, not swallowed
             body_exc = exc
-            # Only cancel on early exit (e.g. GeneratorExit from aclose()):
-            # cancelling unconditionally here, even on normal completion,
-            # could cut off _drain's tail inside stream_judgments (the
-            # cache.model_id memo write and journal close), which run after
-            # out_send closes but before _drain's task actually finishes.
             tg.cancel_scope.cancel()
-    # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through it -
-    # even GeneratorExit from this generator's own aclose() - into an
-    # ExceptionGroup, which a plain `except GeneratorExit` (what
-    # contextlib.aclosing relies on) can't catch. So stash it above, let the
-    # task group exit cleanly, and re-raise the original exception here,
-    # unwrapped. Mirrors orchestration.runner.stream_judgments's own fix.
     if body_exc is not None:
         raise body_exc
 
 
 async def filter_async(
     items: Iterable[T],
-    probe: Probe,
+    question: NoulQ,
     *,
+    name: str | None = None,
+    version: int = 0,
     threshold: float = 0.5,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     pack_size: int = 25,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
 ) -> FilterResult:
-    asks, groups = build_asks(items, probe, render=render, key=key)
+    asks, groups = build_asks(items, question, render=render, key=key)
     if not asks:
         return FilterResult(
             kept=[], discarded=[], noul={},
-            run=RunResult(
-                answers={}, requests=0, cache_hits=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0
-            ),
+            run=RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0),
         )
     answers: dict[str, Answer] = {}
     async with stream_judgments(
-        asks, probe, backend=backend, cache=cache or InMemoryCache(), pack_size=pack_size, journal_path=journal_path
+        asks, backend=backend, name=name, version=version, pack_size=pack_size, journal_path=journal_path
     ) as (stats, results), contextlib.aclosing(results):
         async for k, answer in results:
             answers[k] = answer
@@ -333,27 +325,21 @@ async def _sync_to_async_iter(items: Iterable[T]) -> AsyncIterator[T]:
 
 def filter(
     items: Iterable[T],
-    probe: Probe,
+    question: NoulQ,
     *,
+    name: str | None = None,
+    version: int = 0,
     threshold: float = 0.5,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
     pack_size: int = 25,
     backend: Backend,
-    cache: Cache | None = None,
     journal_path: str | Path | None = None,
 ) -> FilterResult:
     """Thin sync façade over filter_async."""
     return anyio.run(
         lambda: filter_async(
-            items,
-            probe,
-            threshold=threshold,
-            render=render,
-            key=key,
-            pack_size=pack_size,
-            backend=backend,
-            cache=cache,
-            journal_path=journal_path,
+            items, question, name=name, version=version, threshold=threshold, render=render, key=key,
+            pack_size=pack_size, backend=backend, journal_path=journal_path,
         )
     )

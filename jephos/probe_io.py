@@ -1,13 +1,13 @@
-"""Probe file format: a Probe stored as plain JSON, loaded back into the same value type.
+"""Probe file format: name, version, and a question stored together as one reviewable JSON file.
 
-Resolves how probes are stored for a caller who can't hand jephos a Python
-object — the CLI (jephos/cli) needs this, but it lives in core rather than
-behind the `[cli]` extra: a probe reviewable and diffable as a small JSON
-file is useful to any caller, CLI or not. JSON rather than a friendlier
-format like YAML specifically because core has no dependency beyond
-`anyio` — a probe loader that needed PyYAML would either become a new core
-dependency or a loader gated behind `[cli]`, and the whole point is that
-it isn't either.
+A probe file is the one place a caller who can't hand jephos a Python
+object — the CLI (jephos/cli) needs this — gets a question that's also
+named, versioned, and diffable. It lives in core rather than behind the
+`[cli]` extra: a probe reviewable outside Python is useful to any caller,
+CLI or not. JSON rather than a friendlier format like YAML specifically
+because core has no dependency beyond `anyio` — a probe loader that needed
+PyYAML would either become a new core dependency or a loader gated behind
+`[cli]`, and the whole point is that it isn't either.
 
 File shape: {"name": str, "version": int, "type": "noul"|"choice"|"score",
 "instructions": <str, object, or array>, "criteria": ...}. `criteria`'s
@@ -21,10 +21,32 @@ Probe has no outcomes field of its own.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
-from jephos.probe import Probe
 from jephos.schema import ChoiceQ, JSONContent, NoulCriteria, NoulQ, Question, ScoreQ
+from jephos.schema import digest as _digest
+
+
+@dataclass(frozen=True)
+class Probe:
+    """A named, versioned question, loaded from one reviewable JSON file.
+
+    `name`/`version` travel with `question` so a probe file is one
+    reviewable, diffable artifact — a caller destructures `.question`,
+    `.name`, `.version` into whichever primitive it calls; `label()`/
+    `filter()`/`rank()` never take a Probe directly. `name`/`version`
+    default to `"inline"`/`0` for a one-off judgment not worth naming and
+    versioning separately.
+    """
+
+    question: Question
+    name: str = "inline"
+    version: int = 0
+
+    @property
+    def digest(self) -> str:
+        return _digest(self.question)
 
 
 def load_probe(path: str | Path) -> Probe:
