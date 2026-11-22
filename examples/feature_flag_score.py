@@ -18,7 +18,7 @@ one. Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/feature_flag_score.py
 
 Expected output:
-    16 call sites, 4 request(s), 0.64s, 4759+240 tokens (in+out)
+    16 call sites, 4 request(s), 0.45s, 4759+240 tokens (in+out)
 
     keep_disabled: 1
     needs_review: 10
@@ -26,14 +26,14 @@ Expected output:
 
     10 site(s) sent to review:
       checkout/api.py:12  (score=1.49, confidence=0.26)
-      checkout/api.py:55  (score=1.18, confidence=0.71)
-      cart/pricing.py:9  (score=1.21, confidence=0.66)
-      checkout/shipping.py:22  (score=1.00, confidence=0.99)
-      checkout/shipping.py:77  (score=1.15, confidence=0.77)
-      checkout/refunds.py:60  (score=1.13, confidence=0.39)
-      admin/tools.py:200  (score=0.59, confidence=0.30)
-      checkout/inventory.py:33  (score=1.00, confidence=0.99)
-      tests/test_checkout.py:14  (score=1.00, confidence=1.00)
+      checkout/api.py:55  (score=1.20, confidence=0.67)
+      cart/pricing.py:9  (score=1.22, confidence=0.67)
+      checkout/shipping.py:22  (score=1.00, confidence=0.98)
+      checkout/shipping.py:77  (score=1.13, confidence=0.80)
+      checkout/refunds.py:60  (score=1.45, confidence=0.26)
+      admin/tools.py:200  (score=0.60, confidence=0.33)
+      checkout/inventory.py:33  (score=0.99, confidence=0.97)
+      tests/test_checkout.py:14  (score=1.01, confidence=0.97)
       checkout/webhooks.py:19  (score=1.17, confidence=0.74)
 """
 
@@ -187,7 +187,7 @@ def main() -> None:
     if api_key:
         from jephos import TypeSafeBackend
 
-        backend = TypeSafeBackend()  # defaults to jev-latest; pin a version for real use
+        backend = TypeSafeBackend()  # pinned to an exact Jev version by default
     else:
         backend = ReplayBackend(FIXTURE_PATH)
 

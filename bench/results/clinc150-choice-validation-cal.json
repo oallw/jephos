@@ -1,0 +1,191 @@
+{
+  "dataset": "clinc/clinc_oos/plus@155b9c710419136e17307b80d0a13e68cd46b4ec",
+  "seed": 0,
+  "n_test_answered": 4392,
+  "n_test_requested": 5500,
+  "n_cal_answered": 400,
+  "oos_fraction_test": 0.181,
+  "top1_accuracy_in_scope": 0.926,
+  "ece_test": 0.092,
+  "brier_test": 0.105,
+  "base_run": {
+    "spent_usd": 0.25,
+    "reused": 412,
+    "asked": 4380,
+    "stopped": "cost cap $0.0194 reached (spent $0.0177, next request ~$0.00024)"
+  },
+  "shuffled_run": {
+    "spent_usd": 0.0154,
+    "stopped": null
+  },
+  "option_order": {
+    "n": 300,
+    "top1_agreement": 0.927,
+    "accuracy_base_order": 0.75,
+    "accuracy_shuffled_order": 0.753
+  },
+  "by_target_precision": {
+    "0.9": {
+      "raw_0.5": {
+        "threshold": 0.5,
+        "coverage": 0.8897996357012751,
+        "precision": 0.8433981576253838
+      },
+      "oracle_on_test": {
+        "threshold": 0.67,
+        "coverage": 0.7969034608378871,
+        "precision": 0.9022857142857142
+      },
+      "fitted": {
+        "25": {
+          "threshold_mean": 0.614,
+          "threshold_sd": 0.156,
+          "precision_mean": 0.8785,
+          "precision_min": 0.7709,
+          "share_meeting_target": 0.33,
+          "coverage_mean": 0.805
+        },
+        "50": {
+          "threshold_mean": 0.454,
+          "threshold_sd": 0.119,
+          "precision_mean": 0.8295,
+          "precision_min": 0.7688,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.906
+        },
+        "100": {
+          "threshold_mean": 0.377,
+          "threshold_sd": 0.136,
+          "precision_mean": 0.8051,
+          "precision_min": 0.7688,
+          "share_meeting_target": 0.03,
+          "coverage_mean": 0.938
+        },
+        "200": {
+          "threshold_mean": 0.307,
+          "threshold_sd": 0.081,
+          "precision_mean": 0.783,
+          "precision_min": 0.7688,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.968
+        },
+        "400": {
+          "threshold_mean": 0.26,
+          "threshold_sd": 0.0,
+          "precision_mean": 0.7688,
+          "precision_min": 0.7688,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.987
+        }
+      }
+    },
+    "0.95": {
+      "raw_0.5": {
+        "threshold": 0.5,
+        "coverage": 0.8897996357012751,
+        "precision": 0.8433981576253838
+      },
+      "oracle_on_test": {
+        "threshold": 0.9,
+        "coverage": 0.6500455373406193,
+        "precision": 0.9516637478108582
+      },
+      "fitted": {
+        "25": {
+          "threshold_mean": 0.633,
+          "threshold_sd": 0.134,
+          "precision_mean": 0.8848,
+          "precision_min": 0.7709,
+          "share_meeting_target": 0.03,
+          "coverage_mean": 0.816
+        },
+        "50": {
+          "threshold_mean": 0.616,
+          "threshold_sd": 0.157,
+          "precision_mean": 0.8805,
+          "precision_min": 0.7688,
+          "share_meeting_target": 0.07,
+          "coverage_mean": 0.814
+        },
+        "100": {
+          "threshold_mean": 0.639,
+          "threshold_sd": 0.102,
+          "precision_mean": 0.8883,
+          "precision_min": 0.7709,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.815
+        },
+        "200": {
+          "threshold_mean": 0.617,
+          "threshold_sd": 0.039,
+          "precision_mean": 0.8829,
+          "precision_min": 0.8552,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.828
+        },
+        "400": {
+          "threshold_mean": 0.62,
+          "threshold_sd": 0.0,
+          "precision_mean": 0.8837,
+          "precision_min": 0.8837,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.826
+        }
+      }
+    },
+    "0.98": {
+      "raw_0.5": {
+        "threshold": 0.5,
+        "coverage": 0.8897996357012751,
+        "precision": 0.8433981576253838
+      },
+      "oracle_on_test": {
+        "threshold": 1.0,
+        "coverage": 0.36065573770491804,
+        "precision": 0.9829545454545454
+      },
+      "fitted": {
+        "25": {
+          "threshold_mean": 0.831,
+          "threshold_sd": 0.146,
+          "precision_mean": 0.9385,
+          "precision_min": 0.8552,
+          "share_meeting_target": 0.23,
+          "coverage_mean": 0.615
+        },
+        "50": {
+          "threshold_mean": 0.928,
+          "threshold_sd": 0.11,
+          "precision_mean": 0.9675,
+          "precision_min": 0.8837,
+          "share_meeting_target": 0.6,
+          "coverage_mean": 0.401
+        },
+        "100": {
+          "threshold_mean": 0.885,
+          "threshold_sd": 0.116,
+          "precision_mean": 0.9517,
+          "precision_min": 0.8642,
+          "share_meeting_target": 0.23,
+          "coverage_mean": 0.542
+        },
+        "200": {
+          "threshold_mean": 0.814,
+          "threshold_sd": 0.094,
+          "precision_mean": 0.9323,
+          "precision_min": 0.8945,
+          "share_meeting_target": 0.03,
+          "coverage_mean": 0.701
+        },
+        "400": {
+          "threshold_mean": 0.86,
+          "threshold_sd": 0.0,
+          "precision_mean": 0.9427,
+          "precision_min": 0.9427,
+          "share_meeting_target": 0.0,
+          "coverage_mean": 0.683
+        }
+      }
+    }
+  }
+}

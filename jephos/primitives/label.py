@@ -15,8 +15,8 @@ Two forms, one probe question type each:
 - Choice: pick one of several named outcomes directly, no ordering and no
   rounding. `ChoiceQ.criteria` is already `dict[name, description]`, so
   `outcomes` isn't needed at all — the criteria dict's own keys are the
-  outcomes. Useful past the outcome count a Score rubric reads comfortably
-  (past ten or so levels). Has no analogue of `route()`'s continuous
+  outcomes. Useful past the outcome count a Score rubric allows
+  (Jev caps one at 10 levels). Has no analogue of `route()`'s continuous
   score; a "send for review" outcome works the same as any other, just
   named directly rather than landing on a rubric's middle.
 

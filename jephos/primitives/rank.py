@@ -41,7 +41,6 @@ one request per candidate.
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -117,7 +116,12 @@ def build_asks(
             raise TypeError(f"rank() gate {gate_name!r} must be a Noul question")
 
     render_fn = render or str
-    key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
+    # Without a caller-supplied `key`, option names on the wire are short
+    # opaque keys (c0, c1, ...) so they stay compact however long a candidate
+    # is. A caller-supplied `key` is used as the option name as given: that is
+    # how a caller puts the option's content in its name (and leaves `render`
+    # to return None).
+    key_fn = key or (lambda item: render_fn(item))
 
     groups: dict[str, list[T]] = {}
     rendered: dict[str, str] = {}
@@ -125,6 +129,9 @@ def build_asks(
         k = key_fn(candidate)
         groups.setdefault(k, []).append(candidate)
         rendered.setdefault(k, render_fn(candidate))
+    if key is None:
+        groups = {f"c{i}": members for i, members in enumerate(groups.values())}
+        rendered = {f"c{i}": text for i, text in enumerate(rendered.values())}
 
     if not groups:
         return [], {}

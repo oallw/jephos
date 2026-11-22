@@ -8,24 +8,21 @@ Run (live API key required; there is no offline fixture for this script):
     TYPESAFE_API_KEY=... uv run python examples/feature_flag_choice_naive.py
 
 Expected output:
-    16 requests, 3.80s, 8267+672 tokens (in+out)
+    16 requests, 2.12s, 8267+672 tokens (in+out)
 
     keep_disabled: 1
-    needs_review: 11
-    keep_enabled: 4
+    needs_review: 8
+    keep_enabled: 7
 
-    11 site(s) sent to review:
-      checkout/api.py:12  (confidence=0.52)
-      checkout/api.py:55  (confidence=0.82)
-      cart/pricing.py:9  (confidence=0.83)
-      checkout/templates.py:5  (confidence=0.63)
+    8 site(s) sent to review:
+      checkout/api.py:55  (confidence=0.73)
+      cart/pricing.py:9  (confidence=0.68)
       checkout/shipping.py:22  (confidence=0.98)
-      checkout/shipping.py:77  (confidence=0.96)
-      checkout/refunds.py:60  (confidence=0.62)
-      admin/tools.py:200  (confidence=0.45)
-      checkout/inventory.py:33  (confidence=1.00)
-      tests/test_checkout.py:14  (confidence=1.00)
-      checkout/webhooks.py:19  (confidence=0.94)
+      checkout/shipping.py:77  (confidence=0.91)
+      admin/tools.py:200  (confidence=0.52)
+      checkout/inventory.py:33  (confidence=0.98)
+      tests/test_checkout.py:14  (confidence=0.98)
+      checkout/webhooks.py:19  (confidence=0.85)
 """
 
 from __future__ import annotations
@@ -43,7 +40,7 @@ def main() -> None:
     review = []
     input_tokens = output_tokens = 0
     start = time.monotonic()
-    with TypeSafeClient(model="jev-1.13.0") as client:
+    with TypeSafeClient(model="jev-1.14.0") as client:
         for site in CALL_SITES:
             response = client.system_one(
                 state="", questions={"era": Choice(instructions={"question": QUESTION, "item": site}, criteria=CRITERIA)}

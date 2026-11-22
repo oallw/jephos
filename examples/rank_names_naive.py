@@ -32,7 +32,7 @@ names = [
 ]
 
 wins = {x: 0 for x in names}
-with TypeSafeClient(model="jev-1.13.0") as client:
+with TypeSafeClient(model="jev-1.14.0") as client:
     combinations = list(itertools.combinations(names, 2))
     print("length:", len(combinations))
     start = time.monotonic()

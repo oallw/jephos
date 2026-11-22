@@ -36,7 +36,7 @@ def test_typesafe_backend_returns_a_well_shaped_score_answer():
     from jephos.backend.typesafe import TypeSafeBackend
 
     async def run():
-        async with AsyncTypeSafeClient(model="jev-1.13.0") as client:
+        async with AsyncTypeSafeClient(model="jev-1.14.0") as client:
             return await TypeSafeBackend(client).ask("", QUESTION)
 
     _assert_well_shaped(anyio.run(run))
@@ -45,5 +45,5 @@ def test_typesafe_backend_returns_a_well_shaped_score_answer():
 def test_direct_http_backend_returns_a_well_shaped_score_answer():
     from jephos.backend.direct_http import DirectHttpBackend
 
-    backend = DirectHttpBackend(model="jev-1.13.0")
+    backend = DirectHttpBackend(model="jev-1.14.0")
     _assert_well_shaped(anyio.run(lambda: backend.ask("", QUESTION)))

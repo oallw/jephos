@@ -15,11 +15,22 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
-from jephos.backend.base import AskResult, Backend, Limits
+from jephos.backend.base import AskResult, Backend, FatalBackendError, Limits, RetryableError
+from jephos.backend.vendors import VENDORS
 from jephos.schema import Answer, ChoiceA, ChoiceQ, JSONContent, NoulA, NoulQ, Question, ScoreA
 
 try:
-    from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul, Score
+    from typesafe_sdk import (
+        AsyncTypeSafeClient,
+        Choice,
+        Noul,
+        Score,
+        TypeSafeAPIConnectionError,
+        TypeSafeAuthenticationError,
+        TypeSafeInternalServerError,
+        TypeSafePermissionDeniedError,
+        TypeSafeRateLimitError,
+    )
     from typesafe_sdk import NoulCriteria as SdkNoulCriteria
 except ImportError as error:
     raise ImportError(
@@ -29,19 +40,19 @@ except ImportError as error:
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_MODEL = VENDORS["typesafe"].default_model
+
 
 class TypeSafeBackend(Backend):
     """Defers HTTP retry entirely to the client's own RetryPolicy; this backend does not retry.
 
-    `client` defaults to `AsyncTypeSafeClient(model="jev-latest")` for a
-    quick start. A caller who cares about reproducible judgments across
-    model bumps — which is the normal case once a probe's criteria are
-    settled — should still pass their own client pinned to an exact version,
-    e.g. `TypeSafeBackend(AsyncTypeSafeClient(model="jev-1.13.0"))`.
+    `client` defaults to `AsyncTypeSafeClient(model=DEFAULT_MODEL)`, an exact
+    version rather than the moving `jev-latest` alias, so judgments stay
+    reproducible across model releases. Pass your own client to choose another.
     """
 
     def __init__(self, client: AsyncTypeSafeClient | None = None, *, limits: Limits | None = None) -> None:
-        self._client = client or AsyncTypeSafeClient(model="jev-latest")
+        self._client = client or AsyncTypeSafeClient(model=DEFAULT_MODEL)
         self._limits = limits or Limits()
 
     @property
@@ -51,7 +62,12 @@ class TypeSafeBackend(Backend):
     async def ask(self, state: JSONContent, questions: Mapping[str, Question]) -> AskResult:
         sdk_questions = {name: self._to_sdk_question(q) for name, q in questions.items()}
         logger.debug("jev request: state=%r questions=%r", state, sdk_questions)
-        response = await self._client.system_one(state=state, questions=sdk_questions)
+        try:
+            response = await self._client.system_one(state=state, questions=sdk_questions)
+        except (TypeSafeRateLimitError, TypeSafeInternalServerError, TypeSafeAPIConnectionError) as error:
+            raise RetryableError(str(error)) from error
+        except (TypeSafeAuthenticationError, TypeSafePermissionDeniedError) as error:
+            raise FatalBackendError(str(error)) from error
         logger.debug(
             "jev response: model=%r request_id=%r usage=%r answers=%r",
             response.model,

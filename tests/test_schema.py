@@ -5,9 +5,11 @@ import pytest
 from jephos.schema import ChoiceQ, Limits, NoulCriteria, NoulQ, ScoreQ, choice, digest, noul, score, to_wire
 
 
-def test_score_q_rejects_empty_criteria():
-    with pytest.raises(ValueError, match="at least one level"):
+def test_score_q_rejects_fewer_than_two_levels():
+    with pytest.raises(ValueError, match="at least two levels"):
         ScoreQ(instructions="rate it", criteria=[])
+    with pytest.raises(ValueError, match="at least two levels"):
+        ScoreQ(instructions="rate it", criteria=["only"])
 
 
 def test_score_q_rejects_none_level():
@@ -75,14 +77,9 @@ def test_digest_is_deterministic_and_content_sensitive():
     assert digest(a) != digest(c)
 
 
-def test_limits_holds_the_four_named_fields():
-    limits = Limits(max_in_flight=8, max_state_bytes=28_000, max_options=255, requests_per_minute=1_200)
-    assert (limits.max_in_flight, limits.max_state_bytes, limits.max_options, limits.requests_per_minute) == (
-        8,
-        28_000,
-        255,
-        1_200,
-    )
+def test_limits_holds_the_three_named_fields():
+    limits = Limits(max_in_flight=8, max_state_bytes=28_000, max_options=255)
+    assert (limits.max_in_flight, limits.max_state_bytes, limits.max_options) == (8, 28_000, 255)
 
 
 def test_score_constructor_builds_score_q():

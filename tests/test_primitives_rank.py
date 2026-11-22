@@ -401,6 +401,7 @@ def test_rank_root_cause_triage_exact_request_and_result_no_gate():
             output_tokens=ANY,
             failed=ANY,
             wall_time=ANY,
+            attempts=ANY,
         ),
     )
 
@@ -465,5 +466,13 @@ def test_rank_root_cause_triage_exact_request_and_result_with_gate():
             output_tokens=ANY,
             failed=ANY,
             wall_time=ANY,
+            attempts=ANY,
         ),
     )
+
+
+def test_default_option_keys_are_short_opaque_names_not_hashes():
+    asks, groups = build_asks(["a long candidate " * 20, "b", "b"], _question())
+
+    assert list(groups) == ["c0", "c1"]
+    assert list(asks[0].question.criteria) == ["c0", "c1"]

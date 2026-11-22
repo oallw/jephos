@@ -34,6 +34,7 @@ class Journal:
             "latency": latency,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,
+            "cost": result.cost,
         }
         self._file.write(json.dumps(line, sort_keys=True) + "\n")
         self._file.flush()

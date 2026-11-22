@@ -1,4 +1,4 @@
-"""jephos — patterns for building with TypeSafe's Jev decision model.
+"""jephos — patterns for building with decision models such as TypeSafe's Jev.
 
 Core (this import) needs only anyio: no backend-specific SDK. `TypeSafeBackend`
 resolves lazily and needs the `typesafe` extra; `ReplayBackend` and
@@ -10,7 +10,8 @@ from its own module (`jephos.primitives.label`/`jephos.primitives.filter`/
 `jephos.primitives.rank`).
 """
 
-from jephos.backend.base import AskResult, Backend
+from jephos.backend.base import AskResult, Backend, BackendError, FatalBackendError, RetryableError
+from jephos.backend.budget import CostCappedBackend
 from jephos.backend.replay import ReplayBackend
 from jephos.orchestration.runner import Ask, RunResult, RunStats, run_judgments, run_judgments_async, stream_judgments
 from jephos.primitives.filter import FilteredItem, FilteredItems, FilterResult, filter, filter_async, filter_stream
@@ -38,9 +39,12 @@ __all__ = [
     "Ask",
     "AskResult",
     "Backend",
+    "BackendError",
+    "CostCappedBackend",
     "ChoiceA",
     "ChoiceQ",
     "DirectHttpBackend",
+    "FatalBackendError",
     "FilterResult",
     "FilteredItem",
     "FilteredItems",
@@ -55,6 +59,7 @@ __all__ = [
     "RankResult",
     "RankedItems",
     "ReplayBackend",
+    "RetryableError",
     "RoutedItems",
     "RunResult",
     "RunStats",

@@ -17,24 +17,22 @@ instead. Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/feature_flag_choice.py
 
 Expected output:
-    16 call sites, 4 request(s), 0.55s, 5159+652 tokens (in+out)
+    16 call sites, 4 request(s), 0.43s, 5159+652 tokens (in+out)
 
     keep_disabled: 1
-    needs_review: 11
-    keep_enabled: 4
+    needs_review: 9
+    keep_enabled: 6
 
-    11 site(s) sent to review:
-      checkout/api.py:12  (confidence=0.50)
-      checkout/api.py:55  (confidence=0.82)
-      cart/pricing.py:9  (confidence=0.80)
-      checkout/templates.py:5  (confidence=0.51)
-      checkout/shipping.py:22  (confidence=0.99)
-      checkout/shipping.py:77  (confidence=0.96)
-      checkout/refunds.py:60  (confidence=0.62)
-      admin/tools.py:200  (confidence=0.40)
-      checkout/inventory.py:33  (confidence=1.00)
-      tests/test_checkout.py:14  (confidence=1.00)
-      checkout/webhooks.py:19  (confidence=0.95)
+    9 site(s) sent to review:
+      checkout/api.py:55  (confidence=0.74)
+      cart/pricing.py:9  (confidence=0.67)
+      checkout/shipping.py:22  (confidence=0.98)
+      checkout/shipping.py:77  (confidence=0.88)
+      checkout/refunds.py:60  (confidence=0.33)
+      admin/tools.py:200  (confidence=0.58)
+      checkout/inventory.py:33  (confidence=0.98)
+      tests/test_checkout.py:14  (confidence=0.98)
+      checkout/webhooks.py:19  (confidence=0.83)
 """
 
 from __future__ import annotations
@@ -79,7 +77,7 @@ def main() -> None:
     if api_key:
         from jephos import TypeSafeBackend
 
-        backend = TypeSafeBackend()  # defaults to jev-latest; pin a version for real use
+        backend = TypeSafeBackend()  # pinned to an exact Jev version by default
     else:
         backend = ReplayBackend(FIXTURE_PATH)
 

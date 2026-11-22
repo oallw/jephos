@@ -1,18 +1,29 @@
-"""Backend implementations: translate jephos questions to and from a Jev-compatible API.
+"""Backend implementations: translate jephos questions to and from a decision-model API.
 
 - `TypeSafeBackend` (typesafe.py) wraps typesafe-sdk. Requires the
   `typesafe` extra; importing this package does not.
 - `ReplayBackend` (replay.py) replays a committed JSONL fixture. No network,
   no SDK — the test suite's default path.
-- `DirectHttpBackend` (direct_http.py) talks to the Jev API directly over
-  HTTP. No SDK either; demonstrates that jephos.schema's question types are
-  sufficient on their own.
+- `DirectHttpBackend` (direct_http.py) talks to any System One-format HTTP
+  API directly (TypeSafe, OpenRouter, ... — see vendors.py). No SDK either.
+- `CostCappedBackend` (budget.py) wraps any backend with a hard dollar cap.
 """
 
-from jephos.backend.base import AskResult, Backend
+from jephos.backend.base import AskResult, Backend, BackendError, FatalBackendError, RetryableError
+from jephos.backend.budget import CostCappedBackend
 from jephos.backend.replay import ReplayBackend
 
-__all__ = ["AskResult", "Backend", "ReplayBackend", "TypeSafeBackend", "DirectHttpBackend"]
+__all__ = [
+    "AskResult",
+    "Backend",
+    "BackendError",
+    "CostCappedBackend",
+    "DirectHttpBackend",
+    "FatalBackendError",
+    "ReplayBackend",
+    "RetryableError",
+    "TypeSafeBackend",
+]
 
 
 def __getattr__(name: str) -> object:

@@ -9,21 +9,26 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import math
 import time
-from collections.abc import AsyncIterable, AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import anyio
 
-from jephos.backend.base import Backend
+from jephos.backend.base import Backend, FatalBackendError, RetryableError
 from jephos.orchestration.journal import Journal
 from jephos.schema import Answer, JSONContent, Question
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_IDLE_TIMEOUT = 0.05
+
+# A RetryableError is retried on the same pack, never split. Delay doubles per
+# attempt up to the cap; a service-supplied retry-after wins when longer.
+MAX_ATTEMPTS = 4
+RETRY_BASE_DELAY = 1.0
+RETRY_MAX_DELAY = 20.0
 
 
 @dataclass(frozen=True)
@@ -62,6 +67,8 @@ class RunResult:
     output_tokens: int
     failed: tuple[str, ...]
     wall_time: float
+    attempts: int = 0
+    cost: float | None = None
 
 
 @dataclass
@@ -73,9 +80,11 @@ class RunStats:
     """
 
     requests: int = 0
+    attempts: int = 0
     judgments: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    cost: float | None = None
     failed: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
 
@@ -83,6 +92,8 @@ class RunStats:
         return RunResult(
             answers=dict(answers),
             requests=self.requests,
+            attempts=self.attempts,
+            cost=self.cost,
             judgments=self.judgments,
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
@@ -130,9 +141,23 @@ async def _ask_with_split(
     # one bad item can't poison the rest; a failing pack of one is recorded.
     names = {f"i{i}": ask for i, ask in enumerate(pack)}
     started = time.monotonic()
+    result = None
     try:
-        async with limiter:
-            result = await backend.ask(state, {n: ask.question for n, ask in names.items()})
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                async with limiter:
+                    stats.attempts += 1
+                    result = await backend.ask(state, {n: ask.question for n, ask in names.items()})
+                break
+            except RetryableError as retryable:
+                if attempt == MAX_ATTEMPTS:
+                    logger.warning("%d judgment(s) failed after %d attempts: %r", len(pack), attempt, retryable)
+                    stats.failed.extend(ask.key for ask in pack)
+                    return {}
+                delay = min(RETRY_BASE_DELAY * 2 ** (attempt - 1), RETRY_MAX_DELAY)
+                await anyio.sleep(max(delay, retryable.retry_after or 0.0))
+    except FatalBackendError:
+        raise
     except Exception as exc:  # noqa: BLE001 - Backend is a Protocol; any implementation may raise anything here
         if len(pack) == 1:
             logger.warning("judgment %r failed: %r", pack[0].key, exc)
@@ -147,9 +172,17 @@ async def _ask_with_split(
     stats.requests += 1
     stats.input_tokens += result.input_tokens or 0
     stats.output_tokens += result.output_tokens or 0
+    if result.cost is not None:
+        stats.cost = (stats.cost or 0.0) + result.cost
     answers: dict[str, Answer] = {}
     for n, ask in names.items():
-        answer = result.answers[n]
+        answer = result.answers.get(n)
+        if answer is None:
+            # The service answered the request but not this question
+            # (refusal, unknown answer type, dropped key): fail just this one.
+            logger.warning("judgment %r got no usable answer", ask.key)
+            stats.failed.append(ask.key)
+            continue
         answers[ask.key] = answer
         journal.write(
             ask.question,
@@ -172,12 +205,24 @@ async def _run_pack(
     limiter: anyio.CapacityLimiter,
     stats: RunStats,
     results_send: anyio.streams.memory.MemoryObjectSendStream[tuple[str, Answer]],
+    pack_slots: anyio.Semaphore,
 ) -> None:
-    async with results_send:
-        answers = await _ask_with_split(pack, name, version, state, backend, journal, stats, limiter)
-        for key, answer in answers.items():
-            with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
-                await results_send.send((key, answer))
+    try:
+        async with results_send:
+            answers = await _ask_with_split(pack, name, version, state, backend, journal, stats, limiter)
+            for key, answer in answers.items():
+                with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
+                    await results_send.send((key, answer))
+    finally:
+        pack_slots.release()
+
+
+def _leaves(group: BaseExceptionGroup) -> Iterator[BaseException]:
+    for exc in group.exceptions:
+        if isinstance(exc, BaseExceptionGroup):
+            yield from _leaves(exc)
+        else:
+            yield exc
 
 
 async def _as_async_iterable(asks: Sequence[Ask] | AsyncIterable[Ask]) -> AsyncIterator[Ask]:
@@ -223,7 +268,12 @@ async def stream_judgments(
     journal = Journal(journal_path)
     limiter = anyio.CapacityLimiter(backend.limits.max_in_flight)
     asks_send, asks_receive = anyio.create_memory_object_stream[Ask](0)
-    results_send, results_receive = anyio.create_memory_object_stream[tuple[str, Answer]](math.inf)
+    # Bounded on purpose: at most `2 * max_in_flight` packs are started and
+    # their results buffered ahead of a slow consumer, so a large input is
+    # read only as fast as it is answered instead of all pulled into memory.
+    max_packs = 2 * backend.limits.max_in_flight
+    pack_slots = anyio.Semaphore(max_packs)
+    results_send, results_receive = anyio.create_memory_object_stream[tuple[str, Answer]](max_packs * pack_size)
 
     async def _feed() -> None:
         async with asks_send:
@@ -233,9 +283,18 @@ async def stream_judgments(
                     await asks_send.send(ask)
 
     async def _consume() -> None:
+        packs = _pack(asks_receive, pack_size, idle_timeout)
         async with results_send, anyio.create_task_group() as pack_tg:
-            async for pack in _pack(asks_receive, pack_size, idle_timeout):
-                pack_tg.start_soon(_run_pack, pack, name, version, state, backend, journal, limiter, stats, results_send.clone())
+            while True:
+                await pack_slots.acquire()
+                try:
+                    pack = await anext(packs)
+                except StopAsyncIteration:
+                    pack_slots.release()
+                    return
+                pack_tg.start_soon(
+                    _run_pack, pack, name, version, state, backend, journal, limiter, stats, results_send.clone(), pack_slots
+                )
 
     body_exc: BaseException | None = None
     try:
@@ -249,6 +308,7 @@ async def stream_judgments(
                 body_exc = exc
             finally:
                 tg.cancel_scope.cancel()
+        # (A FatalBackendError raised in a child task is unwrapped below.)
         # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through
         # it - even from the host body, not just child tasks - into an
         # ExceptionGroup. Letting the caller's exception propagate straight
@@ -260,6 +320,13 @@ async def stream_judgments(
         # re-raise the original exception here, unwrapped.
         if body_exc is not None:
             raise body_exc
+    except BaseExceptionGroup as group:
+        # Nested task groups wrap the error once per level, so split by type
+        # rather than looking only at the top-level members.
+        fatal, _ = group.split(FatalBackendError)
+        if fatal is not None:
+            raise next(_leaves(fatal)) from None
+        raise
     finally:
         journal.close()
 

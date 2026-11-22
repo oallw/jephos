@@ -16,6 +16,12 @@ cli = ["click>=8.1"]
 jephos = "jephos.cli.main:run"
 
 [dependency-groups]
+bench = [
+    "datasets>=3",
+    "fastembed>=0.9.1",
+    "rank-bm25>=0.2.2",
+    "scikit-learn>=1.5",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.8",

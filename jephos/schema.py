@@ -47,8 +47,8 @@ class ScoreQ:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "criteria", tuple(self.criteria))
-        if len(self.criteria) == 0:
-            raise ValueError("ScoreQ.criteria must have at least one level")
+        if len(self.criteria) < 2:
+            raise ValueError("ScoreQ.criteria must have at least two levels")
         if any(level is None for level in self.criteria):
             raise ValueError("ScoreQ.criteria levels may not be None")
 
@@ -96,7 +96,6 @@ class Limits:
     max_in_flight: int = 8
     max_state_bytes: int = 28_000
     max_options: int = 255
-    requests_per_minute: int = 1_200
 
 
 def to_wire(question: Question) -> dict[str, object]:

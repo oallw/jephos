@@ -24,26 +24,26 @@ Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/dependency_fixes.py
 
 Expected output:
-    15 fix(es), 3 request(s), 0.73s, 3655+267 tokens (in+out)
+    15 fix(es), 3 request(s), 0.49s, 3655+267 tokens (in+out)
 
     5 fix(es) safe to auto-apply:
       etl/frames.py:14            for k, v in df.iteritems(): -> for k, v in df.items():  (noul=0.81)
-      reports/build.py:23         formatted = df.applymap(fmt) -> formatted = df.map(fmt)  (noul=0.51)
-      reports/build.py:61         created = pd.datetime.now() -> created = datetime.now()  (noul=0.59)
-      ingest/loaders.py:47        flat = pd.io.json.json_normalize(payload) -> flat = pd.json_normalize(payload)  (noul=0.71)
-      warehouse/index.py:71       transposed = df.swapaxes(0, 1) -> transposed = df.transpose()  (noul=0.70)
+      reports/build.py:23         formatted = df.applymap(fmt) -> formatted = df.map(fmt)  (noul=0.57)
+      reports/build.py:61         created = pd.datetime.now() -> created = datetime.now()  (noul=0.61)
+      ingest/loaders.py:47        flat = pd.io.json.json_normalize(payload) -> flat = pd.json_normalize(payload)  (noul=0.78)
+      warehouse/index.py:71       transposed = df.swapaxes(0, 1) -> transposed = df.transpose()  (noul=0.76)
 
     10 fix(es) sent to review:
       etl/frames.py:41            df = df.append(new_rows) -> df = pd.concat([df, new_rows])  (noul=0.12)
-      etl/frames.py:88            counts = pd.value_counts(arr) -> counts = pd.Series(arr).value_counts()  (noul=0.34)
-      etl/na_handling.py:18       pd.set_option('use_inf_as_na', True) -> df = df.replace([np.inf, -np.inf], np.nan)  (noul=0.09)
-      etl/stats.py:66             deviation = df.mad() -> deviation = (df - df.mean()).abs().mean()  (noul=0.07)
+      etl/frames.py:88            counts = pd.value_counts(arr) -> counts = pd.Series(arr).value_counts()  (noul=0.37)
+      etl/na_handling.py:18       pd.set_option('use_inf_as_na', True) -> df = df.replace([np.inf, -np.inf], np.nan)  (noul=0.10)
+      etl/stats.py:66             deviation = df.mad() -> deviation = (df - df.mean()).abs().mean()  (noul=0.08)
       reports/summary.py:19       df['flag'][df['score'] > 0] = 1 -> df.loc[df['score'] > 0, 'flag'] = 1  (noul=0.16)
-      reports/summary.py:55       df.groupby('team').apply(agg) -> df.groupby('team', group_keys=True).apply(agg)  (noul=0.08)
-      ingest/loaders.py:9         raw = pd.read_csv(path, squeeze=True) -> raw = pd.read_csv(path).squeeze('columns')  (noul=0.33)
-      warehouse/index.py:5        idx = pd.Int64Index(ids) -> idx = pd.Index(ids, dtype='int64')  (noul=0.39)
-      warehouse/categories.py:12  renamed = cat.replace({'a': 'b'}) -> renamed = cat.replace({'a': 'b'})  (noul=0.08)
-      warehouse/lookup.py:30      values = table.lookup(rows, cols) -> values = table.values[row_idx, col_idx]  (noul=0.04)
+      reports/summary.py:55       df.groupby('team').apply(agg) -> df.groupby('team', group_keys=True).apply(agg)  (noul=0.07)
+      ingest/loaders.py:9         raw = pd.read_csv(path, squeeze=True) -> raw = pd.read_csv(path).squeeze('columns')  (noul=0.34)
+      warehouse/index.py:5        idx = pd.Int64Index(ids) -> idx = pd.Index(ids, dtype='int64')  (noul=0.42)
+      warehouse/categories.py:12  renamed = cat.replace({'a': 'b'}) -> renamed = cat.replace({'a': 'b'})  (noul=0.06)
+      warehouse/lookup.py:30      values = table.lookup(rows, cols) -> values = table.values[row_idx, col_idx]  (noul=0.06)
 """
 
 from __future__ import annotations
@@ -198,7 +198,7 @@ def main() -> None:
     if api_key:
         from jephos import TypeSafeBackend
 
-        backend = TypeSafeBackend()  # defaults to jev-latest; pin a version for real use
+        backend = TypeSafeBackend()  # pinned to an exact Jev version by default
     else:
         backend = ReplayBackend(FIXTURE_PATH)
 

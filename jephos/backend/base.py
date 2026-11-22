@@ -30,6 +30,33 @@ class AskResult:
     request_id: str | None
     input_tokens: int | None
     output_tokens: int | None
+    cost: float | None = None
+
+
+class BackendError(Exception):
+    """Base for failures a Backend raises on purpose, so the runner can tell them apart.
+
+    Any other exception out of `ask()` is treated as "something about this
+    request's content was bad": the runner halves the pack to isolate it.
+    """
+
+
+class RetryableError(BackendError):
+    """Rate limit, overload, timeout, dropped connection: the request itself was fine.
+
+    The runner retries the same pack after a backoff (honoring `retry_after`
+    seconds when the service sent one) and never splits it — halving a pack
+    doesn't fix a service that is saying "slow down", it only sends more
+    requests at it.
+    """
+
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class FatalBackendError(BackendError):
+    """Nothing further will succeed (bad credentials, exhausted budget): stop the whole run."""
 
 
 class Backend(Protocol):

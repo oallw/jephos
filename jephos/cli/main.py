@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 import os
 import signal
 import sys
@@ -17,6 +18,7 @@ import click
 
 import jephos
 from jephos.backend.base import Backend
+from jephos.backend.vendors import VENDORS
 from jephos.cli.io import Line, content_key, read_lines, write_result
 from jephos.orchestration.runner import RunStats
 from jephos.primitives.filter import filter_stream
@@ -56,7 +58,17 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
         ),
         click.option("--dry-run", is_flag=True, help="Print the compiled questions; make no requests."),
         click.option("--strict", is_flag=True, help="Exit nonzero if any judgment failed after split-on-failure."),
-        click.option("--model", default=None, help="Pin a model version."),
+        click.option("--model", default=None, help="Model name (default: the vendor's pinned default)."),
+        click.option(
+            "--vendor",
+            type=click.Choice(sorted(VENDORS)),
+            default="typesafe",
+            show_default=True,
+            help="Which service's preset (URL, route, key variable) the direct-http backend uses.",
+        ),
+        click.option("--base-url", default=None, help="Override the vendor preset's base URL."),
+        click.option("--api-key-env", default=None, help="Environment variable holding the API key."),
+        click.option("--max-usd", default=None, type=float, help="Stop before spending more than this many dollars."),
         click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
         click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
         click.option(
@@ -105,7 +117,17 @@ def _rank_options(f: Callable[..., Any]) -> Callable[..., Any]:
         ),
         click.option("--dry-run", is_flag=True, help="Print the compiled questions; make no requests."),
         click.option("--strict", is_flag=True, help="Exit nonzero if the ranking or any gate judgment failed."),
-        click.option("--model", default=None, help="Pin a model version."),
+        click.option("--model", default=None, help="Model name (default: the vendor's pinned default)."),
+        click.option(
+            "--vendor",
+            type=click.Choice(sorted(VENDORS)),
+            default="typesafe",
+            show_default=True,
+            help="Which service's preset (URL, route, key variable) the direct-http backend uses.",
+        ),
+        click.option("--base-url", default=None, help="Override the vendor preset's base URL."),
+        click.option("--api-key-env", default=None, help="Environment variable holding the API key."),
+        click.option("--max-usd", default=None, type=float, help="Stop before spending more than this many dollars."),
         click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
         click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
         click.option(
@@ -190,24 +212,33 @@ def cli() -> None:
     pass
 
 
-def _build_backend(backend_name: str, model: str | None, replay_fixture: str | None, max_in_flight: int) -> Backend:
-    limits = Limits(max_in_flight=max_in_flight)
+def _build_backend(opts: dict[str, Any]) -> Backend:
+    limits = Limits(max_in_flight=opts["max_in_flight"])
+    backend_name, model = opts["backend"], opts["model"]
     if backend_name == "replay":
-        if not replay_fixture:
+        if not opts["replay_fixture"]:
             raise click.UsageError("--backend replay requires --replay-fixture")
-        return jephos.ReplayBackend(replay_fixture, limits=limits)
-    if backend_name == "direct-http":
-        kwargs: dict[str, Any] = {"limits": limits}
-        if model:
-            kwargs["model"] = model
-        return jephos.DirectHttpBackend(**kwargs)
-    # typesafe
-    from typesafe_sdk import AsyncTypeSafeClient
+        backend: Backend = jephos.ReplayBackend(opts["replay_fixture"], limits=limits)
+    elif backend_name == "direct-http":
+        try:
+            backend = jephos.DirectHttpBackend(
+                vendor=opts["vendor"],
+                model=model,
+                base_url=opts["base_url"],
+                api_key_env=opts["api_key_env"],
+                limits=limits,
+            )
+        except ValueError as error:
+            raise click.UsageError(str(error)) from error
+    else:
+        from typesafe_sdk import AsyncTypeSafeClient
 
-    from jephos import TypeSafeBackend
+        from jephos import TypeSafeBackend
 
-    client = AsyncTypeSafeClient(model=model) if model else None
-    return TypeSafeBackend(client, limits=limits) if client else TypeSafeBackend(limits=limits)
+        backend = TypeSafeBackend(AsyncTypeSafeClient(model=model or VENDORS["typesafe"].default_model), limits=limits)
+    if opts["max_usd"] is not None:
+        backend = jephos.CostCappedBackend(backend, max_usd=opts["max_usd"])
+    return backend
 
 
 async def _run_stream(kind: str, opts: dict[str, Any]) -> bool:
@@ -269,7 +300,7 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
-    backend = _build_backend(opts["backend"], opts["model"], opts["replay_fixture"], opts["max_in_flight"])
+    backend = _build_backend(opts)
     stats = RunStats()
 
     # A failed judgment is excluded silently by filter_stream/label_stream
@@ -396,7 +427,10 @@ def _write_rank_summary(result: RankResult, output_format: str) -> None:
     so they don't belong repeated on every candidate's own line.
     """
     if output_format == "ndjson":
-        print(json.dumps({"separation": result.separation, "gate": result.gate}, sort_keys=True), flush=True)
+        # `null` separation: no ratio exists (runner-up has probability 0, or there is no runner-up).
+        # An infinite float would print as bare `Infinity`, which is not JSON.
+        separation = result.separation if result.separation is not None and math.isfinite(result.separation) else None
+        print(json.dumps({"separation": separation, "gate": result.gate}, sort_keys=True), flush=True)
     elif output_format == "tsv":
         print(f"{result.separation}\t{json.dumps(result.gate, sort_keys=True)}", flush=True)
     else:
@@ -429,7 +463,7 @@ async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
-    backend = _build_backend(opts["backend"], opts["model"], opts["replay_fixture"], opts["max_in_flight"])
+    backend = _build_backend(opts)
     result = await rank_async(
         lines, question,
         name=probe_name, version=probe_version, gate=gate_probes or None,

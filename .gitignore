@@ -16,3 +16,6 @@ AGENTS.md
 
 .superpowers/
 
+
+bench/.cache/
+bench/results/*.jsonl
