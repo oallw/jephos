@@ -17,22 +17,23 @@ instead. Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/feature_flag_choice.py
 
 Expected output:
-    16 call sites, 4 request(s), 0.43s, 5159+652 tokens (in+out)
+    16 call sites, 4 request(s), 0.44s, 5159+652 tokens (in+out)
 
     keep_disabled: 1
-    needs_review: 9
-    keep_enabled: 6
+    needs_review: 10
+    keep_enabled: 5
 
-    9 site(s) sent to review:
-      checkout/api.py:55  (confidence=0.74)
-      cart/pricing.py:9  (confidence=0.67)
+    10 site(s) sent to review:
+      checkout/api.py:55  (confidence=0.73)
+      cart/pricing.py:9  (confidence=0.68)
+      checkout/templates.py:5  (confidence=0.34)
       checkout/shipping.py:22  (confidence=0.98)
-      checkout/shipping.py:77  (confidence=0.88)
-      checkout/refunds.py:60  (confidence=0.33)
-      admin/tools.py:200  (confidence=0.58)
+      checkout/shipping.py:77  (confidence=0.83)
+      checkout/refunds.py:60  (confidence=0.26)
+      admin/tools.py:200  (confidence=0.37)
       checkout/inventory.py:33  (confidence=0.98)
       tests/test_checkout.py:14  (confidence=0.98)
-      checkout/webhooks.py:19  (confidence=0.83)
+      checkout/webhooks.py:19  (confidence=0.85)
 """
 
 from __future__ import annotations
@@ -90,19 +91,17 @@ def main() -> None:
         f"{run.wall_time:.2f}s, {run.input_tokens}+{run.output_tokens} tokens (in+out)\n"
     )
     if run.failed:
-        print(f"{len(run.failed)} judgment(s) failed and were excluded\n")
+        print(f"{run.failed} judgment(s) failed and were excluded\n")
     for outcome in CRITERIA:
         print(f"{outcome}: {len(result.routed[outcome])}")
 
     review = result.routed["needs_review"]
     if review:
-        # No result.scores here (LabelResult.scores is empty for a
-        # Choice-based label — see LabelResult's docstring): only
-        # confidence is comparable across a Choice answer's outcomes.
+        # A Choice answer has no score (result.scores is None per position): only confidence is reported.
         print(f"\n{len(review)} site(s) sent to review:")
-        for site in review:
-            path = site.split("\n", 1)[0]
-            print(f"  {path}  (confidence={result.confidences[site]:.2f})")
+        for i in review:
+            path = CALL_SITES[i].split("\n", 1)[0]
+            print(f"  {path}  (confidence={result.confidences[i]:.2f})")
 
 
 if __name__ == "__main__":

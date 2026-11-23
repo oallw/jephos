@@ -1,64 +1,51 @@
 """label: classification. One outcome per item, picked from a fixed, known set.
 
-Typical uses: triaging call sites for a stale feature flag, filing a
-support ticket into an existing category, deciding which of a fixed set
-of severities a bug report deserves — anywhere the outcome set is closed
-and known ahead of time. (An *unknown* partition, discovered rather than
-picked from, is `group`, not `label`.)
+Typical uses: triaging call sites for a stale feature flag, filing a support ticket into an existing category, choosing a
+severity. (An *unknown* partition, discovered rather than picked from, is `group`, not `label`.)
 
-Two forms, one probe question type each:
+Two forms:
 
-- Score: the rubric's levels ARE the outcomes, so there is no threshold to
-  fit — see `route()` below. A level description can be written before a
-  single score comes back, which a numeric threshold cannot. `outcomes`
-  names the levels (`ScoreQ.criteria` is a flat, unnamed, ordered list).
-- Choice: pick one of several named outcomes directly, no ordering and no
-  rounding. `ChoiceQ.criteria` is already `dict[name, description]`, so
-  `outcomes` isn't needed at all — the criteria dict's own keys are the
-  outcomes. Useful past the outcome count a Score rubric allows
-  (Jev caps one at 10 levels). Has no analogue of `route()`'s continuous
-  score; a "send for review" outcome works the same as any other, just
-  named directly rather than landing on a rubric's middle.
+- Score: the rubric's levels are the outcomes, so there is no threshold to fit. `outcomes` names the levels (a rubric is a flat,
+  ordered list); a Score is rounded to its nearest level and a Jev rubric holds at most ten.
+- Choice: pick one of several named outcomes directly, no ordering and no rounding; the criteria's keys are the outcomes.
 
-Naive approach: one Jev request per item, synchronously, no cache. For n
-items that is O(n) requests and O(n) judgments, with no reuse across
-identical items and no protection against one bad item losing the whole
-run. `label()` instead:
+With many outcomes a Choice repeats every option on every item. When the caller supplies a `shortlist` (their own retrieval over
+the options), each item is shown only its `options_per_judgment` best options, and that count is the knob `fit` tunes: it asks
+the full-option question on a slice as the reference, screens the candidate counts for free (how much of the reference's
+probability the shortlist can still reach), runs the counts that could pass, estimates quality kept as the probability the
+reference gave the reshape's pick (averaged) over the same for the reference's own pick, and selects the smallest count whose
+bootstrap lower bound reaches the tolerance. The estimate cannot credit a reshape that beats the reference. When no count
+passes, the plan keeps every option.
 
-- packs several items into one request (question-carried payload; see
-  orchestration.runner), cutting requests toward O(n / q) for q items per
-  request;
-- deduplicates identical items to one judgment before sending anything;
-- isolates a failing item via split-on-failure, rather than losing an
-  entire batch to one bad request.
+Naive approach: one request per item, every option on every item. `Label` instead packs items, deduplicates identical ones,
+isolates a failing item with split-on-failure, and with a shortlist shows each item a few options.
 
-`build_asks`/`route_answers` are label_async's item transformations, split
-out as their own functions: a caller with their own scheduling — not
-orchestration.runner — can still reuse the item->question and
-answer->outcome logic. Neither touches a backend or does I/O.
-`label_stream` is the streaming twin of `label_async`: an async generator
-yielding one result per item as its judgment completes, for a caller
-processing items as they arrive (a CLI reading stdin, for example) rather
-than waiting for the whole input up front.
+`build_asks` and `route_answers` are the algorithm's item transformations, kept as their own functions: a caller with their own
+scheduling can reuse them without a backend. Neither does I/O.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
-import math
+import random
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, NamedTuple, TypeVar
+from typing import Generic, Literal, NamedTuple, Self, TypeVar
 
-import anyio
-
-from jephos.backend.base import Backend
-from jephos.orchestration.runner import DEFAULT_IDLE_TIMEOUT, Ask, RunResult, RunStats, stream_judgments
-from jephos.schema import Answer, ChoiceQ, ScoreQ
+from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async
+from jephos.candidates import Shortlist
+from jephos.orchestration.runner import Ask
+from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
+from jephos.primitives._common import call_hook, keyed, run_blocking, stream_positions
+from jephos.results import Result
+from jephos.schema import Answer, ChoiceA, ChoiceQ, ScoreA, ScoreQ, digest
 
 T = TypeVar("T")
+LADDER = (5, 10, 20, 40, 80)
+BOOTSTRAPS = 1000
 
 
 def route(score: float, n_levels: int) -> int:
@@ -67,334 +54,406 @@ def route(score: float, n_levels: int) -> int:
 
 
 @dataclass(frozen=True)
-class LabelResult:
-    """assignments/routed/scores/confidences are label()'s own; run-level stats
-    (requests, tokens, wall time, failures) are in `run`.
+class LabelResult(Result[T]):
+    outcomes: Sequence[str | None]  # per input position; None where the judgment failed
+    confidences: Sequence[float | None]
+    scores: Sequence[float | None]  # None per position for a Choice question
+    uncertain: tuple[int, ...]  # positions below `uncertain_below` confidence: where a reshape would disagree with brute force
+    routed: Mapping[str, Sequence[int]]  # outcome -> input positions
 
-    `scores` is empty for a Choice-based label — `ChoiceA` has no
-    continuous value, only the picked outcome and confidence.
-    """
-
-    assignments: Mapping[Any, str]
-    routed: Mapping[str, Sequence[Any]]
-    scores: Mapping[Any, float]
-    confidences: Mapping[Any, float]
-    run: RunResult
+    @property
+    def assignments(self) -> list[tuple[T, str]]:
+        """(item, outcome) for every position that was answered."""
+        return [(self.items[i], o) for i, o in enumerate(self.outcomes) if o is not None]
 
 
-class RoutedItems(NamedTuple):
-    assignments: dict[Any, str]
-    routed: dict[str, list[Any]]
-    scores: dict[Any, float]
-    confidences: dict[Any, float]
-
-
-class LabeledItem(NamedTuple):
-    """One label_stream result: a single item plus its Score/Choice outcome."""
-
-    item: Any
-    outcome: str
+class LabeledItem(NamedTuple, Generic[T]):
+    item: T
+    outcome: str | None  # None when the judgment failed
     score: float | None
-    confidence: float
+    confidence: float | None
+    position: int
 
 
-def _resolve_outcomes(question: ScoreQ | ChoiceQ, outcomes: Sequence[str] | None, name: str | None) -> list[str]:
-    """Outcome names for question. Raises if outcomes doesn't fit the question."""
-    suffix = f" (probe {name!r})" if name is not None else ""
+def _resolve_outcomes(question: ScoreQ | ChoiceQ, outcomes: Sequence[str] | None) -> list[str]:
     if isinstance(question, ScoreQ):
         levels = question.criteria
         resolved = list(outcomes) if outcomes is not None else [str(i) for i in range(len(levels))]
         if len(resolved) != len(levels):
-            raise ValueError(f"outcomes has {len(resolved)} entries but {len(levels)} levels are defined{suffix}")
+            raise ValueError(f"outcomes has {len(resolved)} entries but {len(levels)} levels are defined")
         return resolved
     if isinstance(question, ChoiceQ):
         names = list(question.criteria)
         if outcomes is not None and set(outcomes) != set(names):
-            raise ValueError(f"outcomes {sorted(outcomes)} do not match criteria keys {sorted(names)}{suffix}")
+            raise ValueError(f"outcomes {sorted(outcomes)} do not match criteria keys {sorted(names)}")
         return list(outcomes) if outcomes is not None else names
-    raise TypeError("label() requires a Score or Choice question")
+    raise TypeError("Label requires a Score or Choice question")
 
 
-def _ask_question(question: ScoreQ | ChoiceQ, payload: Mapping[str, Any]) -> ScoreQ | ChoiceQ:
+def _ask_question(question: ScoreQ | ChoiceQ, text: str, options: Sequence[str] | None = None) -> ScoreQ | ChoiceQ:
+    payload = {"question": question.instructions, "item": text}
     if isinstance(question, ScoreQ):
         return ScoreQ(instructions=payload, criteria=question.criteria)
-    return ChoiceQ(instructions=payload, criteria=dict(question.criteria))
+    names = list(question.criteria) if options is None else sorted(options)  # a fixed order, so reruns send the same question
+    return ChoiceQ(instructions=payload, criteria={n: question.criteria[n] for n in names})
 
 
 def build_asks(
-    items: Iterable[T],
+    keys: Sequence[str],
+    rendered: Mapping[str, str],
     question: ScoreQ | ChoiceQ,
-    *,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-) -> tuple[list[Ask], dict[str, list[T]]]:
-    """items -> Asks, deduplicated by key.
-
-    Each Ask's question is the given question's fixed instructions plus
-    this item's rendered content — the item goes in the question, not
-    state. Also returns the key -> items groups `route_answers()` needs
-    afterward.
-    """
-    if not isinstance(question, (ScoreQ, ChoiceQ)):
-        raise TypeError("label() requires a Score or Choice question")
-    render_fn = render or str
-    key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
-
-    groups: dict[str, list[T]] = {}
-    rendered: dict[str, str] = {}
-    for item in items:
-        k = key_fn(item)
-        groups.setdefault(k, []).append(item)
-        rendered.setdefault(k, render_fn(item))
-    asks = [
-        Ask(key=k, question=_ask_question(question, {"question": question.instructions, "item": rendered[k]}))
-        for k in groups
+    options_by_key: Mapping[str, Sequence[str]] | None = None,
+) -> list[Ask]:
+    """One Ask per distinct key; the item goes in the question, not state. `options_by_key` restricts a Choice's options."""
+    return [
+        Ask(key=k, question=_ask_question(question, rendered[k], options_by_key[k] if options_by_key else None))
+        for k in dict.fromkeys(keys)
     ]
-    return asks, groups
 
 
 def route_answers(
-    groups: Mapping[str, Sequence[T]],
+    keys: Sequence[str],
     answers: Mapping[str, Answer],
     question: ScoreQ | ChoiceQ,
-    outcomes: Sequence[str] | None = None,
-    *,
-    name: str | None = None,
-) -> RoutedItems:
-    """answers (keyed like build_asks's groups) -> outcomes, scores, confidences.
-
-    Score rounds to the nearest level (`route()`); Choice's `answer.choice`
-    IS the outcome. A key missing from `answers` (a failed judgment) is
-    excluded silently.
-    """
-    resolved_outcomes = _resolve_outcomes(question, outcomes, name)
-
-    assignments: dict[Any, str] = {}
-    scores: dict[Any, float] = {}
-    confidences: dict[Any, float] = {}
-    routed: dict[str, list[Any]] = {outcome: [] for outcome in resolved_outcomes}
-    for k, group_items in groups.items():
+    outcome_names: Sequence[str],
+    uncertain_below: float,
+) -> tuple[list[str | None], list[float | None], list[float | None], tuple[int, ...], tuple[int, ...], dict[str, list[int]]]:
+    """Per-position outcome, confidence and score, then failed and uncertain positions and the outcome -> positions map."""
+    outcomes: list[str | None] = []
+    confidences: list[float | None] = []
+    scores: list[float | None] = []
+    routed: dict[str, list[int]] = {name: [] for name in outcome_names}
+    for i, k in enumerate(keys):
         answer = answers.get(k)
         if answer is None:
+            outcomes.append(None)
+            confidences.append(None)
+            scores.append(None)
             continue
-        if isinstance(question, ScoreQ):
-            outcome = resolved_outcomes[route(answer.score, len(question.criteria))]
+        if isinstance(answer, ScoreA):
+            outcome = outcome_names[route(answer.score, len(question.criteria))]
+            scores.append(answer.score)
         else:
             outcome = answer.choice
-        for item in group_items:
-            assignments[item] = outcome
-            if isinstance(question, ScoreQ):
-                scores[item] = answer.score
-            confidences[item] = answer.confidence
-            routed[outcome].append(item)
-
-    return RoutedItems(assignments=assignments, routed=routed, scores=scores, confidences=confidences)
-
-
-@dataclass
-class _PendingGroups(Generic[T]):
-    """Dedup state shared between build_asks_stream (producer) and
-    label_stream's result loop (consumer). `done` records every key whose
-    answer is already known, so a duplicate item arriving after its
-    judgment has already streamed out is answered immediately from here
-    instead of waiting on an Ask that will never be (re-)sent.
-    """
-
-    pending: dict[str, list[T]] = field(default_factory=dict)
-    done: dict[str, Answer] = field(default_factory=dict)
-    failed: set[str] = field(default_factory=set)
-
-    def resolve(self, key: str, answer: Answer) -> list[T]:
-        self.done[key] = answer
-        return self.pending.pop(key, [])
-
-    def resolve_failed(self, key: str) -> list[T]:
-        self.failed.add(key)
-        return self.pending.pop(key, [])
+            scores.append(None)
+        outcomes.append(outcome)
+        confidences.append(answer.confidence)
+        routed.setdefault(outcome, []).append(i)
+    failed = tuple(i for i, o in enumerate(outcomes) if o is None)
+    uncertain = tuple(i for i, c in enumerate(confidences) if c is not None and c < uncertain_below)
+    return outcomes, confidences, scores, failed, uncertain, routed
 
 
-async def build_asks_stream(
-    items: AsyncIterator[T],
-    question: ScoreQ | ChoiceQ,
-    groups: _PendingGroups[T],
-    *,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-) -> AsyncIterator[Ask | tuple[T, Answer]]:
-    """Like build_asks, but consumes items incrementally: yields an Ask the
-    first time a key is seen, or (item, answer) immediately for a
-    duplicate item whose key has already resolved. A duplicate for a key
-    still awaiting its answer is folded into that key's pending group with
-    no extra yield. Deduping-by-key is otherwise unchanged from build_asks.
-    Rebuilds a ScoreQ or ChoiceQ to match question's type, same as
-    build_asks.
-    """
-    if not isinstance(question, (ScoreQ, ChoiceQ)):
-        raise TypeError("label() requires a Score or Choice question")
-    render_fn = render or str
-    key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
-
-    async for item in items:
-        k = key_fn(item)
-        if k in groups.done:
-            yield item, groups.done[k]
-        elif k in groups.failed:
-            continue
-        elif k in groups.pending:
-            groups.pending[k].append(item)
-        else:
-            groups.pending[k] = [item]
-            yield Ask(key=k, question=_ask_question(question, {"question": question.instructions, "item": render_fn(item)}))
+def _options_key(rendered: str, options: Sequence[str]) -> str:
+    return hashlib.sha256((rendered + "\x00" + "\x00".join(sorted(options))).encode("utf-8")).hexdigest()
 
 
-def _route_one(answer: Answer, question: ScoreQ | ChoiceQ, resolved_outcomes: list[str]) -> tuple[str, float | None, float]:
-    if isinstance(question, ScoreQ):
-        outcome = resolved_outcomes[route(answer.score, len(question.criteria))]
-        return outcome, answer.score, answer.confidence
-    return answer.choice, None, answer.confidence
+class Label(Generic[T]):
+    """Knobs a plan may set: `options_per_judgment` (needs a shortlist)."""
 
+    plan: Plan | None
 
-async def label_stream(
-    items: Iterable[T] | AsyncIterator[T],
-    question: ScoreQ | ChoiceQ,
-    *,
-    name: str | None = None,
-    version: int = 0,
-    outcomes: Sequence[str] | None = None,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-    pack_size: int = 25,
-    idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
-    backend: Backend,
-    journal_path: str | Path | None = None,
-    stats: RunStats | None = None,
-) -> AsyncIterator[LabeledItem]:
-    """One LabeledItem per input item, yielded as its judgment completes.
-
-    Close this generator with contextlib.aclosing if you might not exhaust
-    it (e.g. piping a CLI built on this into `head`) — that's what lets
-    stream_judgments cancel whatever's still in flight instead of running
-    the rest of the input for nothing. Pass `stats=` an existing `RunStats`
-    to have it populated in place — read after the loop for a final
-    requests/tokens summary, since this generator itself only yields
-    LabeledItems, not stream_judgments's own `(stats, results)`.
-    """
-    resolved_outcomes = _resolve_outcomes(question, outcomes, name)
-
-    items_iter = items if hasattr(items, "__aiter__") else _sync_to_async_iter(items)
-    groups: _PendingGroups[T] = _PendingGroups()
-    out_send, out_receive = anyio.create_memory_object_stream[LabeledItem](math.inf)
-    asks_send, asks_receive = anyio.create_memory_object_stream[Ask](0)
-
-    async def _feed() -> None:
-        async with asks_send, out_send.clone() as late_out:
-            async for produced in build_asks_stream(items_iter, question, groups, render=render, key=key):
-                if isinstance(produced, Ask):
-                    await asks_send.send(produced)
-                else:
-                    item, answer = produced
-                    outcome, score_value, confidence = _route_one(answer, question, resolved_outcomes)
-                    await late_out.send(LabeledItem(item=item, outcome=outcome, score=score_value, confidence=confidence))
-
-    async def _drain() -> None:
-        # stream_judgments only iterates asks_receive, it doesn't close it
-        # (it's the caller's stream to own) — close it here or it leaks
-        # (ResourceWarning on GC).
-        async with (
-            asks_receive,
-            stream_judgments(
-                asks_receive, backend=backend, name=name, version=version,
-                pack_size=pack_size, idle_timeout=idle_timeout, journal_path=journal_path, stats=stats,
-            ) as (run_stats, results),
-            out_send,
-        ):
-            async for k, answer in results:
-                outcome, score_value, confidence = _route_one(answer, question, resolved_outcomes)
-                for item in groups.resolve(k, answer):
-                    await out_send.send(LabeledItem(item=item, outcome=outcome, score=score_value, confidence=confidence))
-            for k in run_stats.failed:
-                groups.resolve_failed(k)
-
-    # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through it —
-    # even GeneratorExit from this generator's own aclose() — into an
-    # ExceptionGroup, which a plain `except GeneratorExit` (what
-    # contextlib.aclosing relies on) can't catch. So stash it, let the task
-    # group exit cleanly, and re-raise the original exception afterward,
-    # unwrapped. Cancel only on this early-exit path, not unconditionally —
-    # cancelling on normal completion too could cut off _drain's tail
-    # inside stream_judgments (journal close).
-    # Mirrors orchestration.runner.stream_judgments's identical fix.
-    body_exc: BaseException | None = None
-    async with anyio.create_task_group() as tg:
-        tg.start_soon(_feed)
-        tg.start_soon(_drain)
-        try:
-            async with contextlib.aclosing(out_receive) as stream:
-                async for result in stream:
-                    yield result
-        except BaseException as exc:  # noqa: BLE001 - stashed and re-raised unwrapped below, not swallowed
-            body_exc = exc
-            tg.cancel_scope.cancel()
-    if body_exc is not None:
-        raise body_exc
-
-
-async def _sync_to_async_iter(items: Iterable[T]) -> AsyncIterator[T]:
-    for item in items:
-        yield item
-
-
-async def label_async(
-    items: Iterable[T],
-    question: ScoreQ | ChoiceQ,
-    *,
-    name: str | None = None,
-    version: int = 0,
-    outcomes: Sequence[str] | None = None,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-    pack_size: int = 25,
-    backend: Backend,
-    journal_path: str | Path | None = None,
-) -> LabelResult:
-    _resolve_outcomes(question, outcomes, name)  # fail before any request if outcomes doesn't fit the question
-
-    asks, groups = build_asks(items, question, render=render, key=key)
-    if not asks:
-        # route_answers(groups, {}, ...) rather than a bare `routed={}`: it
-        # still pre-seeds every resolved outcome with an empty list (same
-        # shape a non-empty call always returns), so `result.routed[name]`
-        # doesn't raise KeyError just because the input happened to be empty.
-        return LabelResult(
-            *route_answers(groups, {}, question, outcomes, name=name),
-            run=RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0),
+    def __init__(
+        self,
+        question: ScoreQ | ChoiceQ,
+        *,
+        outcomes: Sequence[str] | None = None,
+        shortlist: Shortlist | None = None,
+        shortlist_id: str | None = None,
+        options_per_judgment: int | None = None,
+        uncertain_below: float = 0.5,
+        pack_size: int = 25,
+        render: Callable[[T], str] | None = None,
+        key: Callable[[T], str] | None = None,
+        name: str | None = None,
+        version: int = 0,
+        plan: Plan | None = None,
+    ) -> None:
+        """`shortlist(item, k)` is called for every item before any request is sent; `shortlist_id` fingerprints it so a plan
+        fitted with a different one is refused."""
+        self.outcome_names = _resolve_outcomes(question, outcomes)
+        if shortlist is not None and not isinstance(question, ChoiceQ):
+            raise ValueError("a shortlist only applies to a Choice question")
+        self.question = question
+        self.shortlist = shortlist
+        self.shortlist_id = shortlist_id
+        self.uncertain_below = uncertain_below
+        self.pack_size = pack_size
+        self._render = render
+        self._key = key
+        self.name = name
+        self.version = version
+        self.plan = plan
+        self.options_per_judgment = (
+            plan.knobs.get("options_per_judgment", options_per_judgment) if plan is not None else options_per_judgment
         )
-    answers: dict[str, Answer] = {}
-    async with stream_judgments(
-        asks, backend=backend, name=name, version=version, pack_size=pack_size, journal_path=journal_path
-    ) as (stats, results), contextlib.aclosing(results):
-        async for k, answer in results:
-            answers[k] = answer
-    return LabelResult(*route_answers(groups, answers, question, outcomes, name=name), run=stats.freeze(answers))
+
+    def with_plan(self, plan: Plan) -> Self:
+        clone = copy.copy(self)
+        clone.plan = plan
+        clone.options_per_judgment = plan.knobs.get("options_per_judgment")
+        return clone
+
+    # -- running ---------------------------------------------------------------------------------------------------
+
+    def run(self, items: Iterable[T], executor: ExecutorLike) -> LabelResult[T]:
+        return run_blocking(lambda: self.run_async(items, executor))
+
+    async def run_async(self, items: Iterable[T], executor: ExecutorLike) -> LabelResult[T]:
+        items = list(items)
+        candidates = await self._candidates(items, self.options_per_judgment)
+        return await drive_async(self.run_steps(items, candidates), executor)
+
+    async def _candidates(self, items: Sequence[T], k: int | None) -> list[Sequence[str]] | None:
+        """The shortlisted options per item, or None when the run uses every option."""
+        if self.shortlist is None or k is None:
+            return None
+        shortlist = self.shortlist
+        return await call_hook(lambda: [list(shortlist(item, k))[:k] for item in items])
+
+    def run_steps(self, items: Sequence[T], candidates: Sequence[Sequence[str]] | None = None) -> Algorithm[LabelResult[T]]:
+        """The algorithm with no I/O. `candidates` are the shortlisted options per item, already computed. With a plan, one
+        question is asked first so the plan can be checked against the model that answers before the rest are sent."""
+        keys, rendered = keyed(items, self._render, self._key)
+        options_by_key: dict[str, Sequence[str]] | None = None
+        if candidates is not None:
+            options_by_key = {}
+            keys = []
+            render_fn = self._render or str
+            rendered = {}
+            for item, options in zip(items, candidates, strict=True):
+                text = render_fn(item)
+                k = _options_key(self._key(item) if self._key else text, options)
+                keys.append(k)
+                rendered.setdefault(k, text)
+                options_by_key.setdefault(k, options)
+        asks = build_asks(keys, rendered, self.question, options_by_key)
+        answers: dict[str, Answer] = {}
+        usage = Usage()
+        model: str | None = None
+        rest = asks
+        if self.plan is not None and asks:
+            first = yield Round(asks[:1], self.name, self.version, pack_size=1)
+            model, usage = first.model, usage + first.usage
+            answers.update(first.answers)
+            self.plan.check(model=model, question_digest=digest(self.question), shortlist_id=self.shortlist_id, primitive="label")
+            rest = asks[1:]
+        if rest:
+            result = yield Round(rest, self.name, self.version, pack_size=self.pack_size)
+            model = model or result.model
+            usage = usage + result.usage
+            answers.update(result.answers)
+        outcomes, confidences, scores, failed, uncertain, routed = route_answers(
+            keys, answers, self.question, self.outcome_names, self.uncertain_below
+        )
+        return LabelResult(
+            items=list(items),
+            model=model,
+            failed=failed,
+            plan=self.plan,
+            run=usage,
+            outcomes=outcomes,
+            confidences=confidences,
+            scores=scores,
+            uncertain=uncertain,
+            routed=routed,
+        )
+
+    async def stream(
+        self, items: Iterable[T] | AsyncIterator[T], executor: ExecutorLike, *, warmup: int | None = None
+    ) -> AsyncIterator[LabeledItem[T]]:
+        """One LabeledItem per input item as its judgment completes (a failed one has `outcome=None`, after the rest).
+
+        Streaming runs under the plan already set and never fits; `warmup` is not implemented yet. A shortlist is applied per
+        item; every item is its own judgment, so identical items are not deduplicated.
+        """
+        if warmup is not None:
+            raise NotImplementedError("warm-up streaming is not implemented yet")
+        render = self._render or str
+        k = self.options_per_judgment
+        shortlist = self.shortlist
+        plan = self.plan
+
+        async def prepare(item: T) -> tuple[str, ScoreQ | ChoiceQ]:
+            text = render(item)
+            base = self._key(item) if self._key else text
+            if shortlist is None or k is None:
+                return hashlib.sha256(base.encode("utf-8")).hexdigest(), _ask_question(self.question, text)
+            options = (await call_hook(lambda: list(shortlist(item, k))))[:k]
+            return _options_key(base, options), _ask_question(self.question, text, options)
+
+        def check(model: str | None) -> None:
+            if plan is not None:
+                plan.check(model=model, question_digest=digest(self.question), shortlist_id=self.shortlist_id, primitive="label")
+
+        produced = stream_positions(
+            items, prepare, executor, name=self.name, version=self.version, pack_size=self.pack_size, check_model=check
+        )
+        async with contextlib.aclosing(produced) as results:
+            async for position, item, answer in results:
+                if answer is None:
+                    yield LabeledItem(item, None, None, None, position)
+                elif isinstance(answer, ScoreA):
+                    outcome = self.outcome_names[route(answer.score, len(self.question.criteria))]
+                    yield LabeledItem(item, outcome, answer.score, answer.confidence, position)
+                else:
+                    yield LabeledItem(item, answer.choice, None, answer.confidence, position)
+
+    # -- fitting ---------------------------------------------------------------------------------------------------
+
+    def fit(self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Self:
+        return run_blocking(lambda: self.fit_async(sample, executor, tolerance=tolerance, seed=seed))
+
+    async def fit_async(
+        self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Self:
+        sample = list(sample)
+        if self.shortlist is None or not isinstance(self.question, ChoiceQ):
+            raise ValueError("fit needs a Choice question and a shortlist: there is nothing to reshape without them")
+        shortlist = self.shortlist
+        n_options = len(self.question.criteria)
+        candidates = await call_hook(lambda: [list(shortlist(item, n_options)) for item in sample])
+        return await drive_async(self.fit_steps(sample, candidates, tolerance=tolerance, seed=seed), executor)
+
+    def fit_steps(
+        self, sample: Sequence[T], candidates: Sequence[Sequence[str]], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Algorithm[Self]:
+        """Ask the full-option question on `sample`, then each candidate option count, and keep the cheapest that holds.
+
+        `candidates` are the shortlisted options per sample item, best first, at least as long as the largest count tried.
+        """
+        question = self.question
+        if not isinstance(question, ChoiceQ):
+            raise ValueError("fit needs a Choice question")
+        sample = list(sample)
+        n_options = len(question.criteria)
+        render = self._render or str
+        texts = [render(item) for item in sample]
+
+        keys, rendered = keyed(sample, self._render, self._key)
+        reference = yield Round(build_asks(keys, rendered, question), self.name, self.version, pack_size=self.pack_size)
+        p_ref: list[Mapping[str, float] | None] = [
+            reference.answers[k].probabilities if isinstance(reference.answers.get(k), ChoiceA) else None for k in keys
+        ]
+        usable = [i for i, p in enumerate(p_ref) if p is not None]
+        if len(usable) < 2:
+            raise ValueError("fit could not get reference answers for enough of the sample")
+        best = {i: max(p_ref[i].values()) for i in usable}  # type: ignore[union-attr]
+        denominator = sum(best.values()) / len(usable)
+
+        ladder = [k for k in LADDER if k < n_options]
+        screened: list[CandidateEstimate] = []
+        survivors: list[int] = []
+        for k in ladder:
+            reachable = sum(max((p_ref[i].get(o, 0.0) for o in candidates[i][:k]), default=0.0) for i in usable) / len(usable)  # type: ignore[union-attr]
+            upper = reachable / denominator if denominator else 0.0
+            if upper >= tolerance:
+                survivors.append(k)
+            else:
+                screened.append(
+                    CandidateEstimate({"options_per_judgment": k}, upper, None, None, "screened out: cannot reach the tolerance")
+                )
+
+        rounds: list[Round] = []
+        for k in survivors:
+            options_by_key: dict[str, Sequence[str]] = {}
+            k_keys: list[str] = []
+            for text, options in zip(texts, candidates, strict=True):
+                key = _options_key(text, options[:k])
+                k_keys.append(key)
+                options_by_key.setdefault(key, options[:k])
+            seen_text = {kk: t for kk, t in zip(k_keys, texts, strict=True)}
+            rounds.append(
+                Round(build_asks(k_keys, seen_text, question, options_by_key), self.name, self.version, pack_size=self.pack_size)
+            )
+        results = (yield rounds) if rounds else []
+
+        rng = random.Random(seed)
+        evaluated: list[CandidateEstimate] = []
+        for k, result in zip(survivors, results, strict=True):
+            a: dict[int, float] = {}
+            for i in usable:
+                key = _options_key(texts[i], candidates[i][:k])
+                answer = result.answers.get(key)
+                a[i] = p_ref[i].get(answer.choice, 0.0) if isinstance(answer, ChoiceA) else 0.0  # type: ignore[union-attr]
+            point = (sum(a.values()) / len(usable)) / denominator
+            ratios: list[float] = []
+            for _ in range(BOOTSTRAPS):
+                draw = rng.choices(usable, k=len(usable))
+                d = sum(best[i] for i in draw)
+                ratios.append(sum(a[i] for i in draw) / d if d else 0.0)
+            ratios.sort()
+            lower = ratios[int(0.05 * BOOTSTRAPS)]
+            ref_tokens = reference.usage.input_tokens or 1
+            evaluated.append(CandidateEstimate({"options_per_judgment": k}, point, lower, result.usage.input_tokens / ref_tokens))
+
+        chosen = next((c for c in evaluated if c.quality_lower is not None and c.quality_lower >= tolerance), None)
+        if chosen is None:
+            knobs = {"options_per_judgment": None}
+            quality, lower, cost = 1.0, 1.0, 1.0
+        else:
+            knobs = dict(chosen.knobs)
+            quality, lower, cost = chosen.quality_kept, chosen.quality_lower or 0.0, chosen.cost_ratio or 1.0
+        plan = Plan(
+            primitive="label",
+            knobs=knobs,
+            tolerance=tolerance,
+            metric="expected_accuracy_ratio",
+            quality_kept=quality,
+            quality_lower=lower,
+            cost_ratio=cost,
+            model=reference.model,
+            question_digest=digest(question),
+            shortlist_id=self.shortlist_id,
+            sample_size=len(usable),
+            seed=seed,
+            candidates=tuple(sorted(evaluated + screened, key=lambda c: c.knobs["options_per_judgment"])),
+            jephos_version=current_version(),
+        )
+        return self.with_plan(plan)
 
 
 def label(
     items: Iterable[T],
     question: ScoreQ | ChoiceQ,
     *,
-    name: str | None = None,
-    version: int = 0,
+    backend: ExecutorLike,
     outcomes: Sequence[str] | None = None,
+    shortlist: Shortlist | None = None,
+    shortlist_id: str | None = None,
+    plan: Plan | Literal["auto"] | None = None,
+    tolerance: float = DEFAULT_TOLERANCE,
+    fit_on: int = 200,
+    pack_size: int = 25,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
-    pack_size: int = 25,
-    backend: Backend,
+    name: str | None = None,
+    version: int = 0,
     journal_path: str | Path | None = None,
-) -> LabelResult:
-    """Thin sync façade over label_async."""
-    return anyio.run(
-        lambda: label_async(
-            items, question, name=name, version=version, outcomes=outcomes, render=render, key=key,
-            pack_size=pack_size, backend=backend, journal_path=journal_path,
+) -> LabelResult[T]:
+    """One-liner over `Label`. `plan="auto"` fits on the first `fit_on` items first (needs a shortlist), then runs all of them.
+    A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
+    runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    items = list(items)
+    try:
+        labeler = Label(
+            question,
+            outcomes=outcomes,
+            shortlist=shortlist,
+            shortlist_id=shortlist_id,
+            pack_size=pack_size,
+            render=render,
+            key=key,
+            name=name,
+            version=version,
+            plan=plan if isinstance(plan, Plan) else None,
         )
-    )
+        if plan == "auto":
+            labeler = labeler.fit(items[:fit_on], runner, tolerance=tolerance)
+        return labeler.run(items, runner)
+    finally:
+        if journal_path is not None:
+            runner.close()  # type: ignore[union-attr]
+
+
+__all__ = ["Label", "LabelResult", "LabeledItem", "build_asks", "label", "route", "route_answers"]

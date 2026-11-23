@@ -358,7 +358,7 @@ def test_filter_usage_error_when_neither_question_nor_probe_given():
 
 def test_filter_strict_flag_exits_nonzero_when_a_judgment_is_missing_from_the_fixture(tmp_path):
     # An empty fixture means every judgment fails (ReplayBackend has no
-    # matching entry) — split-on-failure isolates it, filter_stream drops
+    # matching entry) — split-on-failure isolates it, the stream reports it as failed and the CLI drops
     # it silently, and --strict is what should surface that as a nonzero
     # exit instead of a quiet, shorter-than-input output.
     probe_path = _noul_probe_file(tmp_path)
@@ -531,8 +531,7 @@ def test_filter_wrong_probe_type_is_a_clean_error_not_a_traceback(tmp_path):
 
 def test_filter_dry_run_dedup_matches_the_real_run_ndjson_key_field(tmp_path):
     # Two structurally-different NDJSON lines sharing the same --key-field
-    # value must compile to ONE Ask in --dry-run, matching how a real run
-    # would dedupe them (build_asks_stream keys on the same content_key()).
+    # value must compile to ONE Ask in --dry-run (the keys come from content_key()).
     # A dry-run that used str()/repr() of the whole item as its render/key
     # instead would see the lines as distinct and wrongly emit two Asks.
     probe_path = _noul_probe_file(tmp_path)
@@ -879,16 +878,14 @@ def test_rank_dry_run_prints_compiled_asks_without_a_backend(tmp_path):
     lines = [json.loads(line) for line in result.stdout.strip().splitlines()]
     assert lines[0]["key"] == "choice"
     assert lines[1]["key"] == "gate:gate_0"
-    assert set(lines[0]["question"]["criteria"].values()) == {"fix one", "fix two"}
+    assert lines[0]["question"]["criteria"] == {"c0": "fix one", "c1": "fix two"}
 
 
 def test_rank_replay_backend_orders_candidates_by_probability(tmp_path):
-    import hashlib
-
     from jephos.schema import ChoiceA, ChoiceQ
 
     candidates = ["the cache is stale", "a dependency was bumped", "the test is flaky"]
-    keys = {c: hashlib.sha256(c.encode()).hexdigest() for c in candidates}
+    keys = {c: f"c{i}" for i, c in enumerate(candidates)}
     choice_q = ChoiceQ(instructions="which cause is most likely?", criteria={keys[c]: c for c in candidates})
     probabilities = {keys["the cache is stale"]: 0.29, keys["a dependency was bumped"]: 0.62, keys["the test is flaky"]: 0.09}
     fixture_path = _rank_fixture(
@@ -910,13 +907,31 @@ def test_rank_replay_backend_orders_candidates_by_probability(tmp_path):
     assert summary["gate"] == {}
 
 
-def test_rank_gate_reports_alongside_separation(tmp_path):
-    import hashlib
+def test_rank_top_limits_the_printed_candidates_and_a_zero_runner_up_prints_null_separation(tmp_path):
+    from jephos.schema import ChoiceA, ChoiceQ
 
+    choice_q = ChoiceQ(instructions="which is best?", criteria={"c0": "a", "c1": "b", "c2": "c"})
+    fixture_path = _rank_fixture(
+        tmp_path,
+        choice_q,
+        ChoiceA(choice="c1", confidence=0.9, probabilities={"c0": 0.0, "c1": 1.0, "c2": 0.0}),
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        ["rank", "which is best?", "--top", "1", "--backend", "replay", "--replay-fixture", str(fixture_path)],
+        input="a\nb\nc\n",
+    )
+    assert result.exit_code == 0, result.output
+    lines = [json.loads(line) for line in result.stdout.strip().splitlines()]
+    assert lines == [{"item": "b", "probability": 1.0}, {"gate": {}, "separation": None}]
+
+
+def test_rank_gate_reports_alongside_separation(tmp_path):
     from jephos.schema import ChoiceA, ChoiceQ, NoulA, NoulQ
 
     candidates = ["a", "b"]
-    keys = {c: hashlib.sha256(c.encode()).hexdigest() for c in candidates}
+    keys = {c: f"c{i}" for i, c in enumerate(candidates)}
     choice_q = ChoiceQ(instructions="which is best?", criteria={keys[c]: c for c in candidates})
     gate_q = NoulQ(instructions="is any of these valid?")
     fixture_path = _rank_fixture(
@@ -946,12 +961,10 @@ def test_rank_gate_reports_alongside_separation(tmp_path):
 
 
 def test_rank_logs_a_run_summary_by_default(tmp_path, caplog):
-    import hashlib
-
     from jephos.schema import ChoiceA, ChoiceQ
 
     candidates = ["a", "b"]
-    keys = {c: hashlib.sha256(c.encode()).hexdigest() for c in candidates}
+    keys = {c: f"c{i}" for i, c in enumerate(candidates)}
     choice_q = ChoiceQ(instructions="which is best?", criteria={keys[c]: c for c in candidates})
     fixture_path = _rank_fixture(
         tmp_path, choice_q, ChoiceA(choice=keys["a"], confidence=0.6, probabilities={keys["a"]: 0.6, keys["b"]: 0.4})

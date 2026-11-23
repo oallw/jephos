@@ -56,6 +56,7 @@ class Ask:
     question: Question
     probe_name: str | None = None
     probe_version: int | None = None
+    together: str | None = None  # asks in one round that share a value are sent in one request and never split apart
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ class RunStats:
     output_tokens: int = 0
     cost: float | None = None
     failed: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
 
     def freeze(self, answers: Mapping[str, Answer]) -> RunResult:
@@ -115,13 +117,18 @@ async def _pack(
     pack: list[Ask] = []
     async with asks_receive:
         while True:
+            ended = False
+            # Never yield inside the cancel scope: a generator suspended there is finalized by the event loop in another
+            # task, which anyio refuses ("exit cancel scope in a different task").
             with anyio.move_on_after(idle_timeout if pack else None) as scope:
                 try:
                     pack.append(await asks_receive.receive())
                 except anyio.EndOfStream:
-                    if pack:
-                        yield pack
-                    return
+                    ended = True
+            if ended:
+                if pack:
+                    yield pack
+                return
             if scope.cancelled_caught or len(pack) >= pack_size:
                 yield pack
                 pack = []
@@ -136,6 +143,7 @@ async def _ask_with_split(
     journal: Journal,
     stats: RunStats,
     limiter: anyio.CapacityLimiter,
+    splittable: bool = True,
 ) -> dict[str, Answer]:
     # A failing pack is halved and retried recursively, not resent as-is, so
     # one bad item can't poison the rest; a failing pack of one is recorded.
@@ -159,9 +167,12 @@ async def _ask_with_split(
     except FatalBackendError:
         raise
     except Exception as exc:  # noqa: BLE001 - Backend is a Protocol; any implementation may raise anything here
-        if len(pack) == 1:
-            logger.warning("judgment %r failed: %r", pack[0].key, exc)
-            stats.failed.append(pack[0].key)
+        if len(pack) == 1 or not splittable:
+            if len(pack) == 1:
+                logger.warning("judgment %r failed: %r", pack[0].key, exc)
+            else:
+                logger.warning("%d judgments that cannot be split failed: %r", len(pack), exc)
+            stats.failed.extend(ask.key for ask in pack)
             return {}
         mid = len(pack) // 2
         left = await _ask_with_split(pack[:mid], name, version, state, backend, journal, stats, limiter)
@@ -170,6 +181,7 @@ async def _ask_with_split(
 
     latency = time.monotonic() - started
     stats.requests += 1
+    stats.models.append(result.model)
     stats.input_tokens += result.input_tokens or 0
     stats.output_tokens += result.output_tokens or 0
     if result.cost is not None:
@@ -246,6 +258,8 @@ async def stream_judgments(
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     journal_path: str | Path | None = None,
     stats: RunStats | None = None,
+    journal: Journal | None = None,
+    limiter: anyio.CapacityLimiter | None = None,
 ) -> AsyncIterator[tuple[RunStats, AsyncIterator[tuple[str, Answer]]]]:
     """Run every Ask through backend, packed, yielding results as packs complete.
 
@@ -265,8 +279,9 @@ async def stream_judgments(
     if stats is None:
         stats = RunStats()
 
-    journal = Journal(journal_path)
-    limiter = anyio.CapacityLimiter(backend.limits.max_in_flight)
+    own_journal = journal is None
+    journal = journal if journal is not None else Journal(journal_path)
+    limiter = limiter if limiter is not None else anyio.CapacityLimiter(backend.limits.max_in_flight)
     asks_send, asks_receive = anyio.create_memory_object_stream[Ask](0)
     # Bounded on purpose: at most `2 * max_in_flight` packs are started and
     # their results buffered ahead of a slow consumer, so a large input is
@@ -284,7 +299,7 @@ async def stream_judgments(
 
     async def _consume() -> None:
         packs = _pack(asks_receive, pack_size, idle_timeout)
-        async with results_send, anyio.create_task_group() as pack_tg:
+        async with contextlib.aclosing(packs), results_send, anyio.create_task_group() as pack_tg:
             while True:
                 await pack_slots.acquire()
                 try:
@@ -328,7 +343,8 @@ async def stream_judgments(
             raise next(_leaves(fatal)) from None
         raise
     finally:
-        journal.close()
+        if own_journal:
+            journal.close()
 
 
 async def run_judgments_async(

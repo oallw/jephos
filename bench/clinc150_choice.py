@@ -18,11 +18,10 @@ import random
 from pathlib import Path
 
 import anyio
-from common import CACHE, RunReport, resumable_run
+from common import CACHE, RunReport, choice_asks, resumable_run
 from datasets import load_dataset
 from metrics import brier, calibration_sweep, expected_calibration_error
 
-from jephos.primitives.label import build_asks
 from jephos.schema import ChoiceA, ChoiceQ
 
 DATASET = "clinc/clinc_oos"
@@ -52,7 +51,7 @@ async def ask_all(
     texts: list[str], intents: list[str], tag: str, max_usd: float, pack_size: int
 ) -> tuple[dict[str, ChoiceA], RunReport]:
     question = ChoiceQ(instructions=QUESTION, criteria={name: None for name in intents})
-    asks, groups = build_asks(texts, question)
+    asks, groups = choice_asks(texts, question)
     report = await resumable_run(
         asks, journal=CACHE / f"clinc150-{tag}.jsonl", name=f"clinc150-{tag}", pack_size=pack_size, max_usd=max_usd
     )

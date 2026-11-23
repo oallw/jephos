@@ -1,13 +1,14 @@
-import math
-from unittest.mock import ANY
-
 import pytest
-from support import DeterministicBackend
+from support import TableBackend, WeightedChoiceBackend
 
+from jephos.algorithm import BackendExecutor, RoundResult, Usage, drive_with
 from jephos.backend.base import AskResult, Limits
-from jephos.orchestration.runner import Ask, RunResult
-from jephos.primitives.rank import RankResult, build_asks, rank, rank_async, route_answers
-from jephos.schema import ChoiceA, NoulA, choice, noul, score, to_wire
+from jephos.orchestration.runner import Ask
+from jephos.primitives.rank import Rank, RankResult, build_asks, rank, route_answers
+from jephos.schema import ChoiceA, NoulQ, choice, noul, score, to_wire
+
+CAUSES = ["the cache is stale", "a dependency was bumped", "the test is flaky"]
+CAUSE_WEIGHTS = {"the cache is stale": 3, "a dependency was bumped": 6, "the test is flaky": 1}
 
 
 def _question():
@@ -21,458 +22,325 @@ class _NeverCalledBackend:
         raise AssertionError("backend must not be called")
 
 
-def test_build_asks_rejects_a_non_choice_probe():
+# --- construction ---
+
+
+def test_rank_rejects_a_non_choice_question():
     with pytest.raises(TypeError, match="Choice question"):
-        build_asks(["a"], noul("is this a fix?"))
+        Rank(noul("is this a fix?"))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="Choice question"):
+        rank(["a"], noul("is this a fix?"), backend=_NeverCalledBackend())  # type: ignore[arg-type]
 
 
-def test_build_asks_rejects_a_probe_with_non_empty_criteria():
+def test_rank_rejects_a_question_with_non_empty_criteria():
     with pytest.raises(ValueError, match="criteria"):
-        build_asks(["a"], choice("pick one", {"a": "desc"}))
+        Rank(choice("pick one", {"a": "desc"}))
 
 
-def test_build_asks_rejects_a_gate_that_is_not_noul():
+def test_rank_rejects_a_gate_entry_that_is_not_noul():
     with pytest.raises(TypeError, match="Noul question"):
-        build_asks(["a", "b"], _question(), gate={"bad": score("how good?", ["low", "high"])})
+        Rank(_question(), gate={"bad": score("how good?", ["low", "high"])})  # type: ignore[dict-item]
 
 
-def test_build_asks_gate_is_a_mapping_a_bare_question_is_rejected():
-    # gate is always name -> NoulQ. A caller passing a bare NoulQ directly
-    # (forgetting to wrap it in a one-entry dict) gets a TypeError naming
-    # the expected mapping shape.
-    with pytest.raises(TypeError, match="mapping of name"):
-        build_asks(["a", "b"], _question(), gate=noul("worth it?"))
+# --- build_asks / route_answers: pure ---
 
 
-def test_build_asks_gate_type_is_checked_even_for_empty_candidates():
-    # Gate validation happens before the dedup loop and the empty-groups
-    # fast path, so a bad gate is rejected even when there are no
-    # candidates at all -- same ordering as a bad `question`.
-    with pytest.raises(TypeError, match="Noul question"):
-        build_asks([], _question(), gate={"bad": score("how good?", ["low", "high"])})
+def test_build_asks_returns_one_choice_ask_plus_one_ask_per_gate_all_sent_together():
+    gate = {"worth_it": noul("worth it?"), "safe": noul("safe?")}
 
+    asks = build_asks({"c0": "x", "c1": "y"}, _question(), gate)
 
-def test_build_asks_is_pure_and_returns_one_choice_ask_plus_one_gate_ask():
-    asks, groups = build_asks(["x", "x", "y"], _question(), gate={"worth_it": noul("worth it?")}, key=lambda c: c)
-
-    assert isinstance(asks, list)
-    assert all(isinstance(a, Ask) for a in asks)
-    assert asks[0].key == "choice"
-    assert asks[1].key == "gate:worth_it"
+    assert all(isinstance(ask, Ask) for ask in asks)
+    assert [ask.key for ask in asks] == ["choice", "gate:worth_it", "gate:safe"]
+    assert asks[0].question.criteria == {"c0": "x", "c1": "y"}
     assert asks[1].probe_name == "worth_it"
-    assert dict(asks[0].question.criteria) == {"x": "x", "y": "y"}  # deduplicated: "x" appears once
-    assert groups == {"x": ["x", "x"], "y": ["y"]}
+    assert [ask.together for ask in asks] == ["final", "final", "final"]
 
 
-def test_build_asks_choice_ask_carries_the_calls_own_name_and_version():
-    asks, _groups = build_asks(["a", "b"], _question(), name="best_fix", version=1, key=lambda c: c)
-    choice_ask = asks[0]
-    assert choice_ask.probe_name == "best_fix"
-    assert choice_ask.probe_version == 1
-    assert dict(choice_ask.question.criteria) == {"a": "a", "b": "b"}
+def test_route_answers_reads_probabilities_confidence_and_separation():
+    answer = ChoiceA(choice="x", confidence=0.9, probabilities={"x": 0.9, "y": 0.1})
+
+    assert route_answers(answer) == ({"x": 0.9, "y": 0.1}, 0.9, pytest.approx(9.0))
 
 
-def test_build_asks_on_empty_candidates_returns_nothing():
-    asks, groups = build_asks([], _question())
-    assert asks == []
-    assert groups == {}
+def test_route_answers_separation_is_none_for_a_single_candidate_or_a_zero_runner_up():
+    only = ChoiceA(choice="only", confidence=0.99, probabilities={"only": 1.0})
+    tied_at_zero = ChoiceA(choice="x", confidence=1.0, probabilities={"x": 1.0, "y": 0.0})
+
+    assert route_answers(only) == ({"only": 1.0}, 0.99, None)
+    assert route_answers(tied_at_zero) == ({"x": 1.0, "y": 0.0}, 1.0, None)
 
 
-def test_build_asks_checks_max_options_against_deduplicated_count():
-    # 4 raw candidates, 2 unique -- must NOT raise with max_options=2.
-    build_asks(["a", "a", "a", "b"], _question(), max_options=2)
-
-    with pytest.raises(ValueError, match="max_options"):
-        build_asks(["a", "b", "c"], _question(), max_options=2)
+def test_route_answers_for_a_missing_answer_is_empty():
+    assert route_answers(None) == ({}, None, None)
 
 
-def test_route_answers_is_pure_and_composes_with_build_asks():
-    asks, groups = build_asks(["x", "y"], _question(), key=lambda c: c)
-    probabilities = {"x": 0.9, "y": 0.1}
-    answers = {"choice": ChoiceA(choice="x", confidence=0.9, probabilities=probabilities)}
+def test_the_algorithm_runs_without_a_backend_when_driven_with_canned_answers():
+    sent = []
 
-    ranked = route_answers(groups, answers)
+    def send(round_):
+        sent.append(round_)
+        answers = {"choice": ChoiceA(choice="c1", confidence=0.7, probabilities={"c0": 0.3, "c1": 0.7})}
+        return RoundResult(answers=answers, failed=(), usage=Usage(requests=1, judgments=1), model="canned")
 
-    assert ranked.ordered == ["x", "y"]
-    assert ranked.probabilities == probabilities
-    assert ranked.confidence == 0.9
-    assert ranked.separation == 9.0
-    assert ranked.gate == {}
+    result = drive_with(Rank(_question()).run_steps(["a", "b"]), send)
 
-
-def test_route_answers_excludes_a_missing_choice_answer():
-    _asks, groups = build_asks(["x", "y"], _question(), key=lambda c: c)
-
-    ranked = route_answers(groups, {})  # choice judgment failed (e.g. split-on-failure exhausted)
-
-    assert ranked.ordered == []
-    assert ranked.probabilities == {}
-    assert ranked.confidence is None
-    assert ranked.separation is None
-    assert ranked.gate == {}
+    assert len(sent) == 1
+    assert result.head == (1, 0)
+    assert result.probability == [0.3, 0.7]
+    assert result.model == "canned"
 
 
-def test_route_answers_separation_is_none_for_a_single_candidate():
-    _asks, groups = build_asks(["only"], _question(), key=lambda c: c)
-    answers = {"choice": ChoiceA(choice="only", confidence=0.99, probabilities={"only": 1.0})}
-
-    ranked = route_answers(groups, answers)
-
-    assert ranked.ordered == ["only"]
-    assert ranked.separation is None
+# --- run ---
 
 
-def test_route_answers_separation_is_infinite_when_the_second_probability_is_zero():
-    _asks, groups = build_asks(["x", "y"], _question(), key=lambda c: c)
-    answers = {"choice": ChoiceA(choice="x", confidence=1.0, probabilities={"x": 1.0, "y": 0.0})}
+def test_rank_orders_candidates_by_probability_and_aligns_probability_to_positions():
+    backend = WeightedChoiceBackend(CAUSE_WEIGHTS)
 
-    ranked = route_answers(groups, answers)
-
-    assert ranked.separation == math.inf
-
-
-def test_route_answers_gate_reports_each_gates_own_noul_and_excludes_a_missing_one():
-    gate = {"gate_a": noul("a?"), "gate_b": noul("b?")}
-    asks, groups = build_asks(["x"], _question(), gate=gate, key=lambda c: c)
-
-    answers = {
-        "choice": ChoiceA(choice="x", confidence=1.0, probabilities={"x": 1.0}),
-        "gate:gate_a": NoulA(noul=0.7),
-        # gate_b's judgment is absent, e.g. it failed.
-    }
-
-    ranked = route_answers(groups, answers, gate=gate)
-
-    assert ranked.gate == {"gate_a": 0.7}
-
-
-def test_rank_orders_candidates_by_probability_descending():
-    backend = DeterministicBackend()
-    items = ["a", "bb", "ccc"]
-
-    result = rank(items, _question(), backend=backend)
+    result = rank(CAUSES, _question(), backend=backend)
 
     assert isinstance(result, RankResult)
-    assert set(result.ordered) == set(items)
-    assert result.ordered[0] == max(result.probabilities, key=lambda c: result.probabilities[c])
-    assert abs(sum(result.probabilities.values()) - 1.0) < 1e-9
-    assert result.confidence == 0.9  # DeterministicBackend's fixed ChoiceA confidence
+    assert result.items == CAUSES
+    assert result.head == (1, 0, 2)
+    assert result.head_items == ["a dependency was bumped", "the cache is stale", "the test is flaky"]
+    assert result.tail == ()
+    assert result.probability == [pytest.approx(0.3), pytest.approx(0.6), pytest.approx(0.1)]
+    assert result.confidence == pytest.approx(0.6)
+    assert result.separation == pytest.approx(2.0)
+    assert result.gate == {}
+    assert result.failed == ()
+    assert result.model == "weighted-model"
+    assert result.plan is None
+    assert result.run.requests == 1
     assert result.run.judgments == 1
 
 
-def test_rank_deduplicates_identical_candidates_into_one_option():
-    backend = DeterministicBackend()
+def test_rank_promises_only_the_top_positions_and_returns_the_tail_in_input_order():
+    weights = {"a": 1, "b": 5, "c": 2, "d": 7, "e": 3}
 
-    result = rank(["x", "x", "x"], _question(), backend=backend)
+    result = rank(list(weights), _question(), top=2, backend=WeightedChoiceBackend(weights))
 
-    assert backend.calls == 1
+    assert result.head == (3, 1)
+    assert result.tail == (0, 2, 4)
+    assert result.probability == [
+        pytest.approx(1 / 18),
+        pytest.approx(5 / 18),
+        pytest.approx(2 / 18),
+        pytest.approx(7 / 18),
+        pytest.approx(3 / 18),
+    ]
+
+
+def test_rank_deduplicates_identical_candidates_into_one_option_and_keeps_every_position():
+    backend = WeightedChoiceBackend({"x": 3, "y": 1})
+
+    result = rank(["y", "x", "y", "x"], _question(), backend=backend)
+
     _state, questions = backend.received[0]
-    sent = next(iter(questions.values()))
-    assert len(sent.criteria) == 1
-    assert set(result.ordered) == {"x"}
+    assert questions["i0"].criteria == {"c0": "y", "c1": "x"}
+    assert result.head == (1, 3, 0, 2)  # both copies of the likelier candidate first, each in input order
+    assert result.probability == [0.25, 0.75, 0.25, 0.75]
 
 
 def test_rank_uses_custom_render_and_key():
-    backend = DeterministicBackend()
-    items = [("id1", "aaa"), ("id2", "aaaaaaaaaa")]
+    backend = WeightedChoiceBackend({"alpha": 3, "beta": 1})
+    candidates = [{"id": 1, "text": "alpha"}, {"id": 2, "text": "beta"}, {"id": 1, "text": "ignored duplicate of id 1"}]
 
-    result = rank(items, _question(), render=lambda item: item[1], key=lambda item: item[0], backend=backend)
+    result = rank(candidates, _question(), render=lambda c: c["text"], key=lambda c: str(c["id"]), backend=backend)
 
-    assert backend.calls == 1
-    assert set(result.ordered) == set(items)
+    assert backend.received[0][1]["i0"].criteria == {"c0": "alpha", "c1": "beta"}
+    assert result.head_items == [candidates[0], candidates[2], candidates[1]]
 
 
-def test_rank_empty_candidates_is_a_fast_path_no_journal_file_zero_wall_time(tmp_path):
-    journal_path = tmp_path / "journal.jsonl"
+def test_rank_empty_candidates_returns_an_empty_result():
+    result = rank([], _question(), backend=_NeverCalledBackend())
 
-    result = rank([], _question(), backend=_NeverCalledBackend(), journal_path=journal_path)
-
-    assert result.ordered == []
-    assert result.probabilities == {}
-    assert result.confidence is None
-    assert result.separation is None
-    assert result.gate == {}
-    assert result.run.wall_time == 0.0
+    assert result.items == []
+    assert result.head == ()
+    assert result.tail == ()
+    assert result.probability == []
     assert result.run.requests == 0
-    assert not journal_path.exists()
 
 
-def test_rank_rejects_a_non_choice_probe():
-    with pytest.raises(TypeError, match="Choice question"):
-        rank(["a"], noul("is this a fix?"), backend=_NeverCalledBackend())
+def test_rank_accepts_an_executor():
+    executor = BackendExecutor(WeightedChoiceBackend(CAUSE_WEIGHTS))
+
+    Rank(_question()).run(CAUSES, executor)
+
+    assert executor.totals().requests == 1
 
 
-def test_rank_gate_absent_returns_an_empty_mapping():
-    backend = DeterministicBackend()
-    result = rank(["a", "b"], _question(), backend=backend)
-    assert result.gate == {}
+def test_rank_when_the_choice_fails_every_position_is_failed():
+    result = rank(["a", "b"], _question(), backend=TableBackend({}))
 
-
-def test_rank_single_gate_reports_its_noul_value():
-    backend = DeterministicBackend()
-
-    result = rank(["a", "b"], _question(), gate={"worth_it": noul("is this worth acting on?")}, backend=backend)
-
-    assert set(result.gate) == {"worth_it"}
-    assert 0 <= result.gate["worth_it"] <= 1
-
-
-def test_rank_multiple_gates_all_travel_in_one_physical_request():
-    backend = DeterministicBackend()
-    gate = {"gate_a": noul("a?"), "gate_b": noul("b?")}
-
-    result = rank(["a", "b", "c"], _question(), gate=gate, backend=backend)
-
-    assert set(result.gate) == {"gate_a", "gate_b"}
-    assert backend.calls == 1
-    _state, questions = backend.received[0]
-    assert len(questions) == 3  # choice + 2 gates, one physical request
-
-
-def test_rank_when_the_choice_judgment_fails_gate_still_resolves_via_split_on_failure():
-    from jephos.schema import ChoiceQ as _ChoiceQ
-
-    def fail_when(questions):
-        return any(isinstance(q, _ChoiceQ) for q in questions.values())
-
-    backend = DeterministicBackend(fail_when=fail_when)
-
-    result = rank(["a", "b"], _question(), gate={"worth_acting_on": noul("is any candidate valid?")}, backend=backend)
-
-    assert result.ordered == []
-    assert result.probabilities == {}
+    assert result.failed == (0, 1)
+    assert result.head == ()
+    assert result.tail == (0, 1)
+    assert result.probability == [None, None]
     assert result.confidence is None
     assert result.separation is None
-    assert set(result.gate) == {"worth_acting_on"}
-    assert result.run.failed == ("choice",)
+    assert result.run.failed == 1
 
 
-def test_rank_validates_max_options_against_backend_limits_before_any_request():
-    class _SmallLimitsBackend(DeterministicBackend):
-        @property
-        def limits(self):
-            return Limits(max_in_flight=4, max_options=2)
-
-    backend = _SmallLimitsBackend()
-    with pytest.raises(ValueError, match="max_options"):
-        rank(["a", "b", "c"], _question(), backend=backend)
-    assert backend.calls == 0
+# --- gate ---
 
 
-def test_rank_checks_max_options_against_deduplicated_count_not_raw_count():
-    class _SmallLimitsBackend(DeterministicBackend):
-        @property
-        def limits(self):
-            return Limits(max_in_flight=4, max_options=2)
+def test_rank_gate_reports_each_gates_own_value():
+    backend = WeightedChoiceBackend(CAUSE_WEIGHTS, gates={"does any of these explain the failure?": 0.93})
 
-    backend = _SmallLimitsBackend()
+    result = rank(CAUSES, _question(), gate={"explains": noul("does any of these explain the failure?")}, backend=backend)
 
-    result = rank(["a", "a", "a", "b"], _question(), backend=backend)  # 4 raw, 2 deduplicated
+    assert result.gate == {"explains": 0.93}
+    assert backend.calls == 1  # the choice and the gate travel in one request
+    assert result.run.judgments == 2
+
+
+def test_rank_multiple_gates_travel_in_one_request_with_the_choice():
+    backend = WeightedChoiceBackend({"a": 1, "b": 1}, gates={"g1?": 0.2, "g2?": 0.8})
+
+    result = rank(["a", "b"], _question(), gate={"first": noul("g1?"), "second": noul("g2?")}, backend=backend)
 
     assert backend.calls == 1
-    assert set(result.ordered) == {"a", "b"}
+    assert len(backend.received[0][1]) == 3
+    assert result.gate == {"first": 0.2, "second": 0.8}
 
 
-def test_rank_is_exported_from_the_top_level_package():
-    import jephos
+def test_rank_passes_the_candidates_as_state_only_when_a_gate_is_present():
+    backend = WeightedChoiceBackend({"a": 1, "b": 1}, gates={"worth it?": 0.5})
 
-    assert jephos.rank is rank
-    assert jephos.rank_async is rank_async
-    assert jephos.RankResult is RankResult
+    rank(["a", "b"], _question(), backend=backend)
+    rank(["a", "b"], _question(), gate={"worth_it": noul("worth it?")}, backend=backend)
 
-
-def test_rank_passes_candidate_state_to_backend_only_when_a_gate_is_present():
-    backend = DeterministicBackend()
-
-    rank(["a", "b"], _question(), key=lambda c: c, backend=backend)  # no gate
-    state_without_gate, _questions = backend.received[0]
-
-    backend.received.clear()
-    rank(["a", "b"], _question(), gate={"worth_it": noul("worth it?")}, key=lambda c: c, backend=backend)
-    state_with_gate, _questions = backend.received[0]
-
-    assert state_without_gate == ""
-    assert state_with_gate == {"a": "a", "b": "b"}
+    assert backend.received[0][0] == ""
+    assert backend.received[1][0] == {"c0": "a", "c1": "b"}
 
 
-# --- exact wire request, and the exact result derived from it ---
+def test_rank_a_gate_the_backend_does_not_answer_is_left_out_and_the_ranking_is_kept():
+    class OmitsGateBackend(WeightedChoiceBackend):
+        async def ask(self, state, questions):
+            result = await super().ask(state, questions)
+            result.answers.pop("i1", None)
+            return result
+
+    backend = OmitsGateBackend({"a": 3, "b": 1}, gates={"worth it?": 0.5})
+
+    result = rank(["a", "b"], _question(), gate={"worth_it": noul("worth it?")}, backend=backend)
+
+    assert result.head == (0, 1)
+    assert result.probability == [0.75, 0.25]
+    assert result.gate == {}
+    assert result.failed == ()
+    assert result.run.failed == 1
+
+
+# --- windows ---
+
+
+def test_rank_orders_more_candidates_than_one_request_holds_through_windows():
+    weights = {"a": 1, "b": 8, "c": 1, "d": 2, "e": 6, "f": 2}
+    backend = WeightedChoiceBackend(weights, limits=Limits(max_options=4, max_in_flight=4))
+
+    result = Rank(_question(), window=3, finalists=1).run(list(weights), backend)
+
+    assert backend.calls == 3  # two windows, then the final over their winners
+    windows = sorted([list(q["i0"].criteria.values()) for _s, q in backend.received[:2]])
+    assert windows == [["a", "b", "c"], ["d", "e", "f"]]
+    assert list(backend.received[2][1]["i0"].criteria.values()) == ["b", "e"]
+    assert result.head[:2] == (1, 4)  # the finalists, ordered by the final Choice
+    assert result.head == (1, 4)  # only the finalists were compared with each other
+    assert result.tail == (0, 2, 3, 5)  # the rest, in input order: nothing is promised about their order
+    assert result.probability == [
+        pytest.approx(0.1),  # a, from its window
+        pytest.approx(4 / 7),  # b, from the final
+        pytest.approx(0.1),
+        pytest.approx(0.2),
+        pytest.approx(3 / 7),  # e, from the final
+        pytest.approx(0.2),
+    ]
+    assert result.run.requests == 3
+
+
+def test_rank_refuses_when_windows_would_need_more_than_two_stages():
+    with pytest.raises(ValueError, match="two stages"):
+        Rank(_question(), window=2, finalists=1).run(
+            [str(i) for i in range(10)], WeightedChoiceBackend({str(i): 1 for i in range(10)}, limits=Limits(max_options=4))
+        )
+
+
+# --- exact request and result ---
 
 
 def _root_cause_question():
     return choice(
         instructions={
-            "log": (
-                "2026-09-26T08:14:02Z Resolving dependencies...\n"
-                "2026-09-26T08:14:03Z httpx==0.27.0 (lockfile pins 0.26.0)\n"
-                "2026-09-26T08:14:06Z Running pytest...\n"
-                "2026-09-26T08:14:09Z ImportError: cannot import name 'AsyncClient' from 'httpx'\n"
-                "2026-09-26T08:14:09Z FAILED tests/test_client.py::test_fetch_retries - ImportError"
-            ),
+            "log": "httpx==0.27.0 (lockfile pins 0.26.0)\nImportError: cannot import name 'AsyncClient' from 'httpx'",
             "question": "given the log above, which of these is the most likely root cause of the failure?",
         },
         criteria={},
     )
 
 
-class _RootCauseBackend:
-    """Ignores whatever it's actually asked and always returns the same two
-    canned answers. i1 (the gate's answer) is only looked up when a test's
-    rank() call includes a gate, so returning it unconditionally is harmless
-    for the no-gate test -- one backend, reused as-is by both tests below.
-    """
+def test_rank_root_cause_triage_exact_request_and_result_with_gate():
+    backend = WeightedChoiceBackend(CAUSE_WEIGHTS, gates={"does any of these actually explain the failure?": 0.93})
 
-    limits = Limits()
+    result = rank(
+        CAUSES,
+        _root_cause_question(),
+        gate={"explains_the_failure": noul("does any of these actually explain the failure?")},
+        backend=backend,
+    )
 
-    def __init__(self):
+    state, questions = backend.received[0]
+    assert state == {"c0": "the cache is stale", "c1": "a dependency was bumped", "c2": "the test is flaky"}
+    assert to_wire(questions["i0"]) == {
+        "type": "choice",
+        "instructions": {
+            "log": "httpx==0.27.0 (lockfile pins 0.26.0)\nImportError: cannot import name 'AsyncClient' from 'httpx'",
+            "question": "given the log above, which of these is the most likely root cause of the failure?",
+        },
+        "criteria": {"c0": "the cache is stale", "c1": "a dependency was bumped", "c2": "the test is flaky"},
+    }
+    assert isinstance(questions["i1"], NoulQ)
+    assert to_wire(questions["i1"]) == {"type": "noul", "instructions": "does any of these actually explain the failure?"}
+    assert result.head_items == ["a dependency was bumped", "the cache is stale", "the test is flaky"]
+    assert result.gate == {"explains_the_failure": 0.93}
+    assert result.confidence == pytest.approx(0.6)
+    assert result.separation == pytest.approx(2.0)
+    assert (result.run.requests, result.run.judgments, result.run.input_tokens, result.run.output_tokens) == (1, 2, 100, 20)
+
+
+class CountingBackend:
+    def __init__(self, *, fail_when_options=None):
+        self.limits = Limits(max_options=4, max_in_flight=4)
         self.calls = 0
-        self.received = []
+        self._fail_when_options = fail_when_options
 
     async def ask(self, state, questions):
         self.calls += 1
-        self.received.append((state, questions))
-        return AskResult(
-            answers={
-                "i0": ChoiceA(
-                    choice="the cache is stale",
-                    confidence=0.51,
-                    probabilities={
-                        "the cache is stale": 0.51,
-                        "a dependency was bumped": 0.49,
-                        "the test is flaky": 0.0,
-                    },
-                ),
-                "i1": NoulA(noul=0.93),
-            },
-            model="jev-1.13.0",
-            request_id="req-1",
-            input_tokens=516,
-            output_tokens=259,
-        )
+        question = next(iter(questions.values()))
+        if self._fail_when_options is not None and len(question.criteria) == self._fail_when_options:
+            raise ValueError("bad request")
+        names = list(question.criteria)
+        probabilities = {n: (0.7 if i == 0 else 0.3 / (len(names) - 1)) for i, n in enumerate(names)}
+        answers = {"i0": ChoiceA(choice=names[0], confidence=0.7, probabilities=probabilities)}
+        return AskResult(answers=answers, model="m", request_id="r", input_tokens=1, output_tokens=0)
 
 
-def test_rank_root_cause_triage_exact_request_and_result_no_gate():
-    backend = _RootCauseBackend()
+def test_rank_of_nothing_sends_no_request():
+    backend = CountingBackend()
 
-    result = rank(
-        ["the cache is stale", "a dependency was bumped", "the test is flaky"],
-        _root_cause_question(),
-        key=lambda c: c,
-        render=lambda c: None,  # each candidate's text is already its own key; no separate description needed
-        backend=backend,
-    )
+    result = Rank(_question()).run([], backend)
 
-    assert backend.calls == 1
-    state, questions = backend.received[0]
-    assert state == ""
-    assert to_wire(questions["i0"]) == {
-        "type": "choice",
-        "instructions": {
-            "log": (
-                "2026-09-26T08:14:02Z Resolving dependencies...\n"
-                "2026-09-26T08:14:03Z httpx==0.27.0 (lockfile pins 0.26.0)\n"
-                "2026-09-26T08:14:06Z Running pytest...\n"
-                "2026-09-26T08:14:09Z ImportError: cannot import name 'AsyncClient' from 'httpx'\n"
-                "2026-09-26T08:14:09Z FAILED tests/test_client.py::test_fetch_retries - ImportError"
-            ),
-            "question": "given the log above, which of these is the most likely root cause of the failure?",
-        },
-        "criteria": {
-            "the cache is stale": None,
-            "a dependency was bumped": None,
-            "the test is flaky": None,
-        },
-    }
-
-    assert result == RankResult(
-        ordered=["the cache is stale", "a dependency was bumped", "the test is flaky"],
-        probabilities={
-            "the cache is stale": 0.51,
-            "a dependency was bumped": 0.49,
-            "the test is flaky": 0.0,
-        },
-        confidence=0.51,
-        separation=pytest.approx(0.51 / 0.49),
-        gate={},
-        run=RunResult(
-            answers=ANY,
-            requests=1,
-            judgments=1,
-            input_tokens=ANY,
-            output_tokens=ANY,
-            failed=ANY,
-            wall_time=ANY,
-            attempts=ANY,
-        ),
-    )
+    assert backend.calls == 0
+    assert result.head == ()
+    assert result.failed == ()
 
 
-def test_rank_root_cause_triage_exact_request_and_result_with_gate():
-    backend = _RootCauseBackend()
+def test_a_windowed_rank_whose_final_choice_fails_ranks_nothing_and_reports_every_position_failed():
+    backend = CountingBackend(fail_when_options=2)  # two windows of three, then a final over two winners
 
-    result = rank(
-        ["the cache is stale", "a dependency was bumped", "the test is flaky"],
-        _root_cause_question(),
-        gate={"explains_the_failure": noul("does any of these actually explain the failure?")},
-        key=lambda c: c,
-        render=lambda c: None,  # each candidate's text is already its own key; no separate description needed
-        backend=backend,
-    )
+    result = Rank(_question(), window=3, finalists=1).run(["a", "b", "c", "d", "e", "f"], backend)
 
-    assert backend.calls == 1  # choice and gate travel together, one physical request
-    state, questions = backend.received[0]
-    assert state == {
-        "the cache is stale": None,
-        "a dependency was bumped": None,
-        "the test is flaky": None,
-    }
-    assert to_wire(questions["i0"]) == {
-        "type": "choice",
-        "instructions": {
-            "log": (
-                "2026-09-26T08:14:02Z Resolving dependencies...\n"
-                "2026-09-26T08:14:03Z httpx==0.27.0 (lockfile pins 0.26.0)\n"
-                "2026-09-26T08:14:06Z Running pytest...\n"
-                "2026-09-26T08:14:09Z ImportError: cannot import name 'AsyncClient' from 'httpx'\n"
-                "2026-09-26T08:14:09Z FAILED tests/test_client.py::test_fetch_retries - ImportError"
-            ),
-            "question": "given the log above, which of these is the most likely root cause of the failure?",
-        },
-        "criteria": {
-            "the cache is stale": None,
-            "a dependency was bumped": None,
-            "the test is flaky": None,
-        },
-    }
-    assert to_wire(questions["i1"]) == {
-        "type": "noul",
-        "instructions": "does any of these actually explain the failure?",
-    }
-
-    assert result == RankResult(
-        ordered=["the cache is stale", "a dependency was bumped", "the test is flaky"],
-        probabilities={
-            "the cache is stale": 0.51,
-            "a dependency was bumped": 0.49,
-            "the test is flaky": 0.0,
-        },
-        confidence=0.51,
-        separation=pytest.approx(0.51 / 0.49),
-        gate={"explains_the_failure": 0.93},
-        run=RunResult(
-            answers=ANY,
-            requests=1,
-            judgments=2,
-            input_tokens=ANY,
-            output_tokens=ANY,
-            failed=ANY,
-            wall_time=ANY,
-            attempts=ANY,
-        ),
-    )
-
-
-def test_default_option_keys_are_short_opaque_names_not_hashes():
-    asks, groups = build_asks(["a long candidate " * 20, "b", "b"], _question())
-
-    assert list(groups) == ["c0", "c1"]
-    assert list(asks[0].question.criteria) == ["c0", "c1"]
+    assert result.head == ()
+    assert result.failed == (0, 1, 2, 3, 4, 5)
+    assert result.run.failed == 1

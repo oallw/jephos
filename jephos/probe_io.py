@@ -67,7 +67,7 @@ def probe_outcomes(path: str | Path) -> list[str] | None:
     if outcomes is None:
         return None
     if not isinstance(outcomes, list):
-        raise ValueError(f"probe file {path}: \"outcomes\" must be a list, got {type(outcomes).__name__}")
+        raise ValueError(f'probe file {path}: "outcomes" must be a list, got {type(outcomes).__name__}')
     return list(outcomes)
 
 

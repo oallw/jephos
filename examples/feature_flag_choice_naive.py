@@ -8,21 +8,22 @@ Run (live API key required; there is no offline fixture for this script):
     TYPESAFE_API_KEY=... uv run python examples/feature_flag_choice_naive.py
 
 Expected output:
-    16 requests, 2.12s, 8267+672 tokens (in+out)
+    16 requests, 2.22s, 8267+672 tokens (in+out)
 
     keep_disabled: 1
-    needs_review: 8
-    keep_enabled: 7
+    needs_review: 9
+    keep_enabled: 6
 
-    8 site(s) sent to review:
-      checkout/api.py:55  (confidence=0.73)
-      cart/pricing.py:9  (confidence=0.68)
+    9 site(s) sent to review:
+      checkout/api.py:55  (confidence=0.74)
+      cart/pricing.py:9  (confidence=0.70)
+      checkout/templates.py:5  (confidence=0.34)
       checkout/shipping.py:22  (confidence=0.98)
-      checkout/shipping.py:77  (confidence=0.91)
-      admin/tools.py:200  (confidence=0.52)
+      checkout/shipping.py:77  (confidence=0.85)
+      admin/tools.py:200  (confidence=0.49)
       checkout/inventory.py:33  (confidence=0.98)
       tests/test_checkout.py:14  (confidence=0.98)
-      checkout/webhooks.py:19  (confidence=0.85)
+      checkout/webhooks.py:19  (confidence=0.83)
 """
 
 from __future__ import annotations

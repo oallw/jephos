@@ -1,246 +1,238 @@
-"""rank: ranking. Put candidates in order by how well each answers one question, via one Choice over the whole set.
+"""rank: ranking. Put candidates in order by how well each answers one question, via one Choice over the set.
 
-Typical uses: sorting compiler-suggested typo fixes by which one actually
-addresses the error, ordering candidate root causes among a pile of
-cascading diagnostics, ranking dependency-bump fixes where several apply.
-(Picking one outcome per item from a fixed, known set is `label`, not
-`rank` — rank recovers an order over the whole set from a single judgment,
-not a class per item.)
+Typical uses: ordering candidate root causes among cascading diagnostics, ranking dependency-bump fixes where several apply,
+re-ordering a retriever's top candidates. (Picking one outcome per item from a fixed set is `label`, not `rank`.)
 
-One method: a single Choice question whose options are the candidates and
-whose criteria are their rendered descriptions — the resulting probability
-distribution over options is the ranking, read directly, with no further
-aggregation. An optional gate (one or more Noul probes) travels in the same
-request and reports whether the ranking is worth acting on at all: a Choice
-always picks something, even when nothing actually fits, so a caller checks
-the gate before trusting the top of the order.
+One method: a Choice whose options are the candidates, read directly as a ranking. A Choice's probability concentrates on its
+best few options, so the result promises only the top `top` positions; the rest are returned in input order. When the
+candidates exceed what one request holds, windows of candidates each pick their best in one round and a final Choice orders
+the winners. An optional gate (Noul questions) travels in the same request as the final Choice and says whether the ranking is
+worth acting on: a Choice always picks something, even when nothing fits.
 
-Naive approach: one Jev request per pair, or a Score request per candidate
-against a fixed rubric, either way costing O(n) or worse requests with no
-way to tell a decisive pick from a coin flip. `rank()` instead:
+Naive approach: one request per candidate or per pair, costing O(n) or more requests and no way to tell a decisive pick from a
+coin flip. `Rank` instead sends the whole set as one Choice, deduplicates identical candidates, and reports `separation` (top
+probability over second) so a near-tie is visible. The Choice and its gate questions travel in one request, so a request that
+fails takes the ranking and the gate with it.
 
-- sends the whole candidate set as one Choice request — one physical call
-  regardless of how many candidates, not one request per candidate or per
-  pair;
-- deduplicates identical candidates to one option before sending anything;
-- isolates a failing gate from a succeeding choice (or vice versa) via
-  split-on-failure, rather than losing the whole request to one bad
-  question;
-- reports `separation` (top probability over second) alongside the order,
-  so a caller can tell a decisive pick from a near-tie.
+Rank has no plan to fit: its reference (a judgment per pair) moves with how that question is phrased, so there is no stable
+label-free target to tune against.
 
-`build_asks`/`route_answers` are rank_async's own transformations, split
-out as their own functions: a caller with their own scheduling — not
-orchestration.runner — can still reuse the candidate-set→Ask and
-answer→ranking logic. Neither touches a backend or does I/O. Unlike a
-per-item transformation, `build_asks` returns a small, fixed-size Ask list
-regardless of candidate count — one for the Choice, one per gate probe —
-since the whole candidate set is judged in a single request rather than
-one request per candidate.
+`build_asks` and `route_answers` are the algorithm's candidate transformations, kept as their own functions: a caller with their
+own scheduling can reuse them without a backend. Neither does I/O.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Generic, TypeVar
 
-import anyio
-
-from jephos.backend.base import Backend
-from jephos.orchestration.runner import Ask, RunResult, run_judgments_async
-from jephos.schema import Answer, ChoiceA, ChoiceQ, NoulQ
+from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async, executor_for
+from jephos.orchestration.runner import Ask
+from jephos.primitives._common import keyed, run_blocking
+from jephos.results import Result
+from jephos.schema import Answer, ChoiceA, ChoiceQ, Limits, NoulQ
 
 T = TypeVar("T")
+GATE_PREFIX = "gate:"
 
 
 @dataclass(frozen=True)
-class RankResult:
-    """ordered/probabilities/confidence/separation/gate are rank()'s own;
-    run-level stats (requests, tokens, wall time, failures) are
-    in `run`.
-
-    confidence/separation are both None when the choice judgment itself
-    failed — there is no distribution to read. `gate` omits any gate probe
-    whose own judgment failed, rather than raising.
-    """
-
-    ordered: Sequence[Any]
-    probabilities: Mapping[Any, float]
+class RankResult(Result[T]):
+    head: tuple[int, ...]  # input positions of the top `top` candidates, best first
+    tail: tuple[int, ...]  # the remaining positions, in input order: promised nothing about their relative order
+    probability: Sequence[float | None]  # per input position; None where the choice failed
     confidence: float | None
-    separation: float | None
+    separation: float | None  # top probability over second; None when the runner-up has probability 0
     gate: Mapping[str, float]
-    run: RunResult
 
-
-class RankedItems(NamedTuple):
-    ordered: list[Any]
-    probabilities: dict[Any, float]
-    confidence: float | None
-    separation: float | None
-    gate: dict[str, float]
+    @property
+    def head_items(self) -> list[T]:
+        return [self.items[i] for i in self.head]
 
 
 def build_asks(
-    candidates: Iterable[T],
-    question: ChoiceQ,
-    *,
-    name: str | None = None,
-    version: int = 0,
-    gate: Mapping[str, NoulQ] | None = None,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-    max_options: int = 255,
-) -> tuple[list[Ask], dict[str, list[T]]]:
-    """candidates -> a small, fixed-size Ask list: one Choice ask over the
-    whole deduplicated candidate set, plus one Noul ask per gate. `gate`
-    keys are the gate names, so gate names are unique by construction.
-    Also returns the key -> candidates groups route_answers() needs
-    afterward to fan a deduplicated option's answer back out to every
-    candidate that shared its key.
-    """
-    if not isinstance(question, ChoiceQ):
-        raise TypeError("rank() requires a Choice question")
-    if question.criteria:
-        raise ValueError(
-            "rank() question must have empty criteria at authoring time; "
-            "rank builds criteria from the candidate set at call time"
+    options: Mapping[str, str], question: ChoiceQ, gate: Mapping[str, NoulQ] | None = None, *, key: str = "choice"
+) -> list[Ask]:
+    """One Choice ask over the options (option name -> rendered text), plus one Noul ask per gate, all sent together."""
+    asks = [Ask(key=key, question=ChoiceQ(instructions=question.instructions, criteria=dict(options)), together="final")]
+    for gate_name, gate_question in (gate or {}).items():
+        asks.append(Ask(key=f"{GATE_PREFIX}{gate_name}", question=gate_question, probe_name=gate_name, together="final"))
+    return asks
+
+
+def route_answers(answer: Answer | None) -> tuple[dict[str, float], float | None, float | None]:
+    """A Choice answer -> option probabilities, confidence and separation."""
+    if not isinstance(answer, ChoiceA):
+        return {}, None, None
+    ranked = sorted(answer.probabilities.values(), reverse=True)
+    separation = None
+    if len(ranked) >= 2:
+        separation = None if ranked[1] == 0 else ranked[0] / ranked[1]
+    return dict(answer.probabilities), answer.confidence, separation
+
+
+class Rank(Generic[T]):
+    def __init__(
+        self,
+        question: ChoiceQ,
+        *,
+        top: int = 10,
+        gate: Mapping[str, NoulQ] | None = None,
+        max_candidates_per_request: int | None = None,
+        window: int = 10,
+        finalists: int = 3,
+        render: Callable[[T], str] | None = None,
+        key: Callable[[T], str] | None = None,
+        name: str | None = None,
+        version: int = 0,
+    ) -> None:
+        if not isinstance(question, ChoiceQ):
+            raise TypeError("Rank requires a Choice question")
+        if question.criteria:
+            raise ValueError("a Rank question must have empty criteria: Rank builds them from the candidates")
+        for gate_name, gate_question in (gate or {}).items():
+            if not isinstance(gate_question, NoulQ):
+                raise TypeError(f"gate {gate_name!r} must be a Noul question")
+        self.question = question
+        self.top = top
+        self.gate = dict(gate or {})
+        self.max_candidates_per_request = max_candidates_per_request
+        self.window = window
+        self.finalists = finalists
+        self._render = render
+        self._key = key
+        self.name = name
+        self.version = version
+
+    def run(self, candidates: Iterable[T], executor: ExecutorLike) -> RankResult[T]:
+        return run_blocking(lambda: self.run_async(candidates, executor))
+
+    async def run_async(self, candidates: Iterable[T], executor: ExecutorLike) -> RankResult[T]:
+        limits = executor_for(executor).limits
+        return await drive_async(self.run_steps(list(candidates), limits), executor)
+
+    def run_steps(self, candidates: Sequence[T], limits: Limits | None = None) -> Algorithm[RankResult[T]]:
+        """The algorithm with no I/O. `limits` caps the options in one request (default: the library default)."""
+        limits = limits or Limits()
+        cap = min(self.max_candidates_per_request or limits.max_options, limits.max_options)
+        keys, rendered = keyed(candidates, self._render, self._key)
+        distinct = list(rendered)  # option index = first-seen order
+        if not distinct:
+            return RankResult(
+                items=[],
+                model=None,
+                failed=(),
+                plan=None,
+                run=Usage(),
+                head=(),
+                tail=(),
+                probability=[],
+                confidence=None,
+                separation=None,
+                gate={},
+            )
+        names = {k: f"c{i}" for i, k in enumerate(distinct)}
+        options = {names[k]: rendered[k] for k in distinct}
+        state = dict(options) if self.gate else ""
+        usage = Usage()
+        model: str | None = None
+        local: dict[str, float] = {}
+
+        if len(options) <= cap:
+            final_options = options
+        else:
+            if self.finalists >= self.window:
+                raise ValueError("finalists must be smaller than the window")
+            names_list = list(options)
+            windows = [names_list[i : i + self.window] for i in range(0, len(names_list), self.window)]
+            if len(windows) * self.finalists > cap:
+                raise ValueError(f"{len(options)} candidates need more than two stages of windows; narrow them first")
+            rounds = [
+                Round(
+                    [
+                        Ask(
+                            key="choice",
+                            question=ChoiceQ(instructions=self.question.instructions, criteria={n: options[n] for n in w}),
+                        )
+                    ],
+                    self.name,
+                    self.version,
+                )
+                for w in windows
+            ]
+            results = yield rounds
+            usage = Usage.parallel([r.usage for r in results])
+            finalist_names: list[str] = []
+            for w, result in zip(windows, results, strict=True):
+                model = model or result.model
+                probs, _, _ = route_answers(result.answers.get("choice"))
+                local.update(probs)
+                ordered = sorted(w, key=lambda n: (-probs.get(n, 0.0), names_list.index(n)))
+                finalist_names.extend(ordered[: self.finalists])
+            final_options = {n: options[n] for n in finalist_names}
+            state = dict(final_options) if self.gate else ""
+
+        final = yield Round(build_asks(final_options, self.question, self.gate), self.name, self.version, state=state)
+        usage, model = usage + final.usage, model or final.model
+        probs, confidence, separation = route_answers(final.answers.get("choice"))
+        gate_readings = {g: final.answers[f"{GATE_PREFIX}{g}"].noul for g in self.gate if f"{GATE_PREFIX}{g}" in final.answers}
+
+        windowed = final_options is not options
+        final_failed = not probs
+        probability_of = {**local, **probs}  # the last judgment that covered an option wins
+        order = sorted(
+            names.values(),
+            key=lambda n: (n not in final_options, -(probs.get(n, 0.0) if n in final_options else local.get(n, 0.0)), int(n[1:])),
         )
-    gate_map = gate or {}
-    if not isinstance(gate_map, Mapping):
-        raise TypeError(f"rank() gate must be a mapping of name -> NoulQ, got {type(gate_map).__name__}")
-    for gate_name, gate_question in gate_map.items():
-        if not isinstance(gate_question, NoulQ):
-            raise TypeError(f"rank() gate {gate_name!r} must be a Noul question")
-
-    render_fn = render or str
-    # Without a caller-supplied `key`, option names on the wire are short
-    # opaque keys (c0, c1, ...) so they stay compact however long a candidate
-    # is. A caller-supplied `key` is used as the option name as given: that is
-    # how a caller puts the option's content in its name (and leaves `render`
-    # to return None).
-    key_fn = key or (lambda item: render_fn(item))
-
-    groups: dict[str, list[T]] = {}
-    rendered: dict[str, str] = {}
-    for candidate in candidates:
-        k = key_fn(candidate)
-        groups.setdefault(k, []).append(candidate)
-        rendered.setdefault(k, render_fn(candidate))
-    if key is None:
-        groups = {f"c{i}": members for i, members in enumerate(groups.values())}
-        rendered = {f"c{i}": text for i, text in enumerate(rendered.values())}
-
-    if not groups:
-        return [], {}
-
-    if len(groups) > max_options:
-        raise ValueError(f"rank() got {len(groups)} candidates after deduplication, exceeding max_options={max_options}")
-
-    choice_q = ChoiceQ(instructions=question.instructions, criteria=dict(rendered))
-    asks = [Ask(key="choice", question=choice_q, probe_name=name, probe_version=version)]
-    for gate_name, gate_question in gate_map.items():
-        asks.append(Ask(key=f"gate:{gate_name}", question=gate_question, probe_name=gate_name))
-
-    return asks, groups
-
-
-def route_answers(
-    groups: Mapping[str, Sequence[T]],
-    answers: Mapping[str, Answer],
-    gate: Mapping[str, NoulQ] | None = None,
-) -> RankedItems:
-    """answers (keyed like build_asks's groups, plus one "gate:<name>" key
-    per gate) -> the ranking, its diagnostics, and the gate readings.
-
-    A missing "choice" answer (a failed judgment) leaves
-    ordered/probabilities/confidence/separation empty/None; a missing gate
-    answer is excluded from `gate` silently, matching route_answers's usual
-    "a key missing from answers is excluded silently" convention.
-    """
-    choice_answer = answers.get("choice")
-    probabilities: dict[Any, float] = {}
-    ordered: list[Any] = []
-    confidence: float | None = None
-    separation: float | None = None
-
-    if isinstance(choice_answer, ChoiceA):
-        probabilities = {
-            candidate: choice_answer.probabilities[option_key]
-            for option_key, candidates in groups.items()
-            for candidate in candidates
-        }
-        ordered = sorted(probabilities, key=lambda c: probabilities[c], reverse=True)
-        confidence = choice_answer.confidence
-        ranked_probs = sorted(choice_answer.probabilities.values(), reverse=True)
-        if len(ranked_probs) >= 2:
-            separation = math.inf if ranked_probs[1] == 0 else ranked_probs[0] / ranked_probs[1]
-
-    gate_readings: dict[str, float] = {}
-    for gate_name in gate or {}:
-        answer = answers.get(f"gate:{gate_name}")
-        if answer is not None:
-            gate_readings[gate_name] = answer.noul
-
-    return RankedItems(
-        ordered=ordered, probabilities=probabilities, confidence=confidence, separation=separation, gate=gate_readings
-    )
-
-
-async def rank_async(
-    candidates: Iterable[T],
-    question: ChoiceQ,
-    *,
-    name: str | None = None,
-    version: int = 0,
-    gate: Mapping[str, NoulQ] | None = None,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-    backend: Backend,
-    journal_path: str | Path | None = None,
-) -> RankResult:
-    gate_map = gate or {}
-    asks, groups = build_asks(
-        candidates, question, name=name, version=version, gate=gate_map, render=render, key=key,
-        max_options=backend.limits.max_options,
-    )
-    if not asks:
+        rank_of = {n: r for r, n in enumerate(order)}
+        position_option = [names[k] for k in keys]
+        # A windowed ranking needs its final Choice: without it the finalists were never compared with each other, and options
+        # outside the finals have probabilities on another scale, so nothing is ranked.
+        have = [n in probability_of and not (windowed and final_failed) for n in position_option]
+        eligible = [h and (not windowed or position_option[i] in final_options) for i, h in enumerate(have)]
+        by_position = sorted(range(len(keys)), key=lambda i: (rank_of[position_option[i]], i))
+        by_position = [i for i in by_position if eligible[i]]
+        head = tuple(by_position[: self.top])
+        in_head = set(head)
+        tail = tuple(i for i in range(len(keys)) if i not in in_head)
+        failed = tuple(i for i in range(len(keys)) if not have[i])
         return RankResult(
-            ordered=[], probabilities={}, confidence=None, separation=None, gate={},
-            run=RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0),
+            items=list(candidates),
+            model=model,
+            failed=failed,
+            plan=None,
+            run=usage,
+            head=head,
+            tail=tail,
+            probability=[probability_of.get(n) for n in position_option],
+            confidence=confidence,
+            separation=separation,
+            gate=gate_readings,
         )
-
-    choice_ask = next(a for a in asks if a.key == "choice")
-    state = dict(choice_ask.question.criteria) if gate_map else ""
-
-    run_result = await run_judgments_async(
-        asks, backend=backend, name=name, version=version, state=state, journal_path=journal_path
-    )
-    ranked = route_answers(groups, run_result.answers, gate_map)
-    return RankResult(
-        ordered=ranked.ordered, probabilities=ranked.probabilities, confidence=ranked.confidence,
-        separation=ranked.separation, gate=ranked.gate, run=run_result,
-    )
 
 
 def rank(
     candidates: Iterable[T],
     question: ChoiceQ,
     *,
-    name: str | None = None,
-    version: int = 0,
+    backend: ExecutorLike,
+    top: int = 10,
     gate: Mapping[str, NoulQ] | None = None,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
-    backend: Backend,
+    name: str | None = None,
+    version: int = 0,
     journal_path: str | Path | None = None,
-) -> RankResult:
-    """Thin sync façade over rank_async."""
-    return anyio.run(
-        lambda: rank_async(
-            candidates, question, name=name, version=version, gate=gate, render=render, key=key,
-            backend=backend, journal_path=journal_path,
-        )
-    )
+) -> RankResult[T]:
+    """One-liner over `Rank`. A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
+    runner = BackendExecutor(backend, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    try:
+        return Rank(question, top=top, gate=gate, render=render, key=key, name=name, version=version).run(candidates, runner)
+    finally:
+        if journal_path is not None:
+            runner.close()  # type: ignore[union-attr]
+
+
+__all__ = ["Rank", "RankResult", "build_asks", "rank", "route_answers"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from pathlib import Path
 from jephos import CostCappedBackend, FatalBackendError, run_judgments_async
 from jephos.backend.direct_http import DirectHttpBackend
 from jephos.orchestration.runner import Ask
-from jephos.schema import Answer, answer_from_wire, digest
+from jephos.schema import Answer, ChoiceQ, answer_from_wire, digest
 
 CACHE = Path(__file__).parent / ".cache"
 JEV_PRICE_PER_MTOK = 0.042
@@ -73,3 +74,20 @@ async def resumable_run(
             answers[a.key] = journaled[digest(a.question)]
             asked += 1
     return RunReport(answers=answers, reused=reused, asked=asked, spent_usd=round(spent, 4), stopped=stopped)
+
+
+def choice_asks(texts: Sequence[str], question: ChoiceQ) -> tuple[list[Ask], dict[str, list[str]]]:
+    """One Choice ask per distinct text (the item goes in the question), and the key -> texts groups."""
+    groups: dict[str, list[str]] = {}
+    for text in texts:
+        groups.setdefault(hashlib.sha256(text.encode("utf-8")).hexdigest(), []).append(text)
+    asks = [
+        Ask(
+            key=k,
+            question=ChoiceQ(
+                instructions={"question": question.instructions, "item": members[0]}, criteria=dict(question.criteria)
+            ),
+        )
+        for k, members in groups.items()
+    ]
+    return asks, groups

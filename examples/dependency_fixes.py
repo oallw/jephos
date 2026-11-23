@@ -24,24 +24,24 @@ Add request/response debug logging with:
     JEPHOS_LOG_LEVEL=DEBUG uv run python examples/dependency_fixes.py
 
 Expected output:
-    15 fix(es), 3 request(s), 0.49s, 3655+267 tokens (in+out)
+    15 fix(es), 3 request(s), 0.46s, 3655+267 tokens (in+out)
 
     5 fix(es) safe to auto-apply:
-      etl/frames.py:14            for k, v in df.iteritems(): -> for k, v in df.items():  (noul=0.81)
+      etl/frames.py:14            for k, v in df.iteritems(): -> for k, v in df.items():  (noul=0.80)
       reports/build.py:23         formatted = df.applymap(fmt) -> formatted = df.map(fmt)  (noul=0.57)
-      reports/build.py:61         created = pd.datetime.now() -> created = datetime.now()  (noul=0.61)
-      ingest/loaders.py:47        flat = pd.io.json.json_normalize(payload) -> flat = pd.json_normalize(payload)  (noul=0.78)
-      warehouse/index.py:71       transposed = df.swapaxes(0, 1) -> transposed = df.transpose()  (noul=0.76)
+      reports/build.py:61         created = pd.datetime.now() -> created = datetime.now()  (noul=0.62)
+      ingest/loaders.py:47        flat = pd.io.json.json_normalize(payload) -> flat = pd.json_normalize(payload)  (noul=0.77)
+      warehouse/index.py:71       transposed = df.swapaxes(0, 1) -> transposed = df.transpose()  (noul=0.78)
 
     10 fix(es) sent to review:
       etl/frames.py:41            df = df.append(new_rows) -> df = pd.concat([df, new_rows])  (noul=0.12)
-      etl/frames.py:88            counts = pd.value_counts(arr) -> counts = pd.Series(arr).value_counts()  (noul=0.37)
+      etl/frames.py:88            counts = pd.value_counts(arr) -> counts = pd.Series(arr).value_counts()  (noul=0.38)
       etl/na_handling.py:18       pd.set_option('use_inf_as_na', True) -> df = df.replace([np.inf, -np.inf], np.nan)  (noul=0.10)
-      etl/stats.py:66             deviation = df.mad() -> deviation = (df - df.mean()).abs().mean()  (noul=0.08)
-      reports/summary.py:19       df['flag'][df['score'] > 0] = 1 -> df.loc[df['score'] > 0, 'flag'] = 1  (noul=0.16)
-      reports/summary.py:55       df.groupby('team').apply(agg) -> df.groupby('team', group_keys=True).apply(agg)  (noul=0.07)
-      ingest/loaders.py:9         raw = pd.read_csv(path, squeeze=True) -> raw = pd.read_csv(path).squeeze('columns')  (noul=0.34)
-      warehouse/index.py:5        idx = pd.Int64Index(ids) -> idx = pd.Index(ids, dtype='int64')  (noul=0.42)
+      etl/stats.py:66             deviation = df.mad() -> deviation = (df - df.mean()).abs().mean()  (noul=0.09)
+      reports/summary.py:19       df['flag'][df['score'] > 0] = 1 -> df.loc[df['score'] > 0, 'flag'] = 1  (noul=0.19)
+      reports/summary.py:55       df.groupby('team').apply(agg) -> df.groupby('team', group_keys=True).apply(agg)  (noul=0.08)
+      ingest/loaders.py:9         raw = pd.read_csv(path, squeeze=True) -> raw = pd.read_csv(path).squeeze('columns')  (noul=0.38)
+      warehouse/index.py:5        idx = pd.Int64Index(ids) -> idx = pd.Index(ids, dtype='int64')  (noul=0.43)
       warehouse/categories.py:12  renamed = cat.replace({'a': 'b'}) -> renamed = cat.replace({'a': 'b'})  (noul=0.06)
       warehouse/lookup.py:30      values = table.lookup(rows, cols) -> values = table.values[row_idx, col_idx]  (noul=0.06)
 """
@@ -211,16 +211,16 @@ def main() -> None:
         f"{run.wall_time:.2f}s, {run.input_tokens}+{run.output_tokens} tokens (in+out)\n"
     )
     if run.failed:
-        print(f"{len(run.failed)} judgment(s) failed and were excluded\n")
+        print(f"{run.failed} judgment(s) failed and were excluded\n")
 
     print(f"{len(result.kept)} fix(es) safe to auto-apply:")
-    for fix in result.kept:
-        print(summary(fix, result.noul[fix]))
+    for i in result.kept:
+        print(summary(FIXES[i], result.p_yes[i]))
 
     if result.discarded:
         print(f"\n{len(result.discarded)} fix(es) sent to review:")
-        for fix in result.discarded:
-            print(summary(fix, result.noul[fix]))
+        for i in result.discarded:
+            print(summary(FIXES[i], result.p_yes[i]))
 
 
 if __name__ == "__main__":

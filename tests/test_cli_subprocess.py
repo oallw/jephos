@@ -29,14 +29,19 @@ def _write_replay_fixture(tmp_path: Path, n: int) -> Path:
     with open(fixture_path, "w") as f:
         for i in range(n):
             question = NoulQ(instructions={"question": "Is this safe?", "item": f"item {i}"})
-            f.write(json.dumps({
-                "question_digest": digest(question),
-                "model": "jev-test",
-                "request_id": f"req-{i}",
-                "answer": answer_to_wire(NoulA(noul=0.9)),
-                "input_tokens": 1,
-                "output_tokens": 1,
-            }) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "question_digest": digest(question),
+                        "model": "jev-test",
+                        "request_id": f"req-{i}",
+                        "answer": answer_to_wire(NoulA(noul=0.9)),
+                        "input_tokens": 1,
+                        "output_tokens": 1,
+                    }
+                )
+                + "\n"
+            )
     return fixture_path
 
 
@@ -47,9 +52,25 @@ def test_broken_pipe_exits_clean_with_no_traceback(tmp_path):
     stdin_text = "\n".join(f"item {i}" for i in range(20)) + "\n"
 
     jephos_proc = subprocess.Popen(
-        [sys.executable, "-m", "jephos.cli.main", "filter", "--probe", str(probe_path),
-         "--backend", "replay", "--replay-fixture", str(fixture_path), "--pack-size", "1"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT,
+        [
+            sys.executable,
+            "-m",
+            "jephos.cli.main",
+            "filter",
+            "--probe",
+            str(probe_path),
+            "--backend",
+            "replay",
+            "--replay-fixture",
+            str(fixture_path),
+            "--pack-size",
+            "1",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=REPO_ROOT,
     )
     # Write (and close) stdin before asking `head` to read: `head` and
     # jephos_proc.communicate() both block on I/O, so the write has to
@@ -74,9 +95,25 @@ def test_sigint_exits_cleanly_with_no_task_group_traceback(tmp_path):
     stdin_text = "\n".join(f"item {i}" for i in range(200)) + "\n"
 
     proc = subprocess.Popen(
-        [sys.executable, "-m", "jephos.cli.main", "filter", "--probe", str(probe_path),
-         "--backend", "replay", "--replay-fixture", str(fixture_path), "--pack-size", "1"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT,
+        [
+            sys.executable,
+            "-m",
+            "jephos.cli.main",
+            "filter",
+            "--probe",
+            str(probe_path),
+            "--backend",
+            "replay",
+            "--replay-fixture",
+            str(fixture_path),
+            "--pack-size",
+            "1",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=REPO_ROOT,
     )
     proc.stdin.write(stdin_text)
     proc.stdin.close()

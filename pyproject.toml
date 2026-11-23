@@ -39,6 +39,7 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py311"
 line-length = 130
+extend-exclude = ["docs/interface-sketches"]
 
 [tool.ruff.lint]
 select = [
@@ -58,3 +59,4 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN"]        # tests favor readability over annotating every fixture and helper
 "examples/*" = ["ANN"]
+"bench/report.py" = ["E501"]  # table captions are long strings

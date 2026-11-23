@@ -5,18 +5,38 @@ resolves lazily and needs the `typesafe` extra; `ReplayBackend` and
 `DirectHttpBackend` need nothing extra.
 
 Each primitive's own `build_asks`/`route_answers` are not re-exported here:
-label's, filter's and rank's share a name but not a signature, so import either
-from its own module (`jephos.primitives.label`/`jephos.primitives.filter`/
-`jephos.primitives.rank`).
+they share a name but not a signature, so import them from the primitive's own
+module (`jephos.primitives.label` and so on).
 """
 
+from jephos.algorithm import (
+    Algorithm,
+    BackendExecutor,
+    Executor,
+    ExecutorLike,
+    Round,
+    RoundResult,
+    Usage,
+    drive,
+    drive_async,
+    drive_with,
+    drive_with_async,
+    executor_for,
+    gather,
+)
 from jephos.backend.base import AskResult, Backend, BackendError, FatalBackendError, RetryableError
 from jephos.backend.budget import CostCappedBackend
 from jephos.backend.replay import ReplayBackend
+from jephos.candidates import Blocker, Shortlist
 from jephos.orchestration.runner import Ask, RunResult, RunStats, run_judgments, run_judgments_async, stream_judgments
-from jephos.primitives.filter import FilteredItem, FilteredItems, FilterResult, filter, filter_async, filter_stream
-from jephos.primitives.label import LabeledItem, LabelResult, RoutedItems, label, label_async, label_stream, route
-from jephos.primitives.rank import RankedItems, RankResult, rank, rank_async
+from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, PlanMismatchError
+from jephos.primitives.filter import Filter, FilteredItem, FilterResult, filter
+from jephos.primitives.group import Group, GroupResult, group
+from jephos.primitives.label import Label, LabeledItem, LabelResult, label, route
+from jephos.primitives.minimize import Chunker, LineChunker, Minimize, MinimizeResult, minimize
+from jephos.primitives.rank import Rank, RankResult, rank
+from jephos.primitives.search import Search, SearchResult, Tree, search
+from jephos.results import Result
 from jephos.schema import (
     Answer,
     ChoiceA,
@@ -35,51 +55,78 @@ from jephos.schema import (
 )
 
 __all__ = [
+    "Algorithm",
     "Answer",
     "Ask",
     "AskResult",
     "Backend",
+    "BackendExecutor",
+    "Blocker",
+    "CandidateEstimate",
+    "DEFAULT_TOLERANCE",
+    "Executor",
+    "ExecutorLike",
+    "Filter",
+    "Group",
+    "Label",
+    "Minimize",
+    "Plan",
+    "PlanMismatchError",
+    "Rank",
+    "Result",
+    "Round",
+    "RoundResult",
+    "Search",
+    "Shortlist",
+    "Usage",
+    "drive",
+    "drive_async",
+    "drive_with",
+    "drive_with_async",
+    "executor_for",
+    "gather",
     "BackendError",
     "CostCappedBackend",
     "ChoiceA",
     "ChoiceQ",
+    "Chunker",
     "DirectHttpBackend",
     "FatalBackendError",
     "FilterResult",
     "FilteredItem",
-    "FilteredItems",
+    "GroupResult",
     "JSONContent",
     "LabelResult",
     "LabeledItem",
     "Limits",
+    "LineChunker",
+    "MinimizeResult",
     "NoulA",
     "NoulCriteria",
     "NoulQ",
     "Question",
     "RankResult",
-    "RankedItems",
     "ReplayBackend",
     "RetryableError",
-    "RoutedItems",
     "RunResult",
     "RunStats",
     "ScoreA",
     "ScoreQ",
+    "SearchResult",
+    "Tree",
     "TypeSafeBackend",
     "choice",
     "filter",
-    "filter_async",
-    "filter_stream",
+    "group",
     "label",
-    "label_async",
-    "label_stream",
+    "minimize",
     "noul",
     "rank",
-    "rank_async",
     "route",
     "run_judgments",
     "run_judgments_async",
     "score",
+    "search",
     "stream_judgments",
 ]
 

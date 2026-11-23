@@ -1,345 +1,229 @@
 """filter: selection. Keep the items that match; discard the rest.
 
-Typical uses: auto-applying the mechanically-safe fixes from a dependency
-bump while sending the rest to review, keeping only the log lines that
-match an incident, narrowing a candidate list down to the ones worth a
-closer, more expensive look. (Choosing among several known *outcomes* is
-`label`, not `filter`.)
+Typical uses: auto-applying the mechanically-safe fixes from a dependency bump while sending the rest to review, keeping only
+the log lines that match an incident. (Choosing among several known *outcomes* is `label`, not `filter`.)
 
-One form: the probe's question must be a yes/no `Noul`. An item is kept
-when its answer's `noul` (P(yes)) clears `threshold`, discarded otherwise
-— no outcome set, no rubric, no rounding. `FilterResult.noul` carries
-every item's raw probability, including discarded ones, so a caller can
-re-threshold locally without re-querying.
+One form: a yes/no Noul question. An item is kept when P(yes) clears `threshold`. The threshold is the caller's decision: jephos
+does not fit it, since that needs labels. `near_threshold` lists the items within `band` of it, so a caller sees how many sit
+where a small change of shape could move them. `FilterResult.p_yes` carries every item's probability, so a caller can
+re-threshold locally without re-asking.
 
-Naive approach: one Jev request per item, synchronously, no cache. For n
-items that is O(n) requests and O(n) judgments, with no reuse across
-identical items and no protection against one bad item losing the whole
-run. `filter()` instead:
+Naive approach: one request per item, synchronously. For n items that is O(n) requests with no reuse across identical items and
+no protection against one bad item losing the whole run. `Filter` instead:
 
-- packs several items into one request (question-carried payload; see
-  orchestration.runner), cutting requests toward O(n / q) for q items per
-  request;
+- packs several items into one request (the question carries the item, so packs stay valid for any size the model accepts);
 - deduplicates identical items to one judgment before sending anything;
-- isolates a failing item via split-on-failure, rather than losing an
-  entire batch to one bad request.
+- isolates a failing item through split-on-failure, rather than losing a whole batch;
+- retries transient errors without splitting.
 
-`build_asks`/`route_answers` are filter_async's item transformations, split
-out as their own functions: a caller with their own scheduling — not
-orchestration.runner — can still reuse the item->question and
-answer->outcome logic. Neither touches a backend or does I/O.
-`filter_stream` is the streaming twin of `filter_async`: an async
-generator yielding one result per item as its judgment completes, for a
-caller processing items as they arrive (a CLI reading stdin, for
-example) rather than waiting for the whole input up front.
+`build_asks` and `route_answers` are the algorithm's item transformations, kept as their own functions: a caller with their own
+scheduling can reuse them without a backend. Neither does I/O.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
-import math
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, NamedTuple, TypeVar
+from typing import Generic, Literal, NamedTuple, Self, TypeVar
 
-import anyio
-
-from jephos.backend.base import Backend
-from jephos.orchestration.runner import DEFAULT_IDLE_TIMEOUT, Ask, RunResult, RunStats, stream_judgments
-from jephos.schema import Answer, NoulQ
+from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async
+from jephos.orchestration.runner import Ask
+from jephos.plan import DEFAULT_TOLERANCE, Plan
+from jephos.primitives._common import keyed, run_blocking, stream_positions
+from jephos.results import Result
+from jephos.schema import Answer, NoulQ, digest
 
 T = TypeVar("T")
 
 
 @dataclass(frozen=True)
-class FilterResult:
-    """kept/discarded/noul are filter()'s own; run-level stats (requests,
-    tokens, wall time, failures) are in `run`.
+class FilterResult(Result[T]):
+    kept: tuple[int, ...]  # input positions
+    discarded: tuple[int, ...]
+    p_yes: Sequence[float | None]  # per input position; None where the judgment failed
+    near_threshold: tuple[int, ...]
 
-    `noul` has no confidence counterpart: a Noul answer carries only
-    P(yes), unlike a Score or Choice answer's `confidence`.
-    """
+    @property
+    def kept_items(self) -> list[T]:
+        return [self.items[i] for i in self.kept]
 
-    kept: Sequence[Any]
-    discarded: Sequence[Any]
-    noul: Mapping[Any, float]
-    run: RunResult
-
-
-class FilteredItems(NamedTuple):
-    kept: list[Any]
-    discarded: list[Any]
-    noul: dict[Any, float]
+    @property
+    def discarded_items(self) -> list[T]:
+        return [self.items[i] for i in self.discarded]
 
 
-class FilteredItem(NamedTuple):
-    """One filter_stream result: a single item plus its kept/noul outcome."""
+class FilteredItem(NamedTuple, Generic[T]):
+    item: T
+    kept: bool | None  # None when the judgment failed
+    p_yes: float | None
+    position: int
 
-    item: Any
-    kept: bool
-    noul: float
 
-
-def build_asks(
-    items: Iterable[T],
-    question: NoulQ,
-    *,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-) -> tuple[list[Ask], dict[str, list[T]]]:
-    """items -> Asks, deduplicated by key.
-
-    Each Ask's question is the given question's fixed instructions plus
-    this item's rendered content — the item goes in the question, not
-    state. Also returns the key -> items groups `route_answers()` needs
-    afterward.
-    """
-    if not isinstance(question, NoulQ):
-        raise TypeError("filter() requires a Noul question")
-    render_fn = render or str
-    key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
-
-    groups: dict[str, list[T]] = {}
-    rendered: dict[str, str] = {}
-    for item in items:
-        k = key_fn(item)
-        groups.setdefault(k, []).append(item)
-        rendered.setdefault(k, render_fn(item))
-    asks = [
+def build_asks(keys: Sequence[str], rendered: Mapping[str, str], question: NoulQ) -> list[Ask]:
+    """One Ask per distinct key; the item goes in the question, not state."""
+    return [
         Ask(
             key=k,
-            question=NoulQ(
-                instructions={"question": question.instructions, "item": rendered[k]}, criteria=question.criteria
-            ),
+            question=NoulQ(instructions={"question": question.instructions, "item": rendered[k]}, criteria=question.criteria),
         )
-        for k in groups
+        for k in dict.fromkeys(keys)
     ]
-    return asks, groups
 
 
 def route_answers(
-    groups: Mapping[str, Sequence[T]],
-    answers: Mapping[str, Answer],
-    threshold: float = 0.5,
-) -> FilteredItems:
-    """answers (keyed like build_asks's groups) -> kept/discarded/noul.
-
-    A key missing from `answers` (a failed judgment) is excluded silently,
-    matching label's route_answers.
-    """
-    kept: list[Any] = []
-    discarded: list[Any] = []
-    noul: dict[Any, float] = {}
-    for k, group_items in groups.items():
-        answer = answers.get(k)
-        if answer is None:
-            continue
-        for item in group_items:
-            noul[item] = answer.noul
-            (kept if answer.noul >= threshold else discarded).append(item)
-
-    return FilteredItems(kept=kept, discarded=discarded, noul=noul)
+    keys: Sequence[str], answers: Mapping[str, Answer], threshold: float, band: float
+) -> tuple[list[float | None], tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+    """Per-position P(yes), then kept, discarded, failed and near-threshold positions."""
+    p_yes: list[float | None] = [answers[k].noul if k in answers else None for k in keys]
+    kept = tuple(i for i, p in enumerate(p_yes) if p is not None and p >= threshold)
+    discarded = tuple(i for i, p in enumerate(p_yes) if p is not None and p < threshold)
+    failed = tuple(i for i, p in enumerate(p_yes) if p is None)
+    near = tuple(i for i, p in enumerate(p_yes) if p is not None and abs(p - threshold) <= band)
+    return p_yes, kept, discarded, failed, near
 
 
-@dataclass
-class _PendingGroups(Generic[T]):
-    """Dedup state shared between build_asks_stream (producer) and
-    filter_stream's result loop (consumer). `done` records every key
-    whose answer is already known, so a duplicate item arriving after its
-    judgment has already streamed out is answered immediately from here
-    instead of waiting on an Ask that will never be (re-)sent.
-    """
+class Filter(Generic[T]):
+    """Knobs a plan may set: `pack_size`. Fitting a filter is not implemented yet."""
 
-    pending: dict[str, list[T]] = field(default_factory=dict)
-    done: dict[str, Answer] = field(default_factory=dict)
-    failed: set[str] = field(default_factory=set)
+    plan: Plan | None
 
-    def resolve(self, key: str, answer: Answer) -> list[T]:
-        self.done[key] = answer
-        return self.pending.pop(key, [])
+    def __init__(
+        self,
+        question: NoulQ,
+        *,
+        threshold: float = 0.5,
+        band: float = 0.1,
+        pack_size: int = 25,
+        render: Callable[[T], str] | None = None,
+        key: Callable[[T], str] | None = None,
+        name: str | None = None,
+        version: int = 0,
+        plan: Plan | None = None,
+    ) -> None:
+        if not isinstance(question, NoulQ):
+            raise TypeError("Filter requires a Noul question")
+        self.question = question
+        self.threshold = threshold
+        self.band = band
+        self.plan = plan
+        self.pack_size = int(plan.knobs["pack_size"]) if plan is not None and "pack_size" in plan.knobs else pack_size
+        self._render = render
+        self._key = key
+        self.name = name
+        self.version = version
 
-    def resolve_failed(self, key: str) -> list[T]:
-        self.failed.add(key)
-        return self.pending.pop(key, [])
+    def with_plan(self, plan: Plan) -> Self:
+        clone = copy.copy(self)
+        clone.plan = plan
+        if "pack_size" in plan.knobs:
+            clone.pack_size = int(plan.knobs["pack_size"])
+        return clone
 
+    def fit(self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Self:
+        raise NotImplementedError("fitting a filter's pack size is not implemented yet; pass pack_size explicitly")
 
-async def build_asks_stream(
-    items: AsyncIterator[T],
-    question: NoulQ,
-    groups: _PendingGroups[T],
-    *,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-) -> AsyncIterator[Ask | tuple[T, Answer]]:
-    """Like build_asks, but consumes items incrementally: yields an Ask the
-    first time a key is seen, or (item, answer) immediately for a
-    duplicate item whose key has already resolved. A duplicate for a key
-    still awaiting its answer is folded into that key's pending group with
-    no extra yield. Deduping-by-key is otherwise unchanged from build_asks.
-    """
-    if not isinstance(question, NoulQ):
-        raise TypeError("filter() requires a Noul question")
-    render_fn = render or str
-    key_fn = key or (lambda item: hashlib.sha256(render_fn(item).encode("utf-8")).hexdigest())
+    def run(self, items: Iterable[T], executor: ExecutorLike) -> FilterResult[T]:
+        return run_blocking(lambda: self.run_async(items, executor))
 
-    async for item in items:
-        k = key_fn(item)
-        if k in groups.done:
-            yield item, groups.done[k]
-        elif k in groups.failed:
-            continue  # matches route_answers: a failed judgment excludes the item silently
-        elif k in groups.pending:
-            groups.pending[k].append(item)
-        else:
-            groups.pending[k] = [item]
-            yield Ask(
-                key=k,
-                question=NoulQ(
-                    instructions={"question": question.instructions, "item": render_fn(item)}, criteria=question.criteria
-                ),
-            )
+    async def run_async(self, items: Iterable[T], executor: ExecutorLike) -> FilterResult[T]:
+        return await drive_async(self.run_steps(list(items)), executor)
 
-
-def _route_one(item: T, answer: Answer, threshold: float) -> FilteredItem:
-    return FilteredItem(item=item, kept=answer.noul >= threshold, noul=answer.noul)
-
-
-async def filter_stream(
-    items: Iterable[T] | AsyncIterator[T],
-    question: NoulQ,
-    *,
-    name: str | None = None,
-    version: int = 0,
-    threshold: float = 0.5,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-    pack_size: int = 25,
-    idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
-    backend: Backend,
-    journal_path: str | Path | None = None,
-    stats: RunStats | None = None,
-) -> AsyncIterator[FilteredItem]:
-    """One FilteredItem per input item, yielded as its judgment completes.
-
-    Close this generator with contextlib.aclosing if you might not exhaust
-    it (e.g. piping a CLI built on this into `head`) — that's what lets
-    stream_judgments cancel whatever's still in flight instead of running
-    the rest of the input for nothing. Pass `stats=` an existing `RunStats`
-    to have it populated in place — read after the loop for a final
-    requests/tokens summary, since this generator itself only yields
-    FilteredItems, not stream_judgments's own `(stats, results)`.
-    """
-    if not isinstance(question, NoulQ):
-        raise TypeError("filter() requires a Noul question")
-
-    items_iter = items if hasattr(items, "__aiter__") else _sync_to_async_iter(items)
-    groups: _PendingGroups[T] = _PendingGroups()
-    out_send, out_receive = anyio.create_memory_object_stream[FilteredItem](math.inf)
-    asks_send, asks_receive = anyio.create_memory_object_stream[Ask](0)
-
-    async def _feed() -> None:
-        async with asks_send, out_send.clone() as late_out:
-            async for produced in build_asks_stream(items_iter, question, groups, render=render, key=key):
-                if isinstance(produced, Ask):
-                    await asks_send.send(produced)
-                else:
-                    item, answer = produced
-                    await late_out.send(_route_one(item, answer, threshold))
-
-    async def _drain() -> None:
-        # stream_judgments only iterates asks_receive, it doesn't close it
-        # (it's the caller's stream to own) — close it here or it leaks
-        # (ResourceWarning on GC).
-        async with (
-            asks_receive,
-            stream_judgments(
-                asks_receive, backend=backend, name=name, version=version,
-                pack_size=pack_size, idle_timeout=idle_timeout, journal_path=journal_path, stats=stats,
-            ) as (run_stats, results),
-            out_send,
-        ):
-            async for k, answer in results:
-                for item in groups.resolve(k, answer):
-                    await out_send.send(_route_one(item, answer, threshold))
-            for k in run_stats.failed:
-                groups.resolve_failed(k)  # drop silently, matching route_answers
-
-    # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through it —
-    # even GeneratorExit from this generator's own aclose() — into an
-    # ExceptionGroup, which a plain `except GeneratorExit` (what
-    # contextlib.aclosing relies on) can't catch. So stash it, let the task
-    # group exit cleanly, and re-raise the original exception afterward,
-    # unwrapped. Cancel only on this early-exit path, not unconditionally —
-    # cancelling on normal completion too could cut off _drain's tail
-    # inside stream_judgments (journal close).
-    # Mirrors orchestration.runner.stream_judgments's identical fix.
-    body_exc: BaseException | None = None
-    async with anyio.create_task_group() as tg:
-        tg.start_soon(_feed)
-        tg.start_soon(_drain)
-        try:
-            async with contextlib.aclosing(out_receive) as stream:
-                async for result in stream:
-                    yield result
-        except BaseException as exc:  # noqa: BLE001 - stashed and re-raised unwrapped below, not swallowed
-            body_exc = exc
-            tg.cancel_scope.cancel()
-    if body_exc is not None:
-        raise body_exc
-
-
-async def filter_async(
-    items: Iterable[T],
-    question: NoulQ,
-    *,
-    name: str | None = None,
-    version: int = 0,
-    threshold: float = 0.5,
-    render: Callable[[T], str] | None = None,
-    key: Callable[[T], str] | None = None,
-    pack_size: int = 25,
-    backend: Backend,
-    journal_path: str | Path | None = None,
-) -> FilterResult:
-    asks, groups = build_asks(items, question, render=render, key=key)
-    if not asks:
+    def run_steps(self, items: Sequence[T]) -> Algorithm[FilterResult[T]]:
+        """The algorithm with no I/O. With a plan, one question is asked first so the plan can be checked against the model
+        that answers before the rest are sent."""
+        keys, rendered = keyed(items, self._render, self._key)
+        asks = build_asks(keys, rendered, self.question)
+        answers: dict[str, Answer] = {}
+        usage = Usage()
+        model: str | None = None
+        rest = asks
+        if self.plan is not None and asks:
+            first = yield Round(asks[:1], self.name, self.version, pack_size=1)
+            model, usage = first.model, usage + first.usage
+            answers.update(first.answers)
+            self.plan.check(model=model, question_digest=digest(self.question), primitive="filter")
+            rest = asks[1:]
+        if rest:
+            result = yield Round(rest, self.name, self.version, pack_size=self.pack_size)
+            model = model or result.model
+            usage = usage + result.usage
+            answers.update(result.answers)
+        p_yes, kept, discarded, failed, near = route_answers(keys, answers, self.threshold, self.band)
         return FilterResult(
-            kept=[], discarded=[], noul={},
-            run=RunResult(answers={}, requests=0, judgments=0, input_tokens=0, output_tokens=0, failed=(), wall_time=0.0),
+            items=list(items),
+            model=model,
+            failed=failed,
+            plan=self.plan,
+            run=usage,
+            kept=kept,
+            discarded=discarded,
+            p_yes=p_yes,
+            near_threshold=near,
         )
-    answers: dict[str, Answer] = {}
-    async with stream_judgments(
-        asks, backend=backend, name=name, version=version, pack_size=pack_size, journal_path=journal_path
-    ) as (stats, results), contextlib.aclosing(results):
-        async for k, answer in results:
-            answers[k] = answer
-    return FilterResult(*route_answers(groups, answers, threshold), run=stats.freeze(answers))
+
+    async def stream(
+        self,
+        items: Iterable[T] | AsyncIterator[T],
+        executor: ExecutorLike,
+        *,
+        warmup: int | None = None,
+    ) -> AsyncIterator[FilteredItem[T]]:
+        """One FilteredItem per input item as its judgment completes (a failed one has `kept=None`, after the rest).
+
+        Streaming runs under the plan already set and never fits; `warmup` is not implemented yet. Every item is its own
+        judgment, so identical items are not deduplicated. Close with `contextlib.aclosing` when it may not be exhausted.
+        """
+        if warmup is not None:
+            raise NotImplementedError("warm-up streaming is not implemented yet")
+        render = self._render or str
+        key_fn = self._key or (lambda item: hashlib.sha256(render(item).encode("utf-8")).hexdigest())
+        plan = self.plan
+
+        async def prepare(item: T) -> tuple[str, NoulQ]:
+            payload = {"question": self.question.instructions, "item": render(item)}
+            return key_fn(item), NoulQ(instructions=payload, criteria=self.question.criteria)
+
+        def check(model: str | None) -> None:
+            if plan is not None:
+                plan.check(model=model, question_digest=digest(self.question), primitive="filter")
+
+        produced = stream_positions(
+            items, prepare, executor, name=self.name, version=self.version, pack_size=self.pack_size, check_model=check
+        )
+        async with contextlib.aclosing(produced) as results:
+            async for position, item, answer in results:
+                if answer is None:
+                    yield FilteredItem(item, None, None, position)
+                else:
+                    yield FilteredItem(item, answer.noul >= self.threshold, answer.noul, position)
 
 
-async def _sync_to_async_iter(items: Iterable[T]) -> AsyncIterator[T]:
-    for item in items:
-        yield item
-
-
-def filter(
+def filter(  # noqa: A001 - shadows the builtin deliberately, as the module name does
     items: Iterable[T],
     question: NoulQ,
     *,
-    name: str | None = None,
-    version: int = 0,
+    backend: ExecutorLike,
+    plan: Plan | Literal["auto"] | None = None,
     threshold: float = 0.5,
+    pack_size: int = 25,
     render: Callable[[T], str] | None = None,
     key: Callable[[T], str] | None = None,
-    pack_size: int = 25,
-    backend: Backend,
+    name: str | None = None,
+    version: int = 0,
     journal_path: str | Path | None = None,
-) -> FilterResult:
-    """Thin sync façade over filter_async."""
-    return anyio.run(
-        lambda: filter_async(
-            items, question, name=name, version=version, threshold=threshold, render=render, key=key,
-            pack_size=pack_size, backend=backend, journal_path=journal_path,
-        )
-    )
+) -> FilterResult[T]:
+    """One-liner over `Filter`. A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
+    if plan == "auto":
+        raise NotImplementedError("plan='auto' is not implemented for filter yet")
+    runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    try:
+        return Filter(
+            question, threshold=threshold, pack_size=pack_size, render=render, key=key, name=name, version=version, plan=plan
+        ).run(items, runner)
+    finally:
+        if journal_path is not None:
+            runner.close()  # type: ignore[union-attr]

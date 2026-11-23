@@ -1,34 +1,34 @@
 """SciFact re-ranking: how to order BM25's top-N candidates for a claim, and how the shape scales with N.
 
 Brute force: one Noul judgment per (claim, abstract) pair, ranked by P(yes); cost is linear in N but is N judgments. Reshapes:
-one Choice over all N abstracts (`rank`), and windows of 10 whose top 3 go to a final Choice. Reports nDCG@10 against SciFact's
-gold relevance, the BM25 order for reference, cost and request counts, and how much of the pointwise ordering each reshape keeps.
+one Choice over all N abstracts (`Rank`), and windows of 10 whose top 3 go to a final Choice (`Rank` with a request cap). Reports
+nDCG@10 against SciFact's gold relevance, the BM25 order for reference, cost and request counts, and how much of the pointwise
+ordering each reshape keeps.
 
-    uv run --group bench python bench/scifact_rank.py [--queries 50] [--ns 10 20 50]
+    uv run --group bench python bench/scifact_rank.py [--queries 60] [--ns 10 50 100]
 
-Needs TYPESAFE_API_KEY. Resumable and spend-capped.
+Needs TYPESAFE_API_KEY and the per-pair answers journaled by an earlier run. Spend-capped.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import random
 import re
 import statistics
+import time
 from pathlib import Path
 
 import anyio
-from common import CACHE, JEV_PRICE_PER_MTOK, resumable_run
+from common import JEV_PRICE_PER_MTOK
 from datasets import load_dataset
 from rank_bm25 import BM25Okapi
 
-from jephos import BackendError, CostCappedBackend, FatalBackendError
+from jephos import BackendExecutor, CostCappedBackend, Filter
 from jephos.backend.direct_http import DirectHttpBackend
-from jephos.orchestration.runner import Ask
-from jephos.primitives.rank import rank_async
+from jephos.primitives.rank import Rank
 from jephos.schema import ChoiceQ, NoulQ
 
 HERE = Path(__file__).parent
@@ -37,9 +37,6 @@ BEIR_REVISION = "b3b5335604bf5ee3c4447671af975ea25143d4f5"
 QRELS = "BeIR/scifact-qrels"
 QRELS_REVISION = "2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029"
 DOC_CHARS = 1000
-WINDOW = 10
-FINALISTS = 3
-CACHE_FILE = CACHE / "scifact-rank-calls.json"
 
 
 def tokens(text: str) -> list[str]:
@@ -80,6 +77,12 @@ def bootstrap_ci(values: list[float], seed: int = 0) -> tuple[float, float]:
     return means[25], means[974]
 
 
+def order_by(cands: list[str], score: dict[str, float]) -> list[str]:
+    """Descending score; ties keep the candidate list's (BM25) order."""
+    position = {d: i for i, d in enumerate(cands)}
+    return sorted(cands, key=lambda d: (-score.get(d, 0.0), position[d]))
+
+
 def paired_diff_ci(a: dict[str, float], b: dict[str, float], seed: int = 0) -> list[float]:
     """Mean and 95% bootstrap interval of a - b over the queries both scored."""
     diffs = [a[q] - b[q] for q in a if q in b]
@@ -88,198 +91,126 @@ def paired_diff_ci(a: dict[str, float], b: dict[str, float], seed: int = 0) -> l
     return [round(statistics.mean(diffs), 3), round(means[25], 3), round(means[974], 3)]
 
 
-def load_calls() -> dict:
-    return json.loads(CACHE_FILE.read_text()) if CACHE_FILE.exists() else {}
+async def timed_batch(queries: list[dict], work) -> tuple[dict[str, object], float]:  # noqa: ANN001
+    """Run `work(query)` for every query concurrently (the executor's limiter bounds the requests); results and wall time."""
+    results: dict[str, object] = {}
 
+    async def one(q: dict) -> None:
+        results[q["qid"]] = await work(q)
 
-async def choice_call(backend: object, calls: dict, q: dict, cands: list[str], docs: dict) -> dict:
-    """One Choice over the candidates, cached on (claim, candidate list)."""
-    key = hashlib.sha256(f"{q['qid']}|{','.join(cands)}".encode()).hexdigest()
-    if key not in calls:
-        question = ChoiceQ(
-            instructions=f"Claim: {q['claim']}\nWhich abstract is the strongest evidence for or against this claim?", criteria={}
-        )
-        try:
-            result = await rank_async(cands, question, render=lambda d: docs[d], backend=backend)
-            calls[key] = {
-                "probs": {d: result.probabilities.get(d, 0.0) for d in cands},
-                "in_tokens": result.run.input_tokens,
-                "requests": result.run.requests,
-                "failed": bool(result.run.failed),
-            }
-        except FatalBackendError:
-            raise
-        except (BackendError, ValueError, RuntimeError) as exc:
-            calls[key] = {"error": str(exc)[:200], "in_tokens": 0, "requests": 0, "failed": True}
-    return calls[key]
-
-
-def order_by(cands: list[str], score: dict[str, float]) -> list[str]:
-    """Descending score; ties keep the candidate list's (BM25) order."""
-    position = {d: i for i, d in enumerate(cands)}
-    return sorted(cands, key=lambda d: (-score.get(d, 0.0), position[d]))
+    started = time.monotonic()
+    async with anyio.create_task_group() as tg:
+        for q in queries:
+            tg.start_soon(one, q)
+    return results, time.monotonic() - started
 
 
 async def main_async(args: argparse.Namespace) -> dict:
-    CACHE.mkdir(exist_ok=True)
     n_max = max(args.ns)
     docs, queries = load(args.queries, n_max, args.seed)
-
-    asks, ask_of = [], {}
-    for q in queries:
-        for d in q["bm25"]:
-            key = hashlib.sha256(f"{q['qid']}|{d}|pointwise".encode()).hexdigest()
-            question = NoulQ(
-                instructions={
-                    "question": f"Does this abstract provide evidence that bears on the claim: {q['claim']}",
-                    "item": docs[d],
-                }
-            )
-            asks.append(Ask(key=key, question=question))
-            ask_of[(q["qid"], d)] = key
-    point = await resumable_run(
-        asks, journal=CACHE / "scifact-pointwise.jsonl", name="scifact-pointwise", pack_size=20, max_usd=args.max_usd_pointwise
-    )
-    point_score = {k: v.noul for k, v in point.answers.items()}
-    chars_total = sum(len(docs[d]) for q in queries for d in q["bm25"])
-
-    calls = load_calls()
-    backend = CostCappedBackend(DirectHttpBackend(), max_usd=args.max_usd_choice, price_per_mtok=JEV_PRICE_PER_MTOK)
-    limiter = anyio.CapacityLimiter(8)
-    stopped: str | None = None
-    results: dict[tuple[str, int, str], dict] = {}
-
-    async def per_query(q: dict) -> None:
-        nonlocal stopped
-        async with limiter:
-            try:
-                for n in args.ns:
-                    cands = q["bm25"][:n]
-                    call = await choice_call(backend, calls, q, cands, docs)
-                    results[(q["qid"], n, "choice")] = {"call": call, "cands": cands}
-                    if n == args.window_n:
-                        windows = [cands[i : i + WINDOW] for i in range(0, n, WINDOW)]
-                        locals_ = [await choice_call(backend, calls, q, w, docs) for w in windows]
-                        local = {d: p for c in locals_ for d, p in c.get("probs", {}).items()}
-                        finalists = [
-                            d for w, c in zip(windows, locals_, strict=True) for d in order_by(w, c.get("probs", {}))[:FINALISTS]
-                        ]
-                        final = await choice_call(backend, calls, q, finalists, docs)
-                        results[(q["qid"], n, "windowed")] = {
-                            "calls": locals_ + [final],
-                            "cands": cands,
-                            "local": local,
-                            "finalists": finalists,
-                            "final": final,
-                        }
-            except FatalBackendError as exc:
-                stopped = str(exc)
-
-    async with anyio.create_task_group() as tg:
-        for q in queries:
-            tg.start_soon(per_query, q)
-    CACHE_FILE.write_text(json.dumps(calls))
+    backend = CostCappedBackend(DirectHttpBackend(), max_usd=args.max_usd, price_per_mtok=JEV_PRICE_PER_MTOK)
+    executor = BackendExecutor(backend)
+    pair_question = NoulQ(instructions="Does this abstract provide evidence that bears on the claim?")
 
     summary: dict = {
         "dataset": f"{BEIR}@{BEIR_REVISION}",
+        "model": "jev-1.14.0",
+        "max_in_flight": backend.limits.max_in_flight,
         "n_queries": len(queries),
         "doc_chars": DOC_CHARS,
-        "stopped": stopped,
         "by_n": {},
     }
     for n in args.ns:
         rows: dict[str, dict] = {}
-        per_query: dict[str, dict[str, float]] = {}
+        rankings: dict[str, dict[str, list[str]]] = {}
         recall = statistics.mean(len(set(q["bm25"][:n]) & q["gold"]) / len(q["gold"]) for q in queries)
 
-        def record(
-            name: str, rankings: dict[str, list[str]], tokens_per_q: float, requests_per_q: float, ref: dict[str, list[str]]
-        ) -> None:
-            scores = [ndcg10(rankings[q["qid"]], q["gold"]) for q in queries if q["qid"] in rankings]
-            lo, hi = bootstrap_ci(scores) if scores else (0.0, 0.0)
-            per_query[name] = {q["qid"]: ndcg10(rankings[q["qid"]], q["gold"]) for q in queries if q["qid"] in rankings}
-            both = [q["qid"] for q in queries if q["qid"] in rankings]
+        def record(name: str, ranked: dict[str, list[str]], usage: dict, wall: float | None) -> None:
+            rankings[name] = ranked
+            scores = {qid: ndcg10(order, next(q["gold"] for q in queries if q["qid"] == qid)) for qid, order in ranked.items()}
+            lo, hi = bootstrap_ci(list(scores.values()))
             rows[name] = {
-                "n_queries": len(scores),
-                "ndcg10": round(statistics.mean(scores), 3) if scores else None,
+                "ndcg10": round(statistics.mean(scores.values()), 4),
                 "ndcg10_ci95": [round(lo, 3), round(hi, 3)],
-                "input_tokens_per_query": round(tokens_per_q),
-                "requests_per_query": round(requests_per_q, 1),
-                "cost_per_1k_queries_usd": round(tokens_per_q * JEV_PRICE_PER_MTOK / 1e6 * 1000, 2),
-                "top1_agrees_with_pointwise": round(statistics.mean(rankings[i][0] == ref[i][0] for i in both), 3)
-                if both
-                else None,
-                "top10_overlap_with_pointwise": round(
-                    statistics.mean(len(set(rankings[i][:10]) & set(ref[i][:10])) / 10 for i in both), 3
-                )
-                if both
-                else None,
+                "queries_ranked": len(scores),
+                **usage,
+                "wall_time_s": None if wall is None else round(wall, 1),
+                "_scores": scores,
             }
 
-        bm25_rank = {q["qid"]: q["bm25"][:n] for q in queries}
-        point_rank = {
-            q["qid"]: order_by(
-                q["bm25"][:n],
-                {d: point_score[ask_of[(q["qid"], d)]] for d in q["bm25"][:n] if ask_of[(q["qid"], d)] in point_score},
-            )
-            for q in queries
-        }
-        share = statistics.mean(sum(len(docs[d]) for d in q["bm25"][:n]) for q in queries) / (chars_total / len(queries))
-        point_tokens = (point.spent_usd / JEV_PRICE_PER_MTOK * 1e6 / len(queries)) * share
-        record("bm25", bm25_rank, 0, 0, point_rank)
-        record("pointwise_noul", point_rank, point_tokens, math.ceil(n / 20), point_rank)
+        record("bm25", {q["qid"]: q["bm25"][:n] for q in queries}, {"requests": 0, "input_tokens": 0, "cost_usd": 0.0}, None)
 
-        ok = [q for q in queries if (q["qid"], n, "choice") in results and not results[(q["qid"], n, "choice")]["call"]["failed"]]
-        if ok:
-            choice_rank = {q["qid"]: order_by(q["bm25"][:n], results[(q["qid"], n, "choice")]["call"]["probs"]) for q in ok}
+        async def pointwise(q: dict, n: int = n) -> object:
+            items = [f"Claim: {q['claim']}\nAbstract: {docs[d]}" for d in q["bm25"][:n]]
+            return await Filter(pair_question, pack_size=args.pair_pack_size).run_async(items, executor)
+
+        results, wall = await timed_batch(queries, pointwise)
+        record(
+            "one_judgment_per_pair",
+            {
+                q["qid"]: order_by(
+                    q["bm25"][:n], dict(zip(q["bm25"][:n], (p or 0.0 for p in results[q["qid"]].p_yes), strict=True))
+                )
+                for q in queries
+            },
+            {
+                "requests": sum(r.run.requests for r in results.values()),
+                "input_tokens": sum(r.run.input_tokens for r in results.values()),
+                "cost_usd": round(sum(r.run.input_tokens for r in results.values()) * JEV_PRICE_PER_MTOK / 1e6, 4),
+            },
+            wall,
+        )
+
+        for variant, cap in [("one_choice_over_n", None)] + (
+            [("windowed_choice", args.window_cap)] if args.window_cap and n > args.window_cap else []
+        ):
+
+            async def choose(q: dict, n: int = n, cap: int | None = cap) -> object:
+                question = ChoiceQ(
+                    instructions=f"Claim: {q['claim']}\nWhich abstract is the strongest evidence for or against this claim?",
+                    criteria={},
+                )
+                return await Rank(question, top=n, max_candidates_per_request=cap, render=lambda d: docs[d]).run_async(
+                    q["bm25"][:n], executor
+                )
+
+            results, wall = await timed_batch(queries, choose)
+            ranked = {}
+            for q in queries:
+                r = results[q["qid"]]
+                if not r.failed:
+                    head = [q["bm25"][:n][i] for i in r.head]
+                    ranked[q["qid"]] = head + [d for d in q["bm25"][:n] if d not in set(head)]
             record(
-                "choice_over_n",
-                choice_rank,
-                statistics.mean(results[(q["qid"], n, "choice")]["call"]["in_tokens"] for q in ok),
-                1,
-                point_rank,
-            )
-        failed = len(queries) - len(ok)
-        wins = [
-            q
-            for q in queries
-            if (q["qid"], n, "windowed") in results and not any(c["failed"] for c in results[(q["qid"], n, "windowed")]["calls"])
-        ]
-        if wins:
-            win_rank = {}
-            for q in wins:
-                r = results[(q["qid"], n, "windowed")]
-                head = order_by(r["finalists"], r["final"]["probs"])
-                rest = order_by([d for d in r["cands"] if d not in set(head)], r["local"])
-                win_rank[q["qid"]] = head + rest
-            record(
-                "windowed_choice",
-                win_rank,
-                statistics.mean(sum(c["in_tokens"] for c in results[(q["qid"], n, "windowed")]["calls"]) for q in wins),
-                statistics.mean(len(results[(q["qid"], n, "windowed")]["calls"]) for q in wins),
-                point_rank,
+                variant if cap is None else f"{variant}_cap_{cap}",
+                ranked,
+                {
+                    "requests": sum(r.run.requests for r in results.values()),
+                    "input_tokens": sum(r.run.input_tokens for r in results.values()),
+                    "cost_usd": round(sum(r.run.input_tokens for r in results.values()) * JEV_PRICE_PER_MTOK / 1e6, 4),
+                },
+                wall,
             )
         for name, row in rows.items():
-            if name != "pointwise_noul" and per_query.get(name):
-                row["ndcg10_minus_pointwise_mean_ci95"] = paired_diff_ci(per_query[name], per_query["pointwise_noul"])
-        summary["by_n"][str(n)] = {
-            "gold_recall_of_candidates": round(recall, 3),
-            "choice_over_n_failed_queries": failed,
-            "variants": rows,
-        }
-    summary["pointwise_spent_usd"] = point.spent_usd
-    summary["choice_spent_usd_this_run"] = round(backend.spent, 4)
+            if name != "one_judgment_per_pair":
+                row["ndcg10_minus_per_pair_mean_ci95"] = paired_diff_ci(row["_scores"], rows["one_judgment_per_pair"]["_scores"])
+        for row in rows.values():
+            row.pop("_scores")
+        summary["by_n"][str(n)] = {"gold_recall_of_candidates": round(recall, 3), "variants": rows}
+    summary["spent_usd_estimate"] = round(backend.spent, 4)
     return summary
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--queries", type=int, default=80)
-    parser.add_argument("--ns", type=int, nargs="+", default=[10, 20, 50, 100])
-    parser.add_argument("--window-n", type=int, default=50, help="candidate count at which the windowed variant runs")
+    parser.add_argument("--queries", type=int, default=50)
+    parser.add_argument("--ns", type=int, nargs="+", default=[10, 50, 100])
+    parser.add_argument(
+        "--window-cap", type=int, default=50, help="candidates per request above which Rank uses windows; 0 skips"
+    )
+    parser.add_argument("--pair-pack-size", type=int, default=25)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--max-usd-pointwise", type=float, default=0.10)
-    parser.add_argument("--max-usd-choice", type=float, default=0.20)
+    parser.add_argument("--max-usd", type=float, default=0.35)
     args = parser.parse_args()
     summary = anyio.run(main_async, args)
     (HERE / "results" / "scifact-rank.json").write_text(json.dumps(summary, indent=2) + "\n")

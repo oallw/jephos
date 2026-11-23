@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 import anyio
 
 from jephos.backend.base import AskResult, Limits
-from jephos.schema import ChoiceA, ChoiceQ, JSONContent, NoulA, NoulQ, Question, ScoreA, ScoreQ
+from jephos.schema import Answer, ChoiceA, ChoiceQ, JSONContent, NoulA, NoulQ, Question, ScoreA, ScoreQ
 
 
 class DeterministicBackend:
@@ -98,3 +98,71 @@ class LatencyBackend:
         self.calls += 1
         self.received.append((state, questions))
         return await self._delegate.ask(state, questions)
+
+
+class TableBackend:
+    """Answers each question from a table keyed by the item's text (`instructions["item"]`), so a test spells out the answer
+    every item gets. A request containing any item in `bad_items` raises, which split-on-failure isolates to that item.
+    Questions without an `item` payload (a Rank's Choice or gate) are answered from `table[None]` when given.
+    """
+
+    def __init__(
+        self, table: Mapping[str | None, Answer], *, bad_items: tuple[str, ...] = (), model: str = "table-model"
+    ) -> None:
+        self.table = table
+        self.bad_items = set(bad_items)
+        self.model = model
+        self.limits = Limits(max_in_flight=4)
+        self.calls = 0
+        self.received: list[tuple[JSONContent, Mapping[str, Question]]] = []
+
+    async def ask(self, state: JSONContent, questions: Mapping[str, Question]) -> AskResult:
+        self.calls += 1
+        self.received.append((state, questions))
+        items = {name: self._item(q) for name, q in questions.items()}
+        if any(item in self.bad_items for item in items.values()):
+            raise RuntimeError("TableBackend: simulated failure")
+        answers = {name: self.table[item] for name, item in items.items() if item in self.table}
+        return AskResult(
+            answers=answers,
+            model=self.model,
+            request_id=f"req-{self.calls}",
+            input_tokens=10 * len(questions),
+            output_tokens=5 * len(questions),
+        )
+
+    @staticmethod
+    def _item(question: Question) -> str | None:
+        instructions = question.instructions
+        return instructions.get("item") if isinstance(instructions, dict) else None
+
+
+class WeightedChoiceBackend:
+    """Answers a Rank's Choice by normalizing `weights` (rendered candidate text -> weight) over the options it was shown, and
+    each gate (a Noul question, matched by its instructions text) from `gates`. Every request is kept in `received`.
+    """
+
+    def __init__(
+        self, weights: Mapping[str, float], gates: Mapping[str, float] | None = None, *, limits: Limits | None = None
+    ) -> None:
+        self.weights = weights
+        self.gates = gates or {}
+        self.limits = limits or Limits(max_in_flight=4)
+        self.calls = 0
+        self.received: list[tuple[JSONContent, Mapping[str, Question]]] = []
+
+    async def ask(self, state: JSONContent, questions: Mapping[str, Question]) -> AskResult:
+        self.calls += 1
+        self.received.append((state, questions))
+        answers: dict[str, Answer] = {}
+        for name, q in questions.items():
+            if isinstance(q, ChoiceQ):
+                total = sum(self.weights[text] for text in q.criteria.values())
+                probabilities = {option: self.weights[text] / total for option, text in q.criteria.items()}
+                best = max(probabilities, key=lambda option: probabilities[option])
+                answers[name] = ChoiceA(choice=best, confidence=probabilities[best], probabilities=probabilities)
+            elif isinstance(q, NoulQ):
+                answers[name] = NoulA(noul=self.gates[str(q.instructions)])
+        return AskResult(
+            answers=answers, model="weighted-model", request_id=f"req-{self.calls}", input_tokens=100, output_tokens=20
+        )

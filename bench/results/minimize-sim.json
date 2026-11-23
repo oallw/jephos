@@ -1,0 +1,87 @@
+{
+  "required_lines": 2,
+  "trials": 20,
+  "results": {
+    "n=64,noise=0.0": {
+      "jephos_judgments": 44.6,
+      "jephos_steps": 10.7,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 60.75,
+      "sequential_steps": 60.75,
+      "sequential_exact": 1
+    },
+    "n=64,noise=0.02": {
+      "jephos_judgments": 50.85,
+      "jephos_steps": 9.55,
+      "jephos_exact": 0.5,
+      "jephos_confirmed": 0.5,
+      "sequential_judgments": 45.9,
+      "sequential_steps": 45.9,
+      "sequential_exact": 0.25
+    },
+    "n=64,noise=0.05": {
+      "jephos_judgments": 44.3,
+      "jephos_steps": 9,
+      "jephos_exact": 0.3,
+      "jephos_confirmed": 0.35,
+      "sequential_judgments": 34.65,
+      "sequential_steps": 34.65,
+      "sequential_exact": 0
+    },
+    "n=256,noise=0.0": {
+      "jephos_judgments": 64.6,
+      "jephos_steps": 14.7,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 91,
+      "sequential_steps": 91,
+      "sequential_exact": 1
+    },
+    "n=256,noise=0.02": {
+      "jephos_judgments": 83.3,
+      "jephos_steps": 12.5,
+      "jephos_exact": 0.4,
+      "jephos_confirmed": 0.4,
+      "sequential_judgments": 74.8,
+      "sequential_steps": 74.8,
+      "sequential_exact": 0.25
+    },
+    "n=256,noise=0.05": {
+      "jephos_judgments": 65.65,
+      "jephos_steps": 11.45,
+      "jephos_exact": 0.1,
+      "jephos_confirmed": 0.15,
+      "sequential_judgments": 48.55,
+      "sequential_steps": 48.55,
+      "sequential_exact": 0
+    },
+    "n=1024,noise=0.0": {
+      "jephos_judgments": 84.6,
+      "jephos_steps": 18.7,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 120.7,
+      "sequential_steps": 120.7,
+      "sequential_exact": 1
+    },
+    "n=1024,noise=0.02": {
+      "jephos_judgments": 144.85,
+      "jephos_steps": 15.6,
+      "jephos_exact": 0.3,
+      "jephos_confirmed": 0.35,
+      "sequential_judgments": 109,
+      "sequential_steps": 109,
+      "sequential_exact": 0.15
+    },
+    "n=1024,noise=0.05": {
+      "jephos_judgments": 97.15,
+      "jephos_steps": 14,
+      "jephos_exact": 0.05,
+      "jephos_confirmed": 0.1,
+      "sequential_judgments": 73.45,
+      "sequential_steps": 73.45,
+      "sequential_exact": 0
+    }
+  }
+}

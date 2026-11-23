@@ -1,248 +1,180 @@
 {
   "dataset": "BeIR/scifact@b3b5335604bf5ee3c4447671af975ea25143d4f5",
-  "n_queries": 80,
+  "model": "jev-1.14.0",
+  "max_in_flight": 8,
+  "n_queries": 50,
   "doc_chars": 1000,
-  "stopped": null,
   "by_n": {
     "10": {
-      "gold_recall_of_candidates": 0.719,
-      "choice_over_n_failed_queries": 0,
+      "gold_recall_of_candidates": 0.75,
       "variants": {
         "bm25": {
-          "n_queries": 80,
-          "ndcg10": 0.605,
+          "ndcg10": 0.6311,
           "ndcg10_ci95": [
-            0.514,
-            0.697
+            0.517,
+            0.74
           ],
-          "input_tokens_per_query": 0,
-          "requests_per_query": 0,
-          "cost_per_1k_queries_usd": 0.0,
-          "top1_agrees_with_pointwise": 0.475,
-          "top10_overlap_with_pointwise": 1.0,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            -0.065,
-            -0.102,
-            -0.027
+          "queries_ranked": 50,
+          "requests": 0,
+          "input_tokens": 0,
+          "cost_usd": 0.0,
+          "wall_time_s": null,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            -0.086,
+            -0.14,
+            -0.039
           ]
         },
-        "pointwise_noul": {
-          "n_queries": 80,
-          "ndcg10": 0.67,
+        "one_judgment_per_pair": {
+          "ndcg10": 0.7171,
           "ndcg10_ci95": [
-            0.572,
-            0.761
+            0.597,
+            0.825
           ],
-          "input_tokens_per_query": 2860,
-          "requests_per_query": 1,
-          "cost_per_1k_queries_usd": 0.12,
-          "top1_agrees_with_pointwise": 1,
-          "top10_overlap_with_pointwise": 1.0
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 150396,
+          "cost_usd": 0.0063,
+          "wall_time_s": 1.3
         },
-        "choice_over_n": {
-          "n_queries": 80,
-          "ndcg10": 0.688,
+        "one_choice_over_n": {
+          "ndcg10": 0.7218,
           "ndcg10_ci95": [
-            0.595,
-            0.778
+            0.6,
+            0.827
           ],
-          "input_tokens_per_query": 2644,
-          "requests_per_query": 1,
-          "cost_per_1k_queries_usd": 0.11,
-          "top1_agrees_with_pointwise": 0.812,
-          "top10_overlap_with_pointwise": 1.0,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            0.018,
-            -0.008,
-            0.045
-          ]
-        }
-      }
-    },
-    "20": {
-      "gold_recall_of_candidates": 0.738,
-      "choice_over_n_failed_queries": 0,
-      "variants": {
-        "bm25": {
-          "n_queries": 80,
-          "ndcg10": 0.605,
-          "ndcg10_ci95": [
-            0.514,
-            0.697
-          ],
-          "input_tokens_per_query": 0,
-          "requests_per_query": 0,
-          "cost_per_1k_queries_usd": 0.0,
-          "top1_agrees_with_pointwise": 0.45,
-          "top10_overlap_with_pointwise": 0.646,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            -0.04,
-            -0.08,
-            0.0
-          ]
-        },
-        "pointwise_noul": {
-          "n_queries": 80,
-          "ndcg10": 0.645,
-          "ndcg10_ci95": [
-            0.552,
-            0.734
-          ],
-          "input_tokens_per_query": 5719,
-          "requests_per_query": 1,
-          "cost_per_1k_queries_usd": 0.24,
-          "top1_agrees_with_pointwise": 1,
-          "top10_overlap_with_pointwise": 1.0
-        },
-        "choice_over_n": {
-          "n_queries": 80,
-          "ndcg10": 0.68,
-          "ndcg10_ci95": [
-            0.586,
-            0.77
-          ],
-          "input_tokens_per_query": 4996,
-          "requests_per_query": 1,
-          "cost_per_1k_queries_usd": 0.21,
-          "top1_agrees_with_pointwise": 0.787,
-          "top10_overlap_with_pointwise": 0.709,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            0.035,
-            0.007,
-            0.067
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 131542,
+          "cost_usd": 0.0055,
+          "wall_time_s": 1.3,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            0.005,
+            -0.029,
+            0.039
           ]
         }
       }
     },
     "50": {
-      "gold_recall_of_candidates": 0.744,
-      "choice_over_n_failed_queries": 0,
+      "gold_recall_of_candidates": 0.79,
       "variants": {
         "bm25": {
-          "n_queries": 80,
-          "ndcg10": 0.605,
+          "ndcg10": 0.6311,
           "ndcg10_ci95": [
-            0.514,
-            0.697
+            0.517,
+            0.74
           ],
-          "input_tokens_per_query": 0,
-          "requests_per_query": 0,
-          "cost_per_1k_queries_usd": 0.0,
-          "top1_agrees_with_pointwise": 0.45,
-          "top10_overlap_with_pointwise": 0.469,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            -0.041,
-            -0.082,
-            -0.001
+          "queries_ranked": 50,
+          "requests": 0,
+          "input_tokens": 0,
+          "cost_usd": 0.0,
+          "wall_time_s": null,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            -0.086,
+            -0.14,
+            -0.038
           ]
         },
-        "pointwise_noul": {
-          "n_queries": 80,
-          "ndcg10": 0.646,
+        "one_judgment_per_pair": {
+          "ndcg10": 0.717,
           "ndcg10_ci95": [
-            0.551,
-            0.735
+            0.601,
+            0.823
           ],
-          "input_tokens_per_query": 14280,
-          "requests_per_query": 3,
-          "cost_per_1k_queries_usd": 0.6,
-          "top1_agrees_with_pointwise": 1,
-          "top10_overlap_with_pointwise": 1.0
+          "queries_ranked": 50,
+          "requests": 100,
+          "input_tokens": 714275,
+          "cost_usd": 0.03,
+          "wall_time_s": 2.7
         },
-        "choice_over_n": {
-          "n_queries": 80,
-          "ndcg10": 0.679,
+        "one_choice_over_n": {
+          "ndcg10": 0.7169,
           "ndcg10_ci95": [
-            0.586,
-            0.772
+            0.598,
+            0.821
           ],
-          "input_tokens_per_query": 12010,
-          "requests_per_query": 1,
-          "cost_per_1k_queries_usd": 0.5,
-          "top1_agrees_with_pointwise": 0.75,
-          "top10_overlap_with_pointwise": 0.564,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            0.033,
-            0.006,
-            0.065
-          ]
-        },
-        "windowed_choice": {
-          "n_queries": 80,
-          "ndcg10": 0.674,
-          "ndcg10_ci95": [
-            0.574,
-            0.762
-          ],
-          "input_tokens_per_query": 17030,
-          "requests_per_query": 6,
-          "cost_per_1k_queries_usd": 0.72,
-          "top1_agrees_with_pointwise": 0.688,
-          "top10_overlap_with_pointwise": 0.56,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            0.028,
-            -0.005,
-            0.061
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 598868,
+          "cost_usd": 0.0252,
+          "wall_time_s": 1.7,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            -0.0,
+            -0.037,
+            0.037
           ]
         }
       }
     },
     "100": {
-      "gold_recall_of_candidates": 0.784,
-      "choice_over_n_failed_queries": 0,
+      "gold_recall_of_candidates": 0.854,
       "variants": {
         "bm25": {
-          "n_queries": 80,
-          "ndcg10": 0.605,
+          "ndcg10": 0.6311,
           "ndcg10_ci95": [
-            0.514,
-            0.697
+            0.517,
+            0.74
           ],
-          "input_tokens_per_query": 0,
-          "requests_per_query": 0,
-          "cost_per_1k_queries_usd": 0.0,
-          "top1_agrees_with_pointwise": 0.45,
-          "top10_overlap_with_pointwise": 0.384,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            -0.063,
-            -0.114,
-            -0.016
+          "queries_ranked": 50,
+          "requests": 0,
+          "input_tokens": 0,
+          "cost_usd": 0.0,
+          "wall_time_s": null,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            -0.109,
+            -0.172,
+            -0.053
           ]
         },
-        "pointwise_noul": {
-          "n_queries": 80,
-          "ndcg10": 0.668,
+        "one_judgment_per_pair": {
+          "ndcg10": 0.74,
           "ndcg10_ci95": [
-            0.577,
-            0.757
+            0.641,
+            0.837
           ],
-          "input_tokens_per_query": 28542,
-          "requests_per_query": 5,
-          "cost_per_1k_queries_usd": 1.2,
-          "top1_agrees_with_pointwise": 1,
-          "top10_overlap_with_pointwise": 1.0
+          "queries_ranked": 50,
+          "requests": 200,
+          "input_tokens": 1428138,
+          "cost_usd": 0.06,
+          "wall_time_s": 5.4
         },
-        "choice_over_n": {
-          "n_queries": 80,
-          "ndcg10": 0.713,
+        "one_choice_over_n": {
+          "ndcg10": 0.7724,
           "ndcg10_ci95": [
-            0.618,
-            0.801
+            0.663,
+            0.867
           ],
-          "input_tokens_per_query": 23690,
-          "requests_per_query": 1,
-          "cost_per_1k_queries_usd": 0.99,
-          "top1_agrees_with_pointwise": 0.675,
-          "top10_overlap_with_pointwise": 0.507,
-          "ndcg10_minus_pointwise_mean_ci95": [
-            0.045,
-            0.013,
-            0.081
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1182290,
+          "cost_usd": 0.0497,
+          "wall_time_s": 2.2,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            0.032,
+            -0.003,
+            0.074
+          ]
+        },
+        "windowed_choice_cap_50": {
+          "ndcg10": 0.7513,
+          "ndcg10_ci95": [
+            0.64,
+            0.851
+          ],
+          "queries_ranked": 50,
+          "requests": 550,
+          "input_tokens": 1687840,
+          "cost_usd": 0.0709,
+          "wall_time_s": 13.0,
+          "ndcg10_minus_per_pair_mean_ci95": [
+            0.011,
+            -0.038,
+            0.059
           ]
         }
       }
     }
   },
-  "pointwise_spent_usd": 0.0959,
-  "choice_spent_usd_this_run": 0.0
+  "spent_usd_estimate": 0.2475
 }

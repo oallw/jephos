@@ -5,11 +5,9 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-import math
 import os
 import signal
 import sys
-import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -17,15 +15,16 @@ import anyio
 import click
 
 import jephos
+from jephos.algorithm import BackendExecutor, Usage
 from jephos.backend.base import Backend
 from jephos.backend.vendors import VENDORS
 from jephos.cli.io import Line, content_key, read_lines, write_result
-from jephos.orchestration.runner import RunStats
-from jephos.primitives.filter import filter_stream
-from jephos.primitives.label import label_stream
-from jephos.primitives.rank import RankResult, rank_async
+from jephos.primitives._common import keyed
+from jephos.primitives.filter import Filter
+from jephos.primitives.label import Label
+from jephos.primitives.rank import Rank, RankResult
 from jephos.probe_io import load_probe, probe_outcomes
-from jephos.schema import ChoiceQ, Limits, NoulQ, Question, to_wire
+from jephos.schema import ChoiceQ, Limits, NoulQ, Question, ScoreQ, to_wire
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +46,7 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.argument("args", nargs=-1, metavar="[QUESTION] [INPUT_PATH]"),
         click.option("--pack-size", default=25, show_default=True, help="Judgments per request."),
         click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
-        click.option("--key-field", default=None, help="With --json, dedup key field instead of the whole value."),
+        click.option("--key-field", default=None, help="With --json, identify an item by this field when deduplicating."),
         click.option(
             "--format",
             "output_format",
@@ -93,8 +92,7 @@ def _rank_options(f: Callable[..., Any]) -> Callable[..., Any]:
     filter's/label's own inline-question flags (`--threshold`,
     `--true`/`--false`, `--outcome`, `--grep`) either. The overlap with
     `_common_options` (backend selection, --probe, --json, --format, ...)
-    is real but small enough that a shared decorator isn't worth it yet —
-    see docs/00-DESIGN.md's D15 for the same call made about build_asks.
+    is real but small enough that a shared decorator isn't worth it yet.
     """
     options = [
         click.option(
@@ -105,8 +103,9 @@ def _rank_options(f: Callable[..., Any]) -> Callable[..., Any]:
             help="Read the question from a JSON file instead of QUESTION.",
         ),
         click.argument("args", nargs=-1, metavar="[QUESTION] [INPUT_PATH]"),
+        click.option("--top", default=10, show_default=True, help="How many of the best candidates to print, best first."),
         click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
-        click.option("--key-field", default=None, help="With --json, dedup key field instead of the whole value."),
+        click.option("--key-field", default=None, help="With --json, identify an item by this field when deduplicating."),
         click.option(
             "--format",
             "output_format",
@@ -169,10 +168,9 @@ def _build_inline_probe(kind: str, question: str, opts: dict[str, Any]) -> Quest
     """An inline Question built from the command line alone — no `--probe` file needed.
 
     `noul`/`choice` are imported locally, not at module level: this file
-    also uses `noul` as a per-item probability value further down (from
-    filter_stream's own field name), and keeping the constructor out of
-    this module's top-level namespace avoids that name meaning two
-    different things depending on where you're reading.
+    also uses `noul` as a per-item output field name further down, and
+    keeping the constructor out of this module's top-level namespace avoids
+    that name meaning two different things depending on where you're reading.
     """
     from jephos.schema import choice, noul
 
@@ -246,8 +244,8 @@ async def _run_stream(kind: str, opts: dict[str, Any]) -> bool:
 
     Wraps _run_stream_unwrapped to turn a malformed-input or wrong-probe-type
     failure into a clean, one-line click.ClickException (exit 1, no
-    traceback) instead of an unhandled error — see that function's own
-    try/except for why.
+    traceback) instead of an unhandled error — see the ExceptionGroup
+    handling below for why.
     """
     try:
         return await _run_stream_unwrapped(kind, opts)
@@ -255,10 +253,9 @@ async def _run_stream(kind: str, opts: dict[str, Any]) -> bool:
         raise click.ClickException(str(exc)) from exc
     except ExceptionGroup as exc:
         # The real (non-dry-run) path's ValueError (malformed --json, or a
-        # line missing --key-field) or TypeError (wrong probe type for
-        # filter_stream/label_stream) is raised from *inside*
-        # filter_stream's/label_stream's own internal task group (input
-        # parsing happens in their `_feed` child task) -- so anyio has
+        # line missing --key-field) is raised from *inside* the stream's
+        # own internal task group (input parsing happens in its feeding
+        # child task) -- so anyio has
         # already wrapped it in a single-exception ExceptionGroup by the
         # time it reaches us. Unwrap it so this failure looks the same,
         # clean way regardless of dry-run vs. a real run.
@@ -290,25 +287,21 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
         from jephos.primitives.label import build_asks as label_build_asks
 
         lines = [line async for line in read_lines(input_path, ndjson=opts["ndjson"], key_field=opts["key_field"])]
-        # Same render/key as the real (non-dry-run) path below, applied to
-        # the same Line objects -- so --dry-run's compiled Asks (and their
-        # dedup) always match what a real run would actually send, rather
-        # than risking two definitions that can drift apart.
-        build_asks = filter_build_asks if kind == "filter" else label_build_asks
-        asks, _groups = build_asks(lines, question, render=render, key=key)
+        # Same render/key as the real (non-dry-run) path below, so --dry-run's
+        # compiled Asks (and their dedup) match what a real run would send.
+        keys, rendered = keyed(lines, render, key)
+        if kind == "filter":
+            assert isinstance(question, NoulQ)
+            asks = filter_build_asks(keys, rendered, question)
+        else:
+            assert isinstance(question, ChoiceQ | ScoreQ)
+            asks = label_build_asks(keys, rendered, question)
         for ask in asks:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
-    backend = _build_backend(opts)
-    stats = RunStats()
-
-    # A failed judgment is excluded silently by filter_stream/label_stream
-    # (matching route_answers), so the stream itself never says "N
-    # failed" -- --strict's proxy instead: count input lines fed in versus
-    # results emitted. Equal counts means nothing was silently dropped;
-    # fewer results than inputs means some judgment failed after
-    # exhausting split-on-failure.
+    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    failed = 0
     input_count = 0
 
     async def _counted(source: AsyncIterator[Line]) -> AsyncIterator[Line]:
@@ -318,58 +311,80 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
             yield line
 
     lines = _counted(read_lines(input_path, ndjson=opts["ndjson"], key_field=key_field))
-    count = 0
     grep = opts.get("grep", False)
-    if kind == "filter":
-        stream = filter_stream(
-            lines, question,
-            name=probe_name, version=probe_version, threshold=opts["threshold"],
-            render=render, key=key, pack_size=opts["pack_size"], backend=backend,
-            journal_path=opts["journal_path"], stats=stats,
-        )
-        async with contextlib.aclosing(stream):
-            async for line, kept, noul in stream:
-                if grep:
-                    if kept:
-                        print(line.raw, flush=True)
-                else:
-                    write_result(line, {"item": line.raw, "kept": kept, "noul": noul}, format=opts["output_format"])
-                count += 1
-    else:
-        stream = label_stream(
-            lines, question,
-            name=probe_name, version=probe_version, outcomes=outcomes,
-            render=render, key=key, pack_size=opts["pack_size"], backend=backend,
-            journal_path=opts["journal_path"], stats=stats,
-        )
-        async with contextlib.aclosing(stream):
-            async for line, outcome, score_value, confidence in stream:
-                fields = {"item": line.raw, "outcome": outcome, "confidence": confidence}
-                if score_value is not None:
-                    fields["score"] = score_value
-                write_result(line, fields, format=opts["output_format"])
-                count += 1
+    try:
+        if kind == "filter":
+            if not isinstance(question, NoulQ):
+                raise TypeError("filter requires a Noul question")
+            filtering: Filter[Line] = Filter(
+                question,
+                threshold=opts["threshold"],
+                pack_size=opts["pack_size"],
+                render=render,
+                key=key,
+                name=probe_name,
+                version=probe_version,
+            )
+            async with contextlib.aclosing(filtering.stream(lines, executor)) as filtered:
+                async for result in filtered:
+                    if result.kept is None:
+                        failed += 1
+                    elif grep:
+                        if result.kept:
+                            print(result.item.raw, flush=True)
+                    else:
+                        fields = {"item": result.item.raw, "kept": result.kept, "noul": result.p_yes}
+                        write_result(result.item, fields, format=opts["output_format"])
+        else:
+            if not isinstance(question, ChoiceQ | ScoreQ):
+                raise TypeError("label requires a Score or Choice question")
+            labeling: Label[Line] = Label(
+                question,
+                outcomes=outcomes,
+                pack_size=opts["pack_size"],
+                render=render,
+                key=key,
+                name=probe_name,
+                version=probe_version,
+            )
+            async with contextlib.aclosing(labeling.stream(lines, executor)) as labeled:
+                async for labeled_item in labeled:
+                    if labeled_item.outcome is None:
+                        failed += 1
+                        continue
+                    fields = {
+                        "item": labeled_item.item.raw,
+                        "outcome": labeled_item.outcome,
+                        "confidence": labeled_item.confidence,
+                    }
+                    if labeled_item.score is not None:
+                        fields["score"] = labeled_item.score
+                    write_result(labeled_item.item, fields, format=opts["output_format"])
+    finally:
+        executor.close()
 
-    if count < input_count:
+    if failed:
         logger.warning(
             "%s of %s item(s) failed after split-on-failure (use --strict to exit nonzero)",
-            input_count - count,
+            failed,
             input_count,
         )
     if not grep:
         # grep mode stays exactly as quiet as real grep -- no summary, not
-        # even on stderr. Otherwise: one line, once, at the end -- not
-        # per-item, so it earns its keep without the noise the old
-        # per-item progress line had.
-        logger.info(
-            "%s request(s), %s judgment(s), %s in / %s out tokens, %.2fs",
-            stats.requests,
-            stats.judgments,
-            stats.input_tokens,
-            stats.output_tokens,
-            time.monotonic() - stats.started,
-        )
-    return count == input_count
+        # even on stderr. Otherwise: one line, once, at the end.
+        _log_summary(executor.totals())
+    return failed == 0
+
+
+def _log_summary(usage: Usage) -> None:
+    logger.info(
+        "%s request(s), %s judgment(s), %s in / %s out tokens, %.2fs",
+        usage.requests,
+        usage.judgments,
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.wall_time,
+    )
 
 
 async def _run_with_sigint(kind: str, opts: dict[str, Any]) -> int:
@@ -410,9 +425,7 @@ async def _run_with_sigint(kind: str, opts: dict[str, Any]) -> int:
     # including a plain BrokenPipeError from _run_stream, into an
     # ExceptionGroup -- which run()'s `except BrokenPipeError` downstream
     # could never catch if left wrapped. Stash it above, let the task group
-    # exit cleanly, and re-raise it unwrapped here. Mirrors
-    # primitives.filter.filter_stream's identical fix for the same anyio
-    # behavior.
+    # exit cleanly, and re-raise it unwrapped here.
     if body_exc is not None:
         raise body_exc
 
@@ -428,9 +441,7 @@ def _write_rank_summary(result: RankResult, output_format: str) -> None:
     """
     if output_format == "ndjson":
         # `null` separation: no ratio exists (runner-up has probability 0, or there is no runner-up).
-        # An infinite float would print as bare `Infinity`, which is not JSON.
-        separation = result.separation if result.separation is not None and math.isfinite(result.separation) else None
-        print(json.dumps({"separation": separation, "gate": result.gate}, sort_keys=True), flush=True)
+        print(json.dumps({"separation": result.separation, "gate": dict(result.gate)}, sort_keys=True), flush=True)
     elif output_format == "tsv":
         print(f"{result.separation}\t{json.dumps(result.gate, sort_keys=True)}", flush=True)
     else:
@@ -456,45 +467,45 @@ async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
     if opts["dry_run"]:
         from jephos.primitives.rank import build_asks as rank_build_asks
 
-        asks, _groups = rank_build_asks(
-            lines, question, name=probe_name, version=probe_version, gate=gate_probes, render=render, key=key
-        )
-        for ask in asks:
+        keys, rendered = keyed(lines, render, key)
+        options = {f"c{i}": rendered[k] for i, k in enumerate(rendered)}
+        for ask in rank_build_asks(options, question, gate_probes):
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
-    backend = _build_backend(opts)
-    result = await rank_async(
-        lines, question,
-        name=probe_name, version=probe_version, gate=gate_probes or None,
-        render=render, key=key, backend=backend, journal_path=opts["journal_path"],
-    )
+    executor = BackendExecutor(_build_backend(opts), journal_path=opts["journal_path"])
+    try:
+        ranking: Rank[Line] = Rank(
+            question,
+            top=opts["top"],
+            gate=gate_probes or None,
+            render=render,
+            key=key,
+            name=probe_name,
+            version=probe_version,
+        )
+        result = await ranking.run_async(lines, executor)
+    finally:
+        executor.close()
 
-    for line in result.ordered:
-        write_result(line, {"item": line.raw, "probability": result.probabilities[line]}, format=opts["output_format"])
+    for position in result.head:
+        probability = result.probability[position]
+        write_result(lines[position], {"item": lines[position].raw, "probability": probability}, format=opts["output_format"])
     _write_rank_summary(result, opts["output_format"])
 
     if result.run.failed:
         logger.warning(
-            "%s judgment(s) failed after split-on-failure (use --strict to exit nonzero): %s",
-            len(result.run.failed),
-            ", ".join(result.run.failed),
+            "%s judgment(s) failed after split-on-failure (use --strict to exit nonzero)",
+            result.run.failed,
         )
-    logger.info(
-        "%s request(s), %s judgment(s), %s in / %s out tokens, %.2fs",
-        result.run.requests,
-        result.run.judgments,
-        result.run.input_tokens,
-        result.run.output_tokens,
-        result.run.wall_time,
-    )
+    _log_summary(result.run)
     return not result.run.failed
 
 
 async def _run_rank(opts: dict[str, Any]) -> bool:
-    """Mirrors _run_stream's clean-error wrapping. Unlike filter_stream's/
-    label_stream's, rank_async's own validation (build_asks) raises before
-    any task group opens, so there's no ExceptionGroup to unwrap here.
+    """Mirrors _run_stream's clean-error wrapping. Rank's own validation
+    raises before any task group opens, so there's no ExceptionGroup to
+    unwrap here.
     """
     try:
         return await _run_rank_unwrapped(opts)

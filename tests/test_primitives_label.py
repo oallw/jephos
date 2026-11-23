@@ -1,28 +1,31 @@
 import contextlib
 import gc
+import json
 import warnings
 
-import anyio
 import pytest
-from support import DeterministicBackend
+from support import TableBackend
 
+from jephos.algorithm import BackendExecutor, RoundResult, Usage, drive_with
 from jephos.backend.base import Limits
-from jephos.orchestration.runner import Ask, RunStats
-from jephos.primitives.label import (
-    LabeledItem,
-    LabelResult,
-    build_asks,
-    label,
-    label_async,
-    label_stream,
-    route,
-    route_answers,
-)
-from jephos.schema import ChoiceA, ScoreA, choice, noul, score
+from jephos.orchestration.runner import Ask
+from jephos.primitives.label import Label, LabeledItem, LabelResult, build_asks, label, route, route_answers
+from jephos.schema import ChoiceA, ChoiceQ, ScoreA, ScoreQ, choice, noul, score
 
 LEVELS = ["young", "middle", "old"]
 CRITERIA = {"young": "sounds young", "middle": "sounds middle-aged", "old": "sounds old"}
-PROBE_NAME = "era"
+
+
+def _score(level: float, confidence: float = 0.95) -> ScoreA:
+    return ScoreA(score=level, confidence=confidence, probabilities={0: 0.1, 1: 0.2, 2: 0.7})
+
+
+def _pick(name: str, confidence: float = 0.9) -> ChoiceA:
+    return ChoiceA(choice=name, confidence=confidence, probabilities={"young": 0.0, "middle": 0.0, "old": 0.0, name: confidence})
+
+
+SCORES = {"Al": _score(0.2), "Mildred": _score(1.5), "Gertrude": _score(2.0, confidence=0.3)}
+PICKS = {"Al": _pick("young"), "Mildred": _pick("old"), "Gertrude": _pick("middle", confidence=0.4)}
 
 
 def _question():
@@ -31,6 +34,16 @@ def _question():
 
 def _choice_question():
     return choice("How old-sounding is this name?", CRITERIA)
+
+
+class _NeverCalledBackend:
+    limits = Limits()
+
+    async def ask(self, state, questions):
+        raise AssertionError("backend must not be called")
+
+
+# --- route ---
 
 
 def test_route_rounds_to_nearest_level_and_a_half_rounds_up():
@@ -46,339 +59,359 @@ def test_route_clamps_above_the_top_level():
     assert route(2.999, 3) == 2
 
 
-class _NeverCalledBackend:
-    limits = Limits()
-
-    async def ask(self, state, questions):
-        raise AssertionError("backend must not be called when outcomes length is invalid")
+# --- construction ---
 
 
-def test_mismatched_outcomes_length_raises_at_call_time_not_access_time():
+def test_mismatched_outcomes_length_raises_before_any_request():
     with pytest.raises(ValueError, match="outcomes"):
         label(["Mildred"], _question(), outcomes=["only_one"], backend=_NeverCalledBackend())
 
 
-def test_label_rejects_a_noul_probe():
-    with pytest.raises(TypeError, match="Score or Choice question"):
-        label(["x"], noul("Is this about billing?"), backend=_NeverCalledBackend())
+def test_label_rejects_a_noul_question():
+    with pytest.raises(TypeError, match="Score or Choice"):
+        Label(noul("Is this old?"))  # type: ignore[arg-type]
 
 
-def test_label_routes_items_scores_and_confidences():
-    names = ["Al", "Mildred and Gertrude"]
-    backend = DeterministicBackend()
+def test_a_choice_rejects_outcomes_not_matching_its_criteria_keys():
+    with pytest.raises(ValueError, match="do not match criteria keys"):
+        Label(_choice_question(), outcomes=["young", "old"])
 
-    result = label(names, _question(), outcomes=LEVELS, backend=backend, name=PROBE_NAME, version=1)
+
+def test_a_shortlist_only_applies_to_a_choice():
+    with pytest.raises(ValueError, match="Choice"):
+        Label(_question(), shortlist=lambda item, k: [])
+
+
+# --- build_asks / route_answers: pure ---
+
+
+def test_build_asks_builds_a_score_ask_per_distinct_key_with_the_item_in_the_question():
+    asks = build_asks(["k1", "k1", "k2"], {"k1": "Mildred", "k2": "Al"}, _question())
+
+    assert [ask.key for ask in asks] == ["k1", "k2"]
+    assert all(isinstance(ask, Ask) for ask in asks)
+    assert isinstance(asks[0].question, ScoreQ)
+    assert asks[0].question.instructions == {"question": "How old-sounding is this name?", "item": "Mildred"}
+    assert list(asks[0].question.criteria) == LEVELS
+
+
+def test_build_asks_restricts_a_choices_options_to_those_given_in_sorted_order():
+    asks = build_asks(["k1"], {"k1": "Al"}, _choice_question(), {"k1": ["old", "young"]})
+
+    assert isinstance(asks[0].question, ChoiceQ)
+    assert asks[0].question.criteria == {"old": "sounds old", "young": "sounds young"}
+    assert list(asks[0].question.criteria) == ["old", "young"]
+
+
+def test_route_answers_score_rounds_to_levels_and_reports_scores_confidences_and_uncertain_positions():
+    keys = ["k1", "k2", "k3", "k1"]
+    answers = {"k1": _score(0.2), "k2": _score(1.5), "k3": _score(2.0, confidence=0.3)}
+
+    outcomes, confidences, scores, failed, uncertain, routed = route_answers(keys, answers, _question(), LEVELS, 0.5)
+
+    assert outcomes == ["young", "old", "old", "young"]
+    assert confidences == [0.95, 0.95, 0.3, 0.95]
+    assert scores == [0.2, 1.5, 2.0, 0.2]
+    assert failed == ()
+    assert uncertain == (2,)
+    assert routed == {"young": [0, 3], "middle": [], "old": [1, 2]}
+
+
+def test_route_answers_choice_uses_the_choice_directly_and_has_no_scores():
+    outcomes, confidences, scores, failed, uncertain, routed = route_answers(
+        ["k1", "k2"], {"k1": _pick("old"), "k2": _pick("young", confidence=0.4)}, _choice_question(), list(CRITERIA), 0.5
+    )
+
+    assert outcomes == ["old", "young"]
+    assert confidences == [0.9, 0.4]
+    assert scores == [None, None]
+    assert failed == ()
+    assert uncertain == (1,)
+    assert routed == {"young": [1], "middle": [], "old": [0]}
+
+
+def test_route_answers_marks_unanswered_positions_failed():
+    outcomes, confidences, scores, failed, uncertain, routed = route_answers(
+        ["k1", "k2"], {"k1": _score(0.0)}, _question(), LEVELS, 0.5
+    )
+
+    assert outcomes == ["young", None]
+    assert confidences == [0.95, None]
+    assert scores == [0.0, None]
+    assert failed == (1,)
+    assert uncertain == ()
+    assert routed == {"young": [0], "middle": [], "old": []}
+
+
+def test_the_algorithm_runs_without_a_backend_when_driven_with_canned_answers():
+    def send(round_):
+        answers = {ask.key: _score(2.0) for ask in round_.asks}
+        return RoundResult(answers=answers, failed=(), usage=Usage(requests=1, judgments=len(answers)), model="canned")
+
+    result = drive_with(Label(_question(), outcomes=LEVELS).run_steps(["Al", "Al"]), send)
+
+    assert result.outcomes == ["old", "old"]
+    assert result.model == "canned"
+    assert result.run.judgments == 1
+
+
+# --- run: Score ---
+
+
+def test_label_score_aligns_outcomes_scores_confidences_and_routing_to_input_positions():
+    backend = TableBackend(SCORES)
+
+    result = label(["Mildred", "Al", "Gertrude", "Mildred"], _question(), outcomes=LEVELS, backend=backend)
 
     assert isinstance(result, LabelResult)
-    assert set(result.assignments) == set(names)
-    for name in names:
-        outcome = result.assignments[name]
-        assert outcome in LEVELS
-        assert name in result.routed[outcome]
-        assert result.scores[name] == LEVELS.index(outcome)
-        assert 0 <= result.confidences[name] <= 1
-    assert result.run.judgments == len(names)
+    assert result.items == ["Mildred", "Al", "Gertrude", "Mildred"]
+    assert result.outcomes == ["old", "young", "old", "old"]
+    assert result.scores == [1.5, 0.2, 2.0, 1.5]
+    assert result.confidences == [0.95, 0.95, 0.3, 0.95]
+    assert result.uncertain == (2,)
+    assert result.routed == {"young": [1], "middle": [], "old": [0, 2, 3]}
+    assert result.assignments == [("Mildred", "old"), ("Al", "young"), ("Gertrude", "old"), ("Mildred", "old")]
+    assert result.failed == ()
+    assert result.model == "table-model"
+    assert result.plan is None
+    assert result.run.judgments == 3  # the duplicate Mildred shares one judgment
+    assert result.run.requests == 1
+    assert backend.calls == 1
+    assert len(backend.received[0][1]) == 3
 
 
-def test_label_empty_items_is_a_fast_path_no_journal_file_zero_wall_time(tmp_path):
-    journal_path = tmp_path / "journal.jsonl"
+def test_label_sends_the_question_and_item_as_the_request_content():
+    backend = TableBackend(SCORES)
 
-    result = label([], _question(), outcomes=LEVELS, backend=_NeverCalledBackend(), journal_path=journal_path)
+    label(["Mildred"], _question(), outcomes=LEVELS, backend=backend)
 
-    assert result.assignments == {}
-    assert result.routed == {level: [] for level in LEVELS}  # every outcome pre-seeded, same shape as a non-empty call
-    assert result.scores == {}
-    assert result.confidences == {}
-    assert result.run.wall_time == 0.0
+    state, questions = backend.received[0]
+    assert state == ""
+    (sent,) = questions.values()
+    assert sent.instructions == {"question": "How old-sounding is this name?", "item": "Mildred"}
+    assert list(sent.criteria) == LEVELS
+
+
+def test_label_outcomes_default_to_the_level_indices():
+    result = label(["Al", "Mildred"], _question(), backend=TableBackend(SCORES))
+
+    assert result.outcomes == ["0", "2"]
+    assert result.routed == {"0": [0], "1": [], "2": [1]}
+
+
+def test_label_works_with_unhashable_items_through_render():
+    backend = TableBackend(SCORES)
+    items = [{"name": "Al"}, {"name": "Mildred"}]
+
+    result = label(items, _question(), outcomes=LEVELS, render=lambda item: item["name"], backend=backend)
+
+    assert result.assignments == [({"name": "Al"}, "young"), ({"name": "Mildred"}, "old")]
+
+
+def test_label_key_makes_items_with_the_same_key_share_one_judgment():
+    backend = TableBackend({"aaa": _score(0.0), "bbb": _score(2.0)})
+    items = [("id1", "aaa"), ("id1", "bbb"), ("id2", "bbb")]
+
+    result = label(items, _question(), outcomes=LEVELS, render=lambda i: i[1], key=lambda i: i[0], backend=backend)
+
+    assert result.run.judgments == 2
+    assert result.outcomes == ["young", "young", "old"]
+
+
+def test_label_packs_items_into_fewer_requests_than_one_per_item():
+    items = [f"name_{i}" for i in range(10)]
+    table = {item: _score(1.0) for item in items}
+    packed, unpacked = TableBackend(table), TableBackend(table)
+
+    label(items, _question(), backend=packed, pack_size=4)
+    label(items, _question(), backend=unpacked, pack_size=1)
+
+    assert [len(questions) for _state, questions in packed.received] == [4, 4, 2]
+    assert unpacked.calls == 10
+
+
+def test_label_isolates_one_bad_item_by_splitting_and_reports_it_in_failed():
+    backend = TableBackend(SCORES, bad_items=("Al",))
+
+    result = label(["Mildred", "Al", "Gertrude"], _question(), outcomes=LEVELS, backend=backend, pack_size=3)
+
+    assert result.failed == (1,)
+    assert result.outcomes == ["old", None, "old"]
+    assert result.scores == [1.5, None, 2.0]
+    assert result.confidences == [0.95, None, 0.3]
+    assert result.routed == {"young": [], "middle": [], "old": [0, 2]}
+    assert result.assignments == [("Mildred", "old"), ("Gertrude", "old")]
+    assert result.run.failed == 1
+
+
+def test_label_empty_items_sends_nothing():
+    result = label([], _question(), outcomes=LEVELS, backend=_NeverCalledBackend())
+
+    assert result.items == []
+    assert result.outcomes == []
+    assert result.routed == {"young": [], "middle": [], "old": []}
+    assert result.model is None
     assert result.run.requests == 0
-    assert not journal_path.exists()  # stream_judgments/Journal never touched, no stray empty file
-
-
-def test_label_deduplicates_identical_items_into_one_judgment():
-    backend = DeterministicBackend()
-
-    result = label(["Mildred", "Mildred", "Mildred"], _question(), backend=backend)
-
-    assert backend.calls == 1
-    _state, questions = backend.received[0]
-    assert len(questions) == 1  # one unique judgment, not three
-    assert result.run.judgments == 1
-    assert len(result.assignments) == 1  # dict keyed by item; identical strings collapse
-
-
-def test_label_uses_custom_render_and_key():
-    # items are (id, text) tuples: hashable, so they work directly as
-    # assignments/scores/confidences keys (label() keys those by item).
-    backend = DeterministicBackend()
-    items = [("id1", "aaa"), ("id2", "aaaaaaaaaa")]
-
-    result = label(items, _question(), render=lambda item: item[1], key=lambda item: item[0], backend=backend)
-
-    assert backend.calls == 1
-    assert set(result.assignments) == set(items)
-
-
-def test_label_outcomes_default_to_level_indices():
-    backend = DeterministicBackend()
-    result = label(["x"], _question(), backend=backend)
-    assert set(result.routed) == {"0", "1", "2"}
+    assert result.run.wall_time == 0.0
 
 
 def test_label_writes_a_journal_when_journal_path_is_given(tmp_path):
-    import json
-
     journal_path = tmp_path / "journal.jsonl"
-    label(["Mildred", "Al"], _question(), backend=DeterministicBackend(), journal_path=journal_path)
+
+    label(["Mildred", "Al"], _question(), backend=TableBackend(SCORES), journal_path=journal_path)
 
     with open(journal_path) as f:
-        lines = [json.loads(line) for line in f]
-    assert len(lines) == 2
+        assert len([json.loads(line) for line in f]) == 2
 
 
-def test_label_sends_the_combined_question_and_item_as_the_request_content():
-    """Both transformations, asserted on the actual request content: (1) items
-    -> Asks combines the question's fixed instructions with each item's
-    rendered text; (2) answers -> outcomes reads the routed result back.
-    """
-    question = _question()
-    backend = DeterministicBackend()
+def test_label_accepts_an_executor_and_accumulates_its_totals():
+    executor = BackendExecutor(TableBackend(SCORES))
 
-    result = label(["Mildred"], question, outcomes=LEVELS, backend=backend)
+    Label(_question()).run(["Al"], executor)
+    Label(_question()).run(["Mildred", "Gertrude"], executor)
 
-    assert backend.calls == 1
-    state, questions = backend.received[0]
-    assert state == ""
-    assert len(questions) == 1
-    sent = next(iter(questions.values()))
-    assert sent.instructions == {"question": question.instructions, "item": "Mildred"}
-    assert list(sent.criteria) == LEVELS
-
-    assert result.assignments["Mildred"] == LEVELS[route(result.scores["Mildred"], len(LEVELS))]
+    assert executor.totals().judgments == 3
+    assert executor.totals().requests == 2
 
 
-def test_build_asks_is_pure_no_backend_or_io_involved():
-    asks, groups = build_asks(["Mildred", "Mildred", "Al"], _question())
-
-    assert isinstance(asks, list)
-    assert all(isinstance(a, Ask) for a in asks)
-    assert len(asks) == 2  # deduplicated
-    assert set(groups) == {a.key for a in asks}
-    assert groups[next(k for k in groups if groups[k] == ["Mildred", "Mildred"])] == ["Mildred", "Mildred"]
+# --- run: Choice and shortlist ---
 
 
-def test_build_asks_rejects_a_noul_probe():
-    with pytest.raises(TypeError, match="Score or Choice question"):
-        build_asks(["x"], noul("Is this about billing?"))
+def test_label_choice_needs_no_outcomes_argument_and_leaves_scores_none():
+    result = label(["Al", "Mildred", "Gertrude"], _choice_question(), backend=TableBackend(PICKS))
+
+    assert result.outcomes == ["young", "old", "middle"]
+    assert result.scores == [None, None, None]
+    assert result.confidences == [0.9, 0.9, 0.4]
+    assert result.uncertain == (2,)
+    assert result.routed == {"young": [0], "middle": [2], "old": [1]}
 
 
-def test_route_answers_is_pure_and_composes_with_build_asks():
-    question = _question()
-    asks, groups = build_asks(["Mildred", "Al"], question)
+def test_label_choice_sends_every_option_without_a_shortlist():
+    backend = TableBackend(PICKS)
 
-    # A caller with their own scheduling (no orchestration.runner, no
-    # backend) could produce these answers however it likes; route_answers
-    # only needs them keyed like build_asks's groups.
-    answers = {ask.key: ScoreA(score=2.0, confidence=0.9, probabilities={0: 0.0, 1: 0.0, 2: 1.0}) for ask in asks}
+    label(["Al"], _choice_question(), backend=backend)
 
-    routed = route_answers(groups, answers, question, LEVELS)
-
-    assert routed.assignments == {"Mildred": "old", "Al": "old"}
-    assert routed.routed["old"] == ["Mildred", "Al"]
-    assert routed.scores == {"Mildred": 2.0, "Al": 2.0}
+    (sent,) = backend.received[0][1].values()
+    assert sent.criteria == CRITERIA
 
 
-def test_route_answers_excludes_items_missing_from_answers():
-    question = _question()
-    _asks, groups = build_asks(["Mildred"], question)
+def test_label_with_a_shortlist_shows_each_item_only_its_best_options():
+    backend = TableBackend(PICKS)
+    shortlist_calls = []
 
-    routed = route_answers(groups, {}, question, LEVELS)  # nothing answered (e.g. a failed judgment)
+    def shortlist(item, k):
+        shortlist_calls.append((item, k))
+        return {"Al": ["young", "middle", "old"], "Mildred": ["old", "middle", "young"]}[item]
 
-    assert routed.assignments == {}
-    assert routed.routed == {outcome: [] for outcome in LEVELS}
+    result = Label(_choice_question(), shortlist=shortlist, options_per_judgment=2).run(["Al", "Mildred"], backend)
 
-
-def test_route_answers_rejects_mismatched_outcomes():
-    question = _question()
-    _asks, groups = build_asks(["Mildred"], question)
-    with pytest.raises(ValueError, match="outcomes"):
-        route_answers(groups, {}, question, outcomes=["only_one"])
-
-
-# --- Choice form ---
+    assert shortlist_calls == [("Al", 2), ("Mildred", 2)]
+    sent = sorted(backend.received[0][1].values(), key=lambda q: q.instructions["item"])
+    assert [list(q.criteria) for q in sent] == [["middle", "young"], ["middle", "old"]]
+    assert result.outcomes == ["young", "old"]
 
 
-def test_build_asks_builds_a_choice_question_with_no_rounding_needed():
-    asks, _groups = build_asks(["Mildred"], _choice_question())
+def test_label_shortlist_with_different_options_for_equal_items_makes_separate_judgments():
+    backend = TableBackend(PICKS)
+    options = iter([["young", "old"], ["old", "middle"]])
 
-    assert len(asks) == 1
-    sent = asks[0].question
-    assert dict(sent.criteria) == CRITERIA
-    assert sent.instructions == {"question": "How old-sounding is this name?", "item": "Mildred"}
+    result = Label(_choice_question(), shortlist=lambda item, k: next(options), options_per_judgment=2).run(["Al", "Al"], backend)
 
-
-def test_label_choice_does_not_need_an_outcomes_argument():
-    # ChoiceQ.criteria is already dict[name, description] -- the outcomes
-    # are its keys, unlike Score where outcomes names an unnamed level list.
-    backend = DeterministicBackend()
-
-    result = label(["Mildred"], _choice_question(), backend=backend)
-
-    assert set(result.routed) == set(CRITERIA)
-    assert result.assignments["Mildred"] in CRITERIA
+    assert result.run.judgments == 2
+    assert [list(q.criteria) for q in backend.received[0][1].values()] == [["old", "young"], ["middle", "old"]]
 
 
-def test_label_choice_leaves_scores_empty():
-    backend = DeterministicBackend()
-    result = label(["Mildred", "Al"], _choice_question(), backend=backend)
-
-    assert result.scores == {}
-    assert set(result.confidences) == {"Mildred", "Al"}  # confidence still populated
+def test_fit_needs_a_choice_and_a_shortlist():
+    with pytest.raises(ValueError, match="shortlist"):
+        Label(_choice_question()).fit(["Al", "Mildred"], TableBackend(PICKS))
 
 
-def test_label_choice_rejects_outcomes_not_matching_criteria_keys():
-    with pytest.raises(ValueError, match="outcomes"):
-        label(["Mildred"], _choice_question(), outcomes=["not_a_real_outcome"], backend=_NeverCalledBackend())
-
-
-def test_route_answers_choice_uses_the_answer_directly_no_rounding():
-    question = _choice_question()
-    asks, groups = build_asks(["Mildred", "Al"], question)
-
-    probabilities = {"young": 0.0, "middle": 0.05, "old": 0.95}
-    answers = {ask.key: ChoiceA(choice="old", confidence=0.95, probabilities=probabilities) for ask in asks}
-
-    routed = route_answers(groups, answers, question)
-
-    assert routed.assignments == {"Mildred": "old", "Al": "old"}
-    assert routed.routed["old"] == ["Mildred", "Al"]
-    assert routed.scores == {}  # no ScoreA-shaped value to report
-    assert routed.confidences == {"Mildred": 0.95, "Al": 0.95}
-
-
-# --- label_stream ---
+# --- stream ---
 
 
 @pytest.mark.anyio
-async def test_label_stream_populates_an_externally_supplied_stats_object():
-    backend = DeterministicBackend()
-    items = ["Al", "Mildred and Gertrude", "the longest name of the three by far"]
-    external_stats = RunStats()
+async def test_stream_score_yields_labeled_items_with_scores_and_positions():
+    results = [r async for r in Label(_question(), outcomes=LEVELS).stream(["Al", "Mildred", "Gertrude"], TableBackend(SCORES))]
 
-    results = [r async for r in label_stream(items, _question(), outcomes=LEVELS, backend=backend, stats=external_stats)]
-
-    assert len(results) == 3
-    assert external_stats.judgments == 3
-    assert external_stats.requests >= 1
-
-
-@pytest.mark.anyio
-async def test_label_stream_yields_one_result_per_item_score_form():
-    backend = DeterministicBackend()
-    items = ["Al", "Mildred and Gertrude", "the longest name of the three by far"]
-
-    results = [r async for r in label_stream(items, _question(), outcomes=LEVELS, backend=backend)]
-
-    assert {r.item for r in results} == set(items)
     assert all(isinstance(r, LabeledItem) for r in results)
-    assert all(r.outcome in LEVELS for r in results)
-    assert all(r.score is not None for r in results)
-    # Cross-check against the non-streaming path (same deterministic
-    # backend, so the same rendered instructions land on the same level):
-    # proves _route_one's ScoreQ branch actually rounds via route(), not
-    # just that it returns something outcome-shaped.
-    expected = await label_async(items, _question(), outcomes=LEVELS, backend=DeterministicBackend())
-    assert {r.item: r.outcome for r in results} == expected.assignments
-    assert {r.item: r.score for r in results} == expected.scores
+    assert sorted(results, key=lambda r: r.position) == [
+        LabeledItem("Al", "young", 0.2, 0.95, 0),
+        LabeledItem("Mildred", "old", 1.5, 0.95, 1),
+        LabeledItem("Gertrude", "old", 2.0, 0.3, 2),
+    ]
 
 
 @pytest.mark.anyio
-async def test_label_stream_yields_one_result_per_item_choice_form():
-    backend = DeterministicBackend()
-    # Chosen so DeterministicBackend's text-length-based choice lands on
-    # a different outcome per item (young/middle/old) - items that all
-    # land on the same outcome would let a broken _route_one that always
-    # returns the first outcome pass by coincidence.
-    items = ["Al", "Dee", "Quin"]
+async def test_stream_choice_yields_the_choice_with_no_score():
+    results = [r async for r in Label(_choice_question()).stream(["Al", "Mildred", "Gertrude"], TableBackend(PICKS))]
 
-    results = [r async for r in label_stream(items, _choice_question(), backend=backend)]
-
-    assert len(results) == 3
-    assert all(r.score is None for r in results)  # no continuous value for a Choice answer
-    # Cross-check against the non-streaming path: proves _route_one's
-    # ChoiceQ branch returns answer.choice itself, not just any known outcome.
-    expected = await label_async(items, _choice_question(), backend=DeterministicBackend())
-    assert {r.item: r.outcome for r in results} == expected.assignments
+    assert sorted(results, key=lambda r: r.position) == [
+        LabeledItem("Al", "young", None, 0.9, 0),
+        LabeledItem("Mildred", "old", None, 0.9, 1),
+        LabeledItem("Gertrude", "middle", None, 0.4, 2),
+    ]
 
 
 @pytest.mark.anyio
-async def test_label_stream_emits_one_result_per_duplicate_item():
-    backend = DeterministicBackend()
-    results = [r async for r in label_stream(["Mildred"] * 3, _question(), outcomes=LEVELS, backend=backend)]
+async def test_stream_judges_duplicates_once_and_answers_every_position():
+    backend = TableBackend(SCORES)
 
-    assert len(results) == 3
-    assert backend.calls == 1
+    results = [r async for r in Label(_question(), outcomes=LEVELS).stream(["Mildred"] * 3, backend)]
 
-
-@pytest.mark.anyio
-async def test_label_stream_handles_a_late_duplicate():
-    # A plain sleep() here races DEFAULT_IDLE_TIMEOUT (also 0.05s by
-    # default): the duplicate could land in time to be batched into the
-    # SAME pack as the original, in which case backend.calls stays 1 even
-    # if the groups.done check in build_asks_stream is missing entirely -
-    # this test would then pass vacuously. An anyio.Event set only once the
-    # first result has actually streamed out, instead of sleep(), removes
-    # the race: the duplicate provably cannot arrive until after the first
-    # judgment's backend call completed. With no cache at all, a genuine
-    # second Ask for the same key always reaches the backend for real, so
-    # backend.calls == 1 only holds if the done-check actually worked.
-    backend = DeterministicBackend()
-    first_streamed = anyio.Event()
-
-    async def source():
-        yield "Mildred"
-        await first_streamed.wait()
-        yield "Mildred"
-
-    results = []
-    async for r in label_stream(source(), _question(), outcomes=LEVELS, backend=backend):
-        results.append(r)
-        first_streamed.set()
-
-    assert len(results) == 2
-    assert backend.calls == 1  # still one judgment; the late duplicate reused the known answer
+    assert sorted(r.position for r in results) == [0, 1, 2]
+    assert {r.outcome for r in results} == {"old"}
+    assert backend.received[0][1].keys() == {"i0"}
 
 
 @pytest.mark.anyio
-async def test_label_stream_rejects_outcomes_that_dont_fit_the_probe_before_any_request():
-    with pytest.raises(ValueError, match="outcomes"):
-        async for _ in label_stream(["x"], _question(), outcomes=["only_one"], backend=_NeverCalledBackend()):
-            pass
+async def test_stream_yields_a_failed_item_with_none_after_the_rest():
+    backend = TableBackend(SCORES, bad_items=("Al",))
+
+    results = [r async for r in Label(_question(), outcomes=LEVELS, pack_size=1).stream(["Al", "Mildred"], backend)]
+
+    assert results == [LabeledItem("Mildred", "old", 1.5, 0.95, 1), LabeledItem("Al", None, None, None, 0)]
 
 
 @pytest.mark.anyio
-async def test_label_stream_on_empty_input_yields_nothing():
-    results = [r async for r in label_stream([], _question(), outcomes=LEVELS, backend=DeterministicBackend())]
-    assert results == []
+async def test_stream_applies_the_shortlist_per_item():
+    backend = TableBackend(PICKS)
+
+    results = [
+        r
+        async for r in Label(
+            _choice_question(), shortlist=lambda item, k: ["old", "young", "middle"], options_per_judgment=2
+        ).stream(["Al"], backend)
+    ]
+
+    assert results == [LabeledItem("Al", "young", None, 0.9, 0)]
+    (sent,) = backend.received[0][1].values()
+    assert list(sent.criteria) == ["old", "young"]
 
 
 @pytest.mark.anyio
-async def test_label_stream_closes_cleanly_on_early_aclose():
-    # Mirrors test_filter_stream_closes_cleanly_on_early_aclose in
-    # tests/test_primitives_filter.py exactly - the naive version of this
-    # structure raises BaseExceptionGroup([GeneratorExit])
-    # instead of closing cleanly (anyio 4 wraps ANY exception escaping a
-    # task group, including GeneratorExit from the generator's own
-    # aclose()), and separately leaks the `asks_receive` memory stream
-    # (only stream_judgments iterates it, nothing closes it) - a
-    # ResourceWarning that a plain assert won't reliably catch, since it's
-    # only raised via __del__ timing. Capture warnings explicitly and force
-    # a GC pass so a regression here actually fails the test.
-    backend = DeterministicBackend()
+async def test_stream_records_its_usage_on_the_executor():
+    executor = BackendExecutor(TableBackend(SCORES))
+
+    _ = [r async for r in Label(_question()).stream(["Al", "Mildred"], executor)]
+
+    assert executor.totals().judgments == 2
+
+
+@pytest.mark.anyio
+async def test_stream_on_empty_input_yields_nothing():
+    assert [r async for r in Label(_question()).stream([], TableBackend(SCORES))] == []
+
+
+@pytest.mark.anyio
+async def test_stream_closes_cleanly_on_early_aclose():
     items = [f"name_{i}" for i in range(20)]
+    backend = TableBackend({item: _score(1.0) for item in items})
 
+    # A leaked memory stream only warns from __del__, so force a collection to make a regression fail this test.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        stream = label_stream(items, _question(), outcomes=LEVELS, backend=backend, pack_size=1)
+        stream = Label(_question(), pack_size=1).stream(items, backend)
         async with contextlib.aclosing(stream):
             first = await anext(stream)
         del stream

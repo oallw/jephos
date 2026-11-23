@@ -22,7 +22,7 @@ class Line:
     """One input line, identified by its position — hashable by index alone
     so that two lines with identical content (a real, expected case: the
     whole point of streaming duplicate lines through unchanged) remain
-    distinct items all the way through filter_stream/label_stream. `raw`
+    distinct items all the way through Filter.stream/Label.stream. `raw`
     is the original text; `parsed` is what's fed to render() — the same
     string in plain-text mode, or the parsed JSON value in --json mode.
     """
@@ -55,9 +55,7 @@ async def _raw_lines(path: str | Path | None) -> AsyncIterator[str]:
             yield raw.rstrip("\n")
 
 
-async def _parse_lines(
-    raw_lines: AsyncIterator[str], *, ndjson: bool, key_field: str | None
-) -> AsyncIterator[Line]:
+async def _parse_lines(raw_lines: AsyncIterator[str], *, ndjson: bool, key_field: str | None) -> AsyncIterator[Line]:
     index = 0
     line_number = 0
     async for raw in raw_lines:
