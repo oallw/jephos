@@ -1,0 +1,98 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_claims": 120,
+  "n_pairs": 1200,
+  "n_gold": 99,
+  "fit_slice_claims": 20,
+  "fit_slice_pairs": 200,
+  "tolerance": 0.97,
+  "fit": {
+    "requests": 350,
+    "input_tokens": 342555,
+    "cost_usd": 0.0144,
+    "wall_time_s": 7.7
+  },
+  "plan": {
+    "knobs": {
+      "pack_size": 100
+    },
+    "quality_kept": 0.9981,
+    "quality_lower": 0.9955,
+    "cost_ratio": 0.5239,
+    "metric": "decision_credit_ratio",
+    "sample_size": 200,
+    "candidates": [
+      {
+        "knobs": {
+          "pack_size": 1
+        },
+        "quality_kept": 0.9984,
+        "quality_lower": 0.9953,
+        "cost_ratio": 0.5025,
+        "note": "noise floor: pack_size=1 asked again on 100 of 200 items; flip_rate=0.0100 flip_rate_upper=0.0436 mean_abs_p_shift=0.0088"
+      },
+      {
+        "knobs": {
+          "pack_size": 5
+        },
+        "quality_kept": 0.9988,
+        "quality_lower": 0.9971,
+        "cost_ratio": 0.6153,
+        "note": "passes; flip_rate=0.0100 mean_abs_p_shift=0.0093"
+      },
+      {
+        "knobs": {
+          "pack_size": 25
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 0.5384,
+        "note": "passes; flip_rate=0.0000 mean_abs_p_shift=0.0080"
+      },
+      {
+        "knobs": {
+          "pack_size": 100
+        },
+        "quality_kept": 0.9981,
+        "quality_lower": 0.9955,
+        "cost_ratio": 0.5239,
+        "note": "passes; flip_rate=0.0100 mean_abs_p_shift=0.0089"
+      }
+    ]
+  },
+  "runs": {
+    "pack_1_brute_force": {
+      "auroc_vs_gold": 0.9571,
+      "requests": 1200,
+      "input_tokens": 642986,
+      "cost_usd": 0.027,
+      "wall_time_s": 25.9
+    },
+    "with_fitted_plan": {
+      "auroc_vs_gold": 0.9557,
+      "requests": 13,
+      "input_tokens": 335553,
+      "cost_usd": 0.0141,
+      "wall_time_s": 0.8,
+      "flip_rate": 0.0067,
+      "mean_abs_p_shift": 0.0079,
+      "decision_credit_ratio": 0.9995
+    }
+  },
+  "vs_hand_set": {
+    "compared_with": "filter-packing.json",
+    "fitted_pack_size": 100,
+    "noise_flip_rate": 0.0075,
+    "by_repeat_flip_rate": 100,
+    "by_fit_rule": 100,
+    "matches_best_by_repeat_flip_rate": true,
+    "matches_best_by_fit_rule": true
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0555
+}

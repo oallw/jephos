@@ -20,19 +20,19 @@ jephos names those patterns and implements them:
 | [`group`](jephos/primitives/group.py)       | partition items into classes you didn't know in advance, judging pairs (all of them, or the ones your blocker offers) | implemented |
 | [`search`](jephos/primitives/search.py)     | walk a tree to the right leaf for each item, one Choice per level, with a beam | implemented |
 | [`minimize`](jephos/primitives/minimize.py) | shrink a misbehaving input to the part that actually decides it | implemented |
-| `match`                                     | line up two sets against each other | in progress |
+| [`match`](jephos/primitives/match.py)       | line up two sets against each other, judging pairs across them (all of them, or the ones your cross-set blocker offers), with optimal one-to-one assignment | implemented |
 
 Around the primitives:
 
 | Capability | Status |
 |------------|--------|
-| Command line for every primitive but `match` (`filter`, `label`, `rank`, `group`, `search`, `minimize`) | implemented |
-| Fitting a plan on a slice of your data: `label` (options per judgment), `filter` (pack size), `group` (neighbours), `search` (beam) | implemented |
+| Command line for every primitive (`filter`, `label`, `rank`, `group`, `match`, `search`, `minimize`) | implemented |
+| Fitting a plan on a slice of your data: `label` (options per judgment), `filter` (pack size), `group` and `match` (neighbours), `search` (beam) | implemented |
 | Resuming an interrupted run from its journal; `pack`/`unpack` helpers for your own request layer | implemented |
 | Warm-up streaming (fit on the first items of a stream, then continue) for `filter` and `label` | implemented |
 | Repeated judgments in `minimize`; clustering choices in `group` | implemented |
-| Benchmarks on a second model (liquid/d1.2-ultra) | implemented for `filter`, `label`, `rank`, `group` |
-| `match`: primitive, command line and benchmark | in progress |
+| Benchmarks on a second model (liquid/d1.2-ultra) | implemented for `filter`, `label`, `rank`, `group`, `match` |
+| `match`: primitive, command line and benchmark (Abt-Buy) | implemented |
 
 [Status](docs/STATUS.md) lists what is done and what remains, with the measured results behind each claim in [`bench/RESULTS.md`](bench/RESULTS.md).
 

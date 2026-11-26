@@ -25,7 +25,8 @@ order does. The result reports `violations` (judged triples with exactly two edg
 `neighbours` is the knob `fit` tunes, and it needs the blocker. The fit runs the blocker on all the items, not a slice: an item's
 neighbour at rank 10 in a small slice is not its neighbour at rank 10 in the full set, and a uniform slice of sparse duplicates
 is mostly singletons. It then judges a seeded sample of `anchors` items against their neighbours up to rank `max_neighbours`, in
-one round, and estimates for each smaller k the share of the audited P(same) mass that sits within rank k. That is recall within
+one round, and estimates for each smaller k the share of the audited pairs judged "same" (P(same) at least `same_above`,
+the pairs clustering uses as edges) that sit within rank k. That is recall within
 `max_neighbours`, not recall of all pairs: pairs beyond `max_neighbours` are never audited. The smallest k whose bootstrap lower
 bound (anchors resampled) reaches the tolerance is chosen; when none does, or the audit finds no pair judged "same", the plan
 keeps `max_neighbours`.
@@ -468,10 +469,17 @@ class Group(Generic[T]):
         ks = [k for k in LADDER if k < max_neighbours]
         full_pairs = len(candidate_pairs(n, near)) or 1
         cost = {k: len(candidate_pairs(n, [row[:k] for row in near])) / full_pairs for k in ks}
+        same_above = self.same_above
+        # Only pairs the clustering would treat as an edge count: weak P(same) answers on unrelated pairs add up, but they do not
+        # decide a cluster, and counting them made the fit ask for far more neighbours than the clusters needed.
         mass = [
-            {k: sum(p_same.get(pair, 0.0) for rank, pair in row if rank <= k) for k in (*ks, max_neighbours)} for row in ranked
+            {k: sum(1 for rank, pair in row if rank <= k and p_same.get(pair, 0.0) >= same_above) for k in (*ks, max_neighbours)}
+            for row in ranked
         ]
-        scope = f"share of the P(same) mass judged within rank {max_neighbours} on {len(chosen_anchors)} anchors"
+        scope = (
+            f"share of the pairs judged same (P(same) >= {same_above}) within rank {max_neighbours} "
+            f"on {len(chosen_anchors)} anchors"
+        )
         unaudited = f"pairs beyond rank {max_neighbours} are not audited, so this is not recall of all pairs"
 
         evaluated: list[CandidateEstimate] = []
@@ -480,7 +488,13 @@ class Group(Generic[T]):
                 credit = [(m[k], m[max_neighbours]) for m in mass]
                 point, lower = _ratio_with_lower_bound(credit, rng)
                 evaluated.append(
-                    CandidateEstimate({"neighbours": k}, point, lower, cost[k], f"{scope} that sits within rank {k}; {unaudited}")
+                    CandidateEstimate(
+                        {"neighbours": k},
+                        point,
+                        lower,
+                        cost[k],
+                        f"{scope}, of which this share sits within rank {k}; {unaudited}",
+                    )
                 )
             reference = CandidateEstimate({"neighbours": max_neighbours}, 1.0, 1.0, 1.0, f"reference: {scope}; {unaudited}")
         else:

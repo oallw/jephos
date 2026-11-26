@@ -1,0 +1,134 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "clinc/clinc_oos/plus (test split)",
+  "intents": 12,
+  "per_intent": 16,
+  "items": 192,
+  "gold_clusters": 12,
+  "blocker_id": "BAAI/bge-small-en-v1.5",
+  "clustering": "local_search",
+  "pack_size": 50,
+  "tolerance": 0.97,
+  "anchors": 100,
+  "max_neighbours": 50,
+  "fit": {
+    "pairs_judged": 4029,
+    "requests": 81,
+    "input_tokens": 251353,
+    "cost_usd": 0.0106,
+    "wall_time_s": 2.1
+  },
+  "plan": {
+    "knobs": {
+      "neighbours": 50
+    },
+    "quality_kept": 1.0,
+    "quality_lower": 1.0,
+    "cost_ratio": 1.0,
+    "metric": "recall_within_max_neighbours",
+    "sample_size": 100,
+    "candidates": [
+      {
+        "knobs": {
+          "neighbours": 3
+        },
+        "quality_kept": 0.2529,
+        "quality_lower": 0.2343,
+        "cost_ratio": 0.0701,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 3; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 6
+        },
+        "quality_kept": 0.4639,
+        "quality_lower": 0.4408,
+        "cost_ratio": 0.1299,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 6; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 12
+        },
+        "quality_kept": 0.8092,
+        "quality_lower": 0.7881,
+        "cost_ratio": 0.2292,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 12; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 25
+        },
+        "quality_kept": 0.974,
+        "quality_lower": 0.9601,
+        "cost_ratio": 0.4858,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 25; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 50
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 1.0,
+        "note": "reference: share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+      }
+    ]
+  },
+  "fitted_run": {
+    "neighbours": 50,
+    "adjusted_rand_index": 0.5849,
+    "clusters": 78,
+    "pairs_judged": 5965,
+    "share_of_all_pairs": 0.325,
+    "unjudged_pairs": 12371,
+    "violations": 1125,
+    "requests": 121,
+    "input_tokens": 370516,
+    "cost_usd": 0.0156,
+    "wall_time_s": 3.0
+  },
+  "reference": {
+    "compared_with": "group-clinc.json",
+    "note": "read from that file, not asked again; same items, seed, pack size and code path",
+    "fitted_k_has_row": false,
+    "all_pairs": {
+      "adjusted_rand_index": 0.5711,
+      "pairs_judged": 18336,
+      "requests": 367,
+      "input_tokens": 1136767,
+      "cost_usd": 0.0477,
+      "wall_time_s": 8.5
+    },
+    "neighbours_3": {
+      "adjusted_rand_index": 0.5214,
+      "pairs_judged": 418,
+      "requests": 9,
+      "input_tokens": 25915,
+      "cost_usd": 0.0011,
+      "wall_time_s": 0.3
+    },
+    "neighbours_6": {
+      "adjusted_rand_index": 0.6355,
+      "pairs_judged": 775,
+      "requests": 16,
+      "input_tokens": 47924,
+      "cost_usd": 0.002,
+      "wall_time_s": 0.4
+    },
+    "neighbours_12": {
+      "adjusted_rand_index": 0.5959,
+      "pairs_judged": 1367,
+      "requests": 28,
+      "input_tokens": 84635,
+      "cost_usd": 0.0036,
+      "wall_time_s": 0.7
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0261
+}

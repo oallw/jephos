@@ -1,0 +1,134 @@
+{
+  "model": "liquid/d1.2-ultra",
+  "vendor": "openrouter",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "clinc/clinc_oos/plus (test split)",
+  "intents": 8,
+  "per_intent": 12,
+  "items": 96,
+  "gold_clusters": 8,
+  "blocker_id": "BAAI/bge-small-en-v1.5",
+  "clustering": "local_search",
+  "pack_size": 50,
+  "tolerance": 0.97,
+  "anchors": 60,
+  "max_neighbours": 30,
+  "fit": {
+    "pairs_judged": 1357,
+    "requests": 28,
+    "input_tokens": 91813,
+    "cost_usd": 0.0039,
+    "wall_time_s": 1.8
+  },
+  "plan": {
+    "knobs": {
+      "neighbours": 25
+    },
+    "quality_kept": 0.9965,
+    "quality_lower": 0.9917,
+    "cost_ratio": 0.8342,
+    "metric": "recall_within_max_neighbours",
+    "sample_size": 60,
+    "candidates": [
+      {
+        "knobs": {
+          "neighbours": 3
+        },
+        "quality_kept": 0.2817,
+        "quality_lower": 0.2698,
+        "cost_ratio": 0.1053,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 30 on 60 anchors, of which this share sits within rank 3; pairs beyond rank 30 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 6
+        },
+        "quality_kept": 0.5352,
+        "quality_lower": 0.5128,
+        "cost_ratio": 0.2035,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 30 on 60 anchors, of which this share sits within rank 6; pairs beyond rank 30 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 12
+        },
+        "quality_kept": 0.8908,
+        "quality_lower": 0.8581,
+        "cost_ratio": 0.3595,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 30 on 60 anchors, of which this share sits within rank 12; pairs beyond rank 30 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 25
+        },
+        "quality_kept": 0.9965,
+        "quality_lower": 0.9917,
+        "cost_ratio": 0.8342,
+        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 30 on 60 anchors, of which this share sits within rank 25; pairs beyond rank 30 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 30
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 1.0,
+        "note": "reference: share of the pairs judged same (P(same) >= 0.5) within rank 30 on 60 anchors; pairs beyond rank 30 are not audited, so this is not recall of all pairs"
+      }
+    ]
+  },
+  "fitted_run": {
+    "neighbours": 25,
+    "adjusted_rand_index": 0.9418,
+    "clusters": 11,
+    "pairs_judged": 1529,
+    "share_of_all_pairs": 0.335,
+    "unjudged_pairs": 3031,
+    "violations": 308,
+    "requests": 32,
+    "input_tokens": 103013,
+    "cost_usd": 0.0043,
+    "wall_time_s": 2.0
+  },
+  "reference": {
+    "compared_with": "group-clinc.liquid-d1.2-ultra.seed0.json",
+    "note": "read from that file, not asked again; same items, seed, pack size and code path",
+    "fitted_k_has_row": false,
+    "all_pairs": {
+      "adjusted_rand_index": 0.9418,
+      "pairs_judged": 4560,
+      "requests": 92,
+      "input_tokens": 307782,
+      "cost_usd": 0.0129,
+      "wall_time_s": 4.6
+    },
+    "neighbours_3": {
+      "adjusted_rand_index": 0.7912,
+      "pairs_judged": 193,
+      "requests": 4,
+      "input_tokens": 12943,
+      "cost_usd": 0.0005,
+      "wall_time_s": 0.4
+    },
+    "neighbours_6": {
+      "adjusted_rand_index": 0.9418,
+      "pairs_judged": 373,
+      "requests": 8,
+      "input_tokens": 25105,
+      "cost_usd": 0.0011,
+      "wall_time_s": 0.6
+    },
+    "neighbours_12": {
+      "adjusted_rand_index": 0.9546,
+      "pairs_judged": 659,
+      "requests": 14,
+      "input_tokens": 44365,
+      "cost_usd": 0.0019,
+      "wall_time_s": 0.7
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0082
+}

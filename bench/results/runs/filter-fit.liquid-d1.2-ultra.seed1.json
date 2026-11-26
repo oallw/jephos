@@ -1,0 +1,98 @@
+{
+  "model": "liquid/d1.2-ultra",
+  "vendor": "openrouter",
+  "seed": 1,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_claims": 40,
+  "n_pairs": 400,
+  "n_gold": 29,
+  "fit_slice_claims": 10,
+  "fit_slice_pairs": 100,
+  "tolerance": 0.97,
+  "fit": {
+    "requests": 175,
+    "input_tokens": 121136,
+    "cost_usd": 0.0051,
+    "wall_time_s": 7.5
+  },
+  "plan": {
+    "knobs": {
+      "pack_size": 100
+    },
+    "quality_kept": 0.9947,
+    "quality_lower": 0.9885,
+    "cost_ratio": 0.9782,
+    "metric": "decision_credit_ratio",
+    "sample_size": 100,
+    "candidates": [
+      {
+        "knobs": {
+          "pack_size": 1
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 0.4988,
+        "note": "noise floor: pack_size=1 asked again on 50 of 100 items; flip_rate=0.0000 flip_rate_upper=0.0513 mean_abs_p_shift=0.0014"
+      },
+      {
+        "knobs": {
+          "pack_size": 5
+        },
+        "quality_kept": 0.9977,
+        "quality_lower": 0.9931,
+        "cost_ratio": 0.9824,
+        "note": "passes; flip_rate=0.0100 mean_abs_p_shift=0.0221"
+      },
+      {
+        "knobs": {
+          "pack_size": 25
+        },
+        "quality_kept": 0.9977,
+        "quality_lower": 0.9931,
+        "cost_ratio": 0.9789,
+        "note": "passes; flip_rate=0.0100 mean_abs_p_shift=0.0263"
+      },
+      {
+        "knobs": {
+          "pack_size": 100
+        },
+        "quality_kept": 0.9947,
+        "quality_lower": 0.9885,
+        "cost_ratio": 0.9782,
+        "note": "passes; flip_rate=0.0200 mean_abs_p_shift=0.0228"
+      }
+    ]
+  },
+  "runs": {
+    "pack_1_brute_force": {
+      "auroc_vs_gold": 0.9659,
+      "requests": 400,
+      "input_tokens": 110801,
+      "cost_usd": 0.0047,
+      "wall_time_s": 14.5
+    },
+    "with_fitted_plan": {
+      "auroc_vs_gold": 0.9594,
+      "requests": 5,
+      "input_tokens": 108431,
+      "cost_usd": 0.0046,
+      "wall_time_s": 1.5,
+      "flip_rate": 0.01,
+      "mean_abs_p_shift": 0.0254,
+      "decision_credit_ratio": 0.9982
+    }
+  },
+  "vs_hand_set": {
+    "compared_with": "filter-packing.liquid-d1.2-ultra.seed1.json",
+    "fitted_pack_size": 100,
+    "noise_flip_rate": 0,
+    "by_repeat_flip_rate": null,
+    "by_fit_rule": 5,
+    "matches_best_by_repeat_flip_rate": false,
+    "matches_best_by_fit_rule": false
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0143
+}

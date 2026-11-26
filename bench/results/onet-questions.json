@@ -1,0 +1,108 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "typesafeAI/evalsafe-onet",
+  "documents": 6,
+  "questions": 288,
+  "kinds": {
+    "noul": 150,
+    "choice": 42,
+    "score": 96
+  },
+  "repeat_documents": 3,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 288,
+      "input_tokens": 598060,
+      "wall_time_s": 22.5,
+      "cost_usd": 0.0251,
+      "answered": 288,
+      "agreement_with_reference": 0.8333
+    },
+    "pack_1_run_b": {
+      "requests": 138,
+      "input_tokens": 320005,
+      "wall_time_s": 6.2,
+      "cost_usd": 0.0134,
+      "answered": 138,
+      "agreement_with_reference": 0.8333,
+      "questions": 138,
+      "flip_rate": 0.0217,
+      "flip_rate_by_kind": {
+        "choice": 0.0476,
+        "noul": 0.0145,
+        "score": 0.0208
+      },
+      "mean_tv_distance": 0.0141
+    },
+    "pack_5": {
+      "requests": 58,
+      "input_tokens": 162070,
+      "wall_time_s": 6.1,
+      "cost_usd": 0.0068,
+      "answered": 288,
+      "agreement_with_reference": 0.8299,
+      "questions": 288,
+      "flip_rate": 0.0174,
+      "flip_rate_by_kind": {
+        "choice": 0.0476,
+        "noul": 0.0067,
+        "score": 0.0208
+      },
+      "mean_tv_distance": 0.0142
+    },
+    "pack_10": {
+      "requests": 29,
+      "input_tokens": 106694,
+      "wall_time_s": 3.5,
+      "cost_usd": 0.0045,
+      "answered": 288,
+      "agreement_with_reference": 0.8368,
+      "questions": 288,
+      "flip_rate": 0.0174,
+      "flip_rate_by_kind": {
+        "choice": 0.0238,
+        "noul": 0.0133,
+        "score": 0.0208
+      },
+      "mean_tv_distance": 0.0138
+    },
+    "pack_25": {
+      "requests": 12,
+      "input_tokens": 74872,
+      "wall_time_s": 2.0,
+      "cost_usd": 0.0031,
+      "answered": 288,
+      "agreement_with_reference": 0.8264,
+      "questions": 288,
+      "flip_rate": 0.0208,
+      "flip_rate_by_kind": {
+        "choice": 0.0238,
+        "noul": 0.0133,
+        "score": 0.0312
+      },
+      "mean_tv_distance": 0.016
+    },
+    "pack_50": {
+      "requests": 6,
+      "input_tokens": 63095,
+      "wall_time_s": 1.6,
+      "cost_usd": 0.0026,
+      "answered": 288,
+      "agreement_with_reference": 0.8333,
+      "questions": 288,
+      "flip_rate": 0.0208,
+      "flip_rate_by_kind": {
+        "choice": 0,
+        "noul": 0.02,
+        "score": 0.0312
+      },
+      "mean_tv_distance": 0.0156
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0556
+}

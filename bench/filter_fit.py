@@ -3,9 +3,9 @@
 The evaluation pairs are the filter-packing benchmark's (same claims, seed and BM25 top 10); the fit slice is the next claims in
 the same seeded order, so it never overlaps them. The fit runs on the slice; then the evaluation pairs are asked one question per
 request (brute force) and under the fitted plan. Reports the plan with every candidate the fit weighed, the fit's own usage, and
-for both runs AUROC against gold relevance, requests, tokens, cost and wall time, plus the planned run's flip rate at P(yes) >= 0.5
-and mean |change in P(yes)| against brute force. Also says whether the fitted pack size is the best hand-set row of the matching
-filter-packing result.
+for both runs AUROC against gold relevance, requests, tokens, cost and wall time, plus the planned run's flip rate at
+P(yes) >= 0.5 and mean |change in P(yes)| against brute force. Also says whether the fitted pack size is the best hand-set row
+of the matching filter-packing result.
 
     uv run --group bench python bench/filter_fit.py [--claims 120] [--fit-claims 20]
         [--claims 40 --fit-claims 10 --seed 1 --vendor openrouter --model liquid/d1.2-ultra --price-per-mtok 0.042]

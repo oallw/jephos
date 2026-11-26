@@ -90,7 +90,9 @@ def test_fit_picks_the_smallest_rung_that_holds_the_duplicates():
     assert [c.quality_lower for c in plan.candidates] == [0.0, 1.0, 1.0]
     assert [c.cost_ratio for c in plan.candidates] == [120 / 460, 220 / 460, 1.0]
     assert "not recall of all pairs" in plan.candidates[0].note
-    assert plan.candidates[2].note.startswith("reference: share of the P(same) mass judged within rank 12 on 10 anchors")
+    assert plan.candidates[2].note.startswith(
+        "reference: share of the pairs judged same (P(same) >= 0.5) within rank 12 on 10 anchors"
+    )
 
 
 def test_a_duplicate_at_rank_one_is_kept_by_the_smallest_rung():

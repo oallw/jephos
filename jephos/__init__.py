@@ -30,13 +30,14 @@ from jephos.algorithm import (
 from jephos.backend.base import AskResult, Backend, BackendError, FatalBackendError, RetryableError
 from jephos.backend.budget import CostCappedBackend
 from jephos.backend.replay import ReplayBackend
-from jephos.candidates import Blocker, Shortlist
+from jephos.candidates import Blocker, CrossBlocker, Shortlist
 from jephos.orchestration.runner import Ask, RunResult, RunStats, run_judgments, run_judgments_async, stream_judgments
 from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, PlanMismatchError
 from jephos.primitives._common import ResultStream
 from jephos.primitives.filter import Filter, FilteredItem, FilterResult, filter
 from jephos.primitives.group import Group, GroupResult, group
 from jephos.primitives.label import Label, LabeledItem, LabelResult, label, route
+from jephos.primitives.match import Match, MatchResult, match
 from jephos.primitives.minimize import Chunker, LineChunker, Minimize, MinimizeResult, minimize
 from jephos.primitives.rank import Rank, RankResult, rank
 from jephos.primitives.search import Search, SearchResult, Tree, search
@@ -67,12 +68,14 @@ __all__ = [
     "BackendExecutor",
     "Blocker",
     "CandidateEstimate",
+    "CrossBlocker",
     "DEFAULT_TOLERANCE",
     "Executor",
     "ExecutorLike",
     "Filter",
     "Group",
     "Label",
+    "Match",
     "Minimize",
     "Plan",
     "PlanMismatchError",
@@ -107,6 +110,7 @@ __all__ = [
     "LabeledItem",
     "Limits",
     "LineChunker",
+    "MatchResult",
     "MinimizeResult",
     "NoulA",
     "NoulCriteria",
@@ -127,6 +131,7 @@ __all__ = [
     "filter",
     "group",
     "label",
+    "match",
     "minimize",
     "noul",
     "rank",

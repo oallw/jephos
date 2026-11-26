@@ -21,7 +21,7 @@ team = choice("which team should handle this?", {"billing": "payments, invoices,
 urgency = score("how urgent is this?", ["can wait", "this week", "today"])
 ```
 
-## 2. The six primitives
+## 2. The seven primitives
 
 Each primitive is a class with `run` (and `run_async` for use inside an event loop) plus a one-line function over it. Results line up with the input by position, so duplicate or unhashable items work. Every result has `items`, `model`, `failed` (positions whose judgment failed), `plan` and `run` (requests, judgments, tokens, cost and wall time of that call).
 
@@ -95,6 +95,17 @@ from jephos.primitives.minimize import LineChunker
 result = minimize(log_text, noul("does this log still show the failure?"), LineChunker(), backend=backend)
 result.minimal           # the reduced text
 result.confirmed         # True when a final round agreed that the result passes and no piece can be removed
+```
+
+**match** lines up two sets one-to-one: it judges pairs across them and returns the assignment that maximises the total P(match) above the threshold (`assignment="greedy"` and `one_to_one=False` are the alternatives). Left and right items that found no partner are reported. By default every left x right pair is judged; a `CrossBlocker` (your function from the two lists and a count k to each left item's k nearest right candidates) limits that, and `Match.fit` chooses k on a sample of left items.
+
+```python
+from jephos import match, noul
+
+result = match(abt, buy, noul("do these two product listings describe the same product?"), backend=backend,
+               blocker=nearest, blocker_id="my-embedder", neighbours=5)
+result.pairs             # (left position, right position), sorted
+result.left_unmatched    # left items that found no partner
 ```
 
 ## 3. Keeping a big run cheap
@@ -234,11 +245,50 @@ executor = BackendExecutor(backend, journal_path="run.jsonl")   # records every 
 
 ## 7. Command line
 
-Every primitive has a command: `jephos filter`, `label`, `rank`, `group`, `search` and `minimize`. They read items from a file or stdin and print one JSON line per result (`minimize` prints the reduced text); see the README for examples and `jephos <command> --help` for the flags, including `--max-usd`, `--vendor`, `--dry-run`, `--strict`, `--journal` and `--resume` (reuse the answers already in the journal file). `jephos filter` also takes `--warmup N` to fit the pack size on the first N lines of a stream. `group` judges every pair, so it refuses inputs above `--max-pairs` (default 5,000 pairs) until you raise the limit; blocking needs your own function and is Python-only. `search` takes its tree as a JSON file (`--tree`), `minimize` takes one document and prints the minimal text on stdout and a summary on stderr.
+Every primitive has a command: `jephos filter`, `label`, `rank`, `group`, `match`, `search` and `minimize`. They read items from a file or stdin and print one JSON line per result (`minimize` prints the reduced text); see the README for examples and `jephos <command> --help` for the flags, including `--max-usd`, `--vendor`, `--dry-run`, `--strict`, `--journal` and `--resume` (reuse the answers already in the journal file). `jephos filter` also takes `--warmup N` to fit the pack size on the first N lines of a stream. `group` judges every pair, so it refuses inputs above `--max-pairs` (default 5,000 pairs) until you raise the limit; blocking needs your own function and is Python-only. `match` takes two files (left and right), judges every pair unless limited (`--max-pairs`, checked before `--dry-run`), and prints `left  ->  right  (p_match=...)` lines. `search` takes its tree as a JSON file (`--tree`), `minimize` takes one document and prints the minimal text on stdout and a summary on stderr.
+
+Real runs on Jev (each under a cent; the two summary lines go to stderr):
+
+```
+$ jephos group "are these two messages asking for the same thing?" dup.txt --format text
+7 item(s), 21 pair(s) to judge
+Reset my password
+I can't log in, need a password reset
+
+How do I export my data?
+Export all my account data please
+
+Cancel my subscription
+Please cancel the subscription on my account
+
+What are your opening hours?
+
+violations=0, unjudged_pairs=0
+1 request(s), 21 judgment(s), 1288 in / 372 out tokens, 0.17s
+
+$ jephos match "do these two listings describe the same product?" left.txt right.txt --format text
+3 left and 4 right item(s), 12 pair(s) to judge
+Apple iPod nano 8GB silver  ->  Apple 8GB iPod nano (Silver)  (p_match=0.96)
+Sony Bravia 40 inch LCD TV KDL-40V4100  ->  Sony KDL40V4100 40" Bravia LCD HDTV  (p_match=0.97)
+Canon PowerShot SD1100 digital camera  ->  (no match)
+unjudged_pairs=0, unmatched_right=["Canon PowerShot SD1100 IS 8MP Digital Elph Camera", "Bose SoundDock Series II"]
+1 request(s), 12 judgment(s), 1009 in / 210 out tokens, 0.18s
+
+$ jephos search "which support category does this ticket belong to?" tickets.txt --tree tree.json --format text
+I was charged twice for my order, please refund the duplicate  (leaf=billing/refund, path=['billing', 'refund'], confidences=[1.0, 0.99])
+I forgot my password and can't sign in  (leaf=account/password reset, path=['account', 'password reset'], confidences=[1.0, 1.0])
+2 request(s), 4 judgment(s), 846 in / 134 out tokens, 0.32s
+
+$ jephos minimize "does this log still show the job failure?" log.txt
+2026-11-26 10:00:04 ERROR job 17 failed: connection reset by peer
+{"confirmed": true, "judgments": 7, "removed": 7, "rounds": 4}
+4 request(s), 7 judgment(s), 1605 in / 135 out tokens, 0.69s
+```
+
+The `match` example shows a miss: the Canon camera listing was not paired with its plausible partner at the default threshold (0.5), which is why `unmatched_right` lists it. `--match-above` moves that threshold.
 
 ## 8. What is not implemented yet
 
-- `match` (lining up two sets) is in progress.
 - A `JsonChunker` for `minimize`.
 - Refitting a stream after its warm-up, and a random (instead of first-items) warm-up sample.
 - Rate-limit feedback: the executor retries on 429 responses but does not yet adapt its concurrency to them.

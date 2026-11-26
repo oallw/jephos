@@ -13,4 +13,7 @@ Shortlist: TypeAlias = Callable[[Any, int], Sequence[str]]
 """label: the `k` option names most worth showing for this item, best first."""
 
 Blocker: TypeAlias = Callable[[Sequence[Any], int], Sequence[Sequence[int]]]
-"""group and match: for each item position, up to `k` neighbour positions, nearest first. Pairs not offered are never judged."""
+"""group: for each item position, up to `k` neighbour positions, nearest first. Pairs not offered are never judged."""
+
+CrossBlocker: TypeAlias = Callable[[Sequence[Any], Sequence[Any], int], Sequence[Sequence[int]]]
+"""match: for each left position, up to `k` right positions, nearest first. Pairs not offered are never judged."""

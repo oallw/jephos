@@ -697,10 +697,21 @@ def search_fig() -> None:
 # ---------------------------------------------------------------------------------------------------------------------------
 # all primitives on one Pareto-style chart: absolute score against ground truth versus total input tokens
 
-SECOND = "liquid/d1.2-ultra"
+SECOND = "d1.2-ultra"
 JEV = "jev-1.14.0"
-PRIMS = {"filter": BLUE, "label": VERMILLION, "rank": GREEN, "group": "#CC79A7"}
-SCORE_NAME = {"filter": "AUROC", "label": "accuracy", "rank": "nDCG@10", "group": "ARI"}
+PRIMS = {"filter": BLUE, "label": VERMILLION, "rank": GREEN, "group": "#CC79A7", "match": "#E69F00"}
+SCORE_NAME = {"filter": "AUROC", "label": "accuracy", "rank": "nDCG@10", "group": "ARI", "match": "F1"}
+
+
+def fit_result(name: str, model: str) -> dict | None:
+    """The fit benchmark result for a model: the primary file for Jev, the matching run file for the second model."""
+    if model == JEV:
+        path = RESULTS / f"{name}.json"
+        return json.loads(path.read_text()) if path.exists() else None
+    for run in runs(name):
+        if "liquid" in str(run.get("model")):
+            return run
+    return None
 
 
 def run_groups() -> list[dict]:
@@ -734,6 +745,17 @@ def run_groups() -> list[dict]:
             }
             for n in (5, 25, 100)
         ]
+        fit = fit_result("filter-fit", model)
+        if fit:
+            fr = fit["runs"]["with_fitted_plan"]
+            rows.append(
+                {
+                    "name": f"fitted plan ({fit['plan']['knobs']['pack_size']} per request)",
+                    "kind": "fitted",
+                    "tokens": fr["input_tokens"],
+                    "score": fr["auroc_vs_gold"],
+                }
+            )
         add("filter", model, rows)
     for model, d in ((JEV, load("label-fit")), (SECOND, next(x for x in runs("label-fit") if "liquid" in str(x.get("model"))))):
         r = d["runs"]
@@ -818,7 +840,45 @@ def run_groups() -> list[dict]:
             }
             for k in (3, 6, 12)
         ]
+        fit = fit_result("group-fit", model)
+        if fit:
+            fr = fit["fitted_run"]
+            rows.append(
+                {
+                    "name": f"fitted plan ({fit['plan']['knobs']['neighbours']} neighbours)",
+                    "kind": "fitted",
+                    "tokens": fr["input_tokens"],
+                    "score": fr["adjusted_rand_index"],
+                }
+            )
         add("group", model, rows)
+    for model, d in (
+        (JEV, load("match-abtbuy")),
+        (SECOND, next((x for x in runs("match-abtbuy") if "liquid" in str(x.get("model"))), None)),
+    ):
+        if d is None:
+            continue
+        r = d["runs"]
+        rows = [{"name": "all pairs", "kind": "brute", "tokens": r["all_pairs"]["input_tokens"], "score": r["all_pairs"]["f1"]}]
+        rows += [
+            {
+                "name": f"{k} nearest",
+                "kind": "reshape",
+                "tokens": r[f"neighbours_{k}"]["input_tokens"],
+                "score": r[f"neighbours_{k}"]["f1"],
+            }
+            for k in (1, 3, 5, 10)
+        ]
+        if "with_fitted_plan" in r:
+            rows.append(
+                {
+                    "name": "fitted plan",
+                    "kind": "fitted",
+                    "tokens": r["with_fitted_plan"]["input_tokens"],
+                    "score": r["with_fitted_plan"]["f1"],
+                }
+            )
+        add("match", model, rows)
     return groups
 
 
@@ -850,6 +910,8 @@ START_OFFSET = {
     ("label", JEV): (16, -4, "left"),
     ("rank", JEV): (16, 0, "left"),
     ("group", JEV): (16, 0, "left"),
+    ("match", JEV): (0, -26, "center"),
+    ("match", SECOND): (20, 30, "right"),
     ("filter", SECOND): (-14, -26, "right"),
     ("label", SECOND): (0, -28, "center"),
     ("rank", SECOND): (16, 0, "left"),
@@ -860,6 +922,8 @@ PICK_OFFSET = {
     ("label", JEV): (0, 16, "center"),
     ("rank", JEV): (-10, -15, "right"),
     ("group", JEV): (0, -16, "center"),
+    ("match", JEV): (0, 16, "center"),
+    ("match", SECOND): (0, -16, "center"),
     ("filter", SECOND): (0, 16, "center"),
     ("label", SECOND): (0, -16, "center"),
     ("rank", SECOND): (-10, 14, "right"),
@@ -867,10 +931,9 @@ PICK_OFFSET = {
 }
 
 
-def pareto() -> None:
-    w, h = 760, 520
+def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = False) -> alt.LayerChart:
+    w = 760
     xdom = (7e3, 4.5e6)
-    ydom = (0.5, 1.02)
     xs = alt.Scale(type="log", domain=list(xdom))
     ys = alt.Scale(domain=list(ydom))
     groups = run_groups()
@@ -887,7 +950,7 @@ def pareto() -> None:
         srt = sorted(g["rows"], key=lambda r: -r["tokens"])
         layers.append(
             alt.Chart(data([{"x": r["tokens"], "y": r["score"], "o": i, "prim": g["prim"]} for i, r in enumerate(srt)]))
-            .mark_line(strokeWidth=1.3, opacity=0.4, strokeDash=[1, 0] if g["model"] == JEV else [5, 3])
+            .mark_line(clip=True, strokeWidth=1.3, opacity=0.4, strokeDash=[1, 0] if g["model"] == JEV else [5, 3])
             .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys), order="o:Q", color=color)
         )
     arrows, heads = [], []
@@ -915,7 +978,7 @@ def pareto() -> None:
             )
     layers.append(
         alt.Chart(data(arrows))
-        .mark_rule(strokeWidth=2.8)
+        .mark_rule(clip=True, strokeWidth=2.8)
         .encode(
             x=alt.X("x:Q", scale=xs),
             x2="x2:Q",
@@ -933,17 +996,19 @@ def pareto() -> None:
     shape = alt.Shape(
         "model:N",
         scale=alt.Scale(domain=[JEV, SECOND], range=["circle", "square"]),
-        legend=alt.Legend(title="model", orient="right", symbolStrokeColor=INK, symbolFillColor="#ffffff"),
+        legend=alt.Legend(title="model", orient="right", symbolStrokeColor=INK, symbolFillColor="#ffffff") if top else None,
     )
     layers.append(
         alt.Chart(data(pts))
-        .mark_point(filled=True, stroke="white", strokeWidth=1.4, opacity=0.95)
+        .mark_point(clip=True, filled=True, stroke="white", strokeWidth=1.4, opacity=0.95)
         .encode(
             x=alt.X(
                 "x:Q",
                 scale=xs,
                 axis=alt.Axis(
-                    title="total input tokens of the run (log scale; lower is cheaper)",
+                    title=None if top and not single else "total input tokens of the run (log scale; lower is cheaper)",
+                    labels=single or not top,
+                    ticks=single or not top,
                     values=[1e4, 3e4, 1e5, 3e5, 1e6, 3e6],
                     format="~s",
                 ),
@@ -952,9 +1017,13 @@ def pareto() -> None:
                 "y:Q",
                 scale=ys,
                 axis=alt.Axis(
-                    title="score against ground truth (higher is better; each primitive has its own metric)",
+                    title="score against ground truth (higher is better; each primitive has its own metric)" if single else None,
                     format=".2f",
-                    values=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+                    values=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+                    if single
+                    else [0.90, 0.92, 0.94, 0.96, 0.98, 1.0]
+                    if top
+                    else [0.5, 0.6, 0.7, 0.8],
                 ),
             ),
             color=alt.Color(
@@ -963,8 +1032,10 @@ def pareto() -> None:
                 legend=alt.Legend(
                     title="primitive (metric)",
                     orient="right",
-                    labelExpr="datum.label == 'filter' ? 'filter (AUROC)' : datum.label == 'label' ? 'label (accuracy)' : datum.label == 'rank' ? 'rank (nDCG@10)' : 'group (ARI)'",
-                ),
+                    labelExpr="datum.label == 'filter' ? 'filter (AUROC)' : datum.label == 'label' ? 'label (accuracy)' : datum.label == 'rank' ? 'rank (nDCG@10)' : datum.label == 'group' ? 'group (ARI)' : 'match (F1)'",
+                )
+                if top
+                else None,
             ),
             shape=shape,
             size=alt.Size("size:Q", scale=None),
@@ -972,19 +1043,19 @@ def pareto() -> None:
     )
     layers.append(
         alt.Chart(data([{"x": r["tokens"], "y": r["score"]} for g in groups for r in g["rows"] if r["kind"] == "brute"]))
-        .mark_point(shape="circle", size=560, filled=False, stroke=INK, strokeWidth=1.6)
+        .mark_point(clip=True, shape="circle", size=560, filled=False, stroke=INK, strokeWidth=1.6)
         .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
     )
     fit = [{"x": r["tokens"], "y": r["score"]} for g in groups for r in g["rows"] if r["kind"] == "fitted"]
     if fit:
         layers.append(
             alt.Chart(data(fit))
-            .mark_point(shape="diamond", size=300, filled=False, stroke=INK, strokeWidth=2)
+            .mark_point(clip=True, shape="diamond", size=300, filled=False, stroke=INK, strokeWidth=2)
             .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
         )
     layers.append(
         alt.Chart(data(heads))
-        .mark_point(shape="triangle-up", size=260, filled=True, stroke="white", strokeWidth=1.2)
+        .mark_point(clip=True, shape="triangle-up", size=260, filled=True, stroke="white", strokeWidth=1.2)
         .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys), angle=alt.Angle("angle:Q", scale=None), color=color)
     )
     for g in groups:
@@ -1004,31 +1075,228 @@ def pareto() -> None:
                 weight="bold",
                 size=11,
                 color=PRIMS[g["prim"]],
+                clip=True,
             )
         )
         if pk:
             dx, dy, align = PICK_OFFSET[(g["prim"], g["model"])]
             layers.append(
                 halo_text(
-                    pk["tokens"], pk["score"], pk["name"], xs, ys, dx=dx, dy=dy, align=align, size=10.5, color=PRIMS[g["prim"]]
+                    pk["tokens"],
+                    pk["score"],
+                    pk["name"],
+                    xs,
+                    ys,
+                    dx=dx,
+                    dy=dy,
+                    align=align,
+                    size=10.5,
+                    color=PRIMS[g["prim"]],
+                    clip=True,
                 )
             )
-    chart = alt.layer(*layers).properties(
-        width=w,
-        height=h,
+    return alt.layer(*layers).properties(width=w, height=h)
+
+
+def pareto() -> None:
+    chart = pareto_panel((0.5, 1.02), 620, True, single=True).properties(
         title=alt.TitleParams(
             "Every primitive: the brute force, and the move to the cheapest reshape that keeps 97% of its score",
             subtitle=[
-                "Ringed marker: the brute force. Arrow: to the cheapest reshape within 3% of its score, labelled with its setting. Diamond: the fitted plan (label, Jev).",
-                f"Circle, solid: {JEV}. Square, dashed: {SECOND} (Liquid AI d1.2-ultra via OpenRouter), on smaller samples. Thin lines join each run's other reshapes. Rank: N=100 (Jev), N=50 (second model).",
+                "Ringed marker: the brute force. Arrow: to the cheapest reshape within 3% of its score, labelled with its setting. Diamond: the setting the fit chose (the fitted run's tokens, without the one-off fit).",
+                f"Circle, solid: {JEV}. Square, dashed: {SECOND} (Liquid AI, via OpenRouter), on smaller samples. Thin lines join each run's other reshapes. Rank: N=100 (Jev), N=50 (second model).",
             ],
-        ),
+        )
     )
     out(chart.resolve_scale(color="independent", shape="independent"), "pareto")
 
 
+def match_fig() -> None:
+    d = json.loads((RESULTS / "match-abtbuy.json").read_text())
+    series = [("jev-1.14.0 (100 x 200)", d, BLUE, "circle")]
+    for r in runs("match-abtbuy"):
+        series.append((f"{r.get('model')} ({r.get('left')} x {r.get('right')})", r, GREEN, "square"))
+    xs = alt.Scale(type="log", domain=[0.3, 150])
+    ys = alt.Scale(domain=[93, 101.5])
+    band = (
+        alt.Chart(data([{"a": 93, "b": TOLERANCE * 100}]))
+        .mark_rect(color=BAND, opacity=0.8)
+        .encode(y=alt.Y("a:Q", scale=ys), y2="b:Q")
+    )
+    layers = [band]
+    domain = [s[0] for s in series]
+    rng = [s[2] for s in series]
+    shapes = [s[3] for s in series]
+    rows = []
+    for name, r, _, _ in series:
+        base = r["runs"]["all_pairs"]["f1"]
+        for key, run in r["runs"].items():
+            if key == "all_pairs":
+                continue
+            rows.append({"name": name, "x": run["share_of_all_pairs"] * 100, "y": run["f1"] / base * 100, "key": key})
+    plain = [r for r in rows if r["key"] != "with_fitted_plan"]
+    layers.append(
+        alt.Chart(data(plain))
+        .mark_line(strokeWidth=2)
+        .encode(
+            x=alt.X("x:Q", scale=xs),
+            y=alt.Y("y:Q", scale=ys),
+            color=alt.Color(
+                "name:N", scale=alt.Scale(domain=domain, range=rng), legend=alt.Legend(title=None, orient="bottom-right")
+            ),
+        )
+    )
+    layers.append(
+        alt.Chart(data(plain))
+        .mark_point(size=110, filled=True, stroke="white", strokeWidth=1.2)
+        .encode(
+            x=alt.X(
+                "x:Q",
+                scale=xs,
+                axis=alt.Axis(
+                    values=[0.5, 1, 2, 5, 10, 20, 50, 100],
+                    labelExpr="datum.value + '%'",
+                    title="share of all pairs judged (k = nearest candidates judged per left record)",
+                ),
+            ),
+            y=alt.Y(
+                "y:Q", scale=ys, axis=alt.Axis(title="F1 as a share of the same run's all-pairs F1 (%)", values=[94, 96, 98, 100])
+            ),
+            color=alt.Color("name:N", scale=alt.Scale(domain=domain, range=rng), legend=None),
+            shape=alt.Shape("name:N", scale=alt.Scale(domain=domain, range=shapes), legend=None),
+        )
+    )
+    fit = [r for r in rows if r["key"] == "with_fitted_plan"]
+    if fit:
+        layers.append(
+            alt.Chart(data(fit))
+            .mark_point(shape="diamond", size=320, filled=False, stroke=INK, strokeWidth=2)
+            .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+        )
+    layers.append(
+        alt.Chart(data([{"x": 100, "y": 100}]))
+        .mark_point(shape=STAR, size=480, filled=True, color=INK)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+    )
+    layers.append(text(100, 100, "brute force: every pair", dy=24, align="center", weight="bold", x_scale=xs, y_scale=ys))
+    for r in plain:
+        if r["name"].startswith("jev") and r["key"] in ("neighbours_1", "neighbours_3", "neighbours_10"):
+            layers.append(
+                text(
+                    r["x"],
+                    r["y"],
+                    r["key"].replace("neighbours_", "k="),
+                    dx=0,
+                    dy=-16,
+                    align="center",
+                    x_scale=xs,
+                    y_scale=ys,
+                    size=10.5,
+                )
+            )
+    chart = alt.layer(*layers).properties(
+        width=560,
+        height=330,
+        title=alt.TitleParams(
+            "Match: judging a few percent of the pairs finds the same matches as judging all of them",
+            subtitle=[
+                "Abt-Buy product listings, one-to-one. Diamond: the neighbour count the fit chose. Shaded: more than 3% below the brute force.",
+                "Easy benchmark: the true partner is among the 5 nearest for every record.",
+            ],
+        ),
+    )
+    out(chart, "match")
+
+
+def onet_fig() -> None:
+    series = [(JEV, load("onet-questions"), BLUE, "circle", "solid")]
+    series += [(SECOND, r, GREEN, "square", "dashed") for r in runs("onet-questions") if "liquid" in str(r.get("model"))]
+    xs = alt.Scale(type="log", domain=[3.5, 80])
+    ys = alt.Scale(domain=[-0.5, 15])
+    rows, noise, share = [], [], []
+    for name, d, _, _, _ in series:
+        r = d["runs"]
+        base = r["pack_1_run_a"]["input_tokens"]
+        for key, run in r.items():
+            if key in ("pack_1_run_a", "pack_1_run_b"):
+                continue
+            n = int(key.removeprefix("pack_"))
+            rows.append({"model": name, "x": n, "y": run["flip_rate"] * 100})
+            share.append(
+                {"model": name, "x": n, "y": run["flip_rate"] * 100, "t": f"{run['input_tokens'] / base * 100:.0f}% of tokens"}
+            )
+        if "pack_1_run_b" in r:
+            noise.append({"model": name, "y": r["pack_1_run_b"]["flip_rate"] * 100})
+    domain = [s_[0] for s_ in series]
+    color = alt.Color(
+        "model:N",
+        scale=alt.Scale(domain=domain, range=[s_[2] for s_ in series]),
+        legend=alt.Legend(title=None, orient="top-left"),
+    )
+    layers = [
+        alt.Chart(data(rows))
+        .mark_line(strokeWidth=2)
+        .encode(
+            x=alt.X("x:Q", scale=xs),
+            y=alt.Y("y:Q", scale=ys),
+            color=color,
+            strokeDash=alt.StrokeDash(
+                "model:N",
+                scale=alt.Scale(domain=domain, range=[s_[4] == "dashed" and [5, 3] or [1, 0] for s_ in series]),
+                legend=None,
+            ),
+        ),
+        alt.Chart(data(rows))
+        .mark_point(size=120, filled=True, stroke="white", strokeWidth=1.2)
+        .encode(
+            x=alt.X(
+                "x:Q",
+                scale=xs,
+                axis=alt.Axis(values=[5, 10, 25, 50], title="questions per request (about one document; 1 = brute force)"),
+            ),
+            y=alt.Y("y:Q", scale=ys, axis=alt.Axis(title="answers that differ from the brute force (%)", values=[0, 5, 10, 15])),
+            color=color,
+            shape=alt.Shape("model:N", scale=alt.Scale(domain=domain, range=[s_[3] for s_ in series]), legend=None),
+        ),
+    ]
+    for n in noise:
+        c = BLUE if n["model"] == JEV else GREEN
+        layers.append(
+            alt.Chart(data([{"y": n["y"]}]))
+            .mark_rule(strokeDash=[2, 3], strokeWidth=1.6, color=c)
+            .encode(y=alt.Y("y:Q", scale=ys))
+        )
+    for sh in share:
+        if sh["x"] in (5, 50):
+            layers.append(
+                text(
+                    sh["x"],
+                    sh["y"],
+                    sh["t"],
+                    dx=0,
+                    dy=-16 if sh["model"] == JEV else 16,
+                    align="center",
+                    size=10.5,
+                    x_scale=xs,
+                    y_scale=ys,
+                )
+            )
+    chart = alt.layer(*layers).properties(
+        width=560,
+        height=330,
+        title=alt.TitleParams(
+            "Packing many questions about one document: safe on Jev, not on d1.2-ultra",
+            subtitle=[
+                "EvalSafe O*NET. Dotted lines: how much each model's answers differ between two identical brute-force runs.",
+                "Jev's 50-question requests differ no more than that and cost a tenth of the tokens.",
+            ],
+        ),
+    )
+    out(chart, "onet")
+
+
 def main() -> None:
-    for fn in (pareto, filter_fig, label_fig, rank_fig, group_fig, minimize_fig, search_fig):
+    for fn in (pareto, filter_fig, match_fig, onet_fig, label_fig, rank_fig, group_fig, minimize_fig, search_fig):
         fn()
         print("drew", fn.__name__)
 

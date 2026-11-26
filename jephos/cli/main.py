@@ -1,4 +1,4 @@
-"""Run judgments over text from a shell pipeline: filter, label, rank, group, search, minimize."""
+"""Run judgments over text from a shell pipeline: filter, label, rank, group, match, search, minimize."""
 
 from __future__ import annotations
 
@@ -619,12 +619,22 @@ def rank_command(**opts: Any) -> None:
 
 
 def _structure_options(f: Callable[..., Any]) -> Callable[..., Any]:
-    """Arguments and flags shared by `group`, `search` and `minimize`: QUESTION [INPUT_PATH], --pack-size, --dry-run,
-    --strict and the backend selection `_common_options` also carries. These commands take no `--probe` file.
+    """Arguments and flags shared by `group`, `search` and `minimize`: QUESTION [INPUT_PATH], then `_run_flags`. These
+    commands take no `--probe` file.
     """
-    options = [
+    arguments = [
         click.argument("question"),
         click.argument("input_path", required=False, default="-", type=click.Path(exists=True, dir_okay=False, allow_dash=True)),
+    ]
+    f = _run_flags(f)
+    for argument in reversed(arguments):
+        f = argument(f)
+    return f
+
+
+def _run_flags(f: Callable[..., Any]) -> Callable[..., Any]:
+    """--pack-size, --dry-run, --strict and the backend selection `_common_options` also carries."""
+    options = [
         click.option("--pack-size", default=25, show_default=True, help="Judgments per request."),
         click.option("--dry-run", is_flag=True, help="Print the compiled questions; make no requests."),
         click.option("--strict", is_flag=True, help="Exit nonzero if the run did not fully succeed."),
@@ -747,6 +757,84 @@ async def _run_group(opts: dict[str, Any]) -> bool:
         logger.warning("%s pair(s) unjudged, counted as not the same (use --strict to exit nonzero)", result.unjudged_pairs)
     _log_summary(executor.totals())
     return result.unjudged_pairs == 0
+
+
+def _write_match_line(left: Line, right: Line | None, p_match: float | None, output_format: str) -> None:
+    if output_format == "ndjson":
+        fields = {"left": left.raw, "right": right.raw if right is not None else None, "p_match": p_match}
+        print(json.dumps(fields, sort_keys=True), flush=True)
+    elif output_format == "tsv":
+        print(f"{left.raw}\t{right.raw if right is not None else ''}\t{p_match if p_match is not None else ''}", flush=True)
+    elif right is None:
+        print(f"{left.raw}  ->  (no match)", flush=True)
+    else:
+        print(f"{left.raw}  ->  {right.raw}  (p_match={p_match})", flush=True)
+
+
+def _write_match_summary(unmatched_right: list[str], unjudged_pairs: int, output_format: str) -> None:
+    if output_format == "ndjson":
+        print(json.dumps({"unjudged_pairs": unjudged_pairs, "unmatched_right": unmatched_right}, sort_keys=True), flush=True)
+    elif output_format == "tsv":
+        print("\t".join([str(unjudged_pairs), *unmatched_right]), flush=True)
+    else:
+        print(f"unjudged_pairs={unjudged_pairs}, unmatched_right={json.dumps(unmatched_right)}", flush=True)
+
+
+async def _run_match(opts: dict[str, Any]) -> bool:
+    from jephos.primitives.match import Match, candidate_pairs
+    from jephos.primitives.match import build_asks as match_build_asks
+    from jephos.schema import noul
+
+    question = noul(opts["question"])
+    left = [line async for line in read_lines(opts["left_path"], ndjson=opts["ndjson"], key_field=None)]
+    right = [line async for line in read_lines(opts["right_path"], ndjson=opts["ndjson"], key_field=None)]
+    pairs = len(left) * len(right)
+    if pairs > opts["max_pairs"]:
+        raise click.ClickException(
+            f"{len(left)} left and {len(right)} right items make {pairs} pairs to judge, more than --max-pairs "
+            f"{opts['max_pairs']}; raise --max-pairs to run them all, or match smaller inputs"
+        )
+    logger.info("%s left and %s right item(s), %s pair(s) to judge", len(left), len(right), pairs)
+
+    if opts["dry_run"]:
+        texts = [_item_text(line) for line in left], [_item_text(line) for line in right]
+        asks, _ = match_build_asks(*texts, candidate_pairs(len(left), len(right)), question)
+        _print_asks(asks)
+        return True
+
+    executor = BackendExecutor(
+        _build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"], resume=opts["resume"]
+    )
+    try:
+        matching: Match[Line, Line] = Match(
+            question,
+            match_above=opts["match_above"],
+            one_to_one=not opts["many_to_one"],
+            assignment=opts["assignment"],
+            pack_size=opts["pack_size"],
+            render_left=_item_text,
+            render_right=_item_text,
+        )
+        result = await matching.run_async(left, right, executor)
+    finally:
+        executor.close()
+
+    output_format = opts["output_format"]
+    for i, j in enumerate(result.partners):
+        if j is None:
+            _write_match_line(left[i], None, None, output_format)
+        else:
+            _write_match_line(left[i], right[j], result.p_match[(i, j)], output_format)
+    _write_match_summary([right[j].raw for j in result.right_unmatched], result.unjudged_pairs, output_format)
+
+    if result.failed:
+        logger.warning(
+            "%s of %s left item(s) had every pair judgment fail (use --strict to exit nonzero)", len(result.failed), len(left)
+        )
+    elif result.unjudged_pairs:
+        logger.warning("%s pair(s) unjudged, counted as no match", result.unjudged_pairs)
+    _log_summary(executor.totals())
+    return not result.failed
 
 
 async def _run_search(opts: dict[str, Any]) -> bool:
@@ -879,6 +967,39 @@ def _invoke_structure(run: Callable[[dict[str, Any]], Awaitable[bool]], **opts: 
 @_structure_options
 def group_command(**opts: Any) -> None:
     _invoke_structure(_run_group, **opts)
+
+
+@cli.command(
+    "match",
+    help="Semantic join: pair each line of LEFT_PATH with the line of RIGHT_PATH it corresponds to.\n\n"
+    'QUESTION is a yes/no question about one left and one right item ("do these two records describe the same product?"). '
+    "Both inputs are files, one item per line (one JSON value per line with --json); stdin is not read. Prints one line per "
+    "left item, in input order, then a summary line with the unmatched right items.",
+)
+@click.argument("question")
+@click.argument("left_path", type=click.Path(exists=True, dir_okay=False))
+@click.argument("right_path", type=click.Path(exists=True, dir_okay=False))
+@click.option("--match-above", type=float, default=0.5, show_default=True, help="Minimum P(match) for two items to be paired.")
+@click.option("--many-to-one", is_flag=True, help="Let several left items share one right partner.")
+@click.option(
+    "--assignment",
+    type=click.Choice(["optimal", "greedy"]),
+    default="optimal",
+    show_default=True,
+    help="One-to-one pairing: the heaviest matching overall, or strongest pair first. Ignored with --many-to-one.",
+)
+@click.option(
+    "--max-pairs",
+    type=int,
+    default=5000,
+    show_default=True,
+    help="Refuse inputs that make more pairs than this: every left x right pair is judged, "
+    "since blocking needs your own nearest-neighbour function and is available only from Python.",
+)
+@_item_options
+@_run_flags
+def match_command(**opts: Any) -> None:
+    _invoke_structure(_run_match, **opts)
 
 
 @cli.command("search", help="Semantic routing: walk each item down a tree of categories to a leaf.")

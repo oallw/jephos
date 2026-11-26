@@ -25,3 +25,15 @@ Failures: none; no failed judgments, refusals or vendor errors in any run.
 The OpenRouter `cost_usd` values equal input tokens at $0.042 per million, so the service either reported no cost or reported the same figure; the runs do not distinguish the two.
 Sample sizes differ from the primary runs and between models (and the liquid runs use only N = 10 and 50 for ranking, so there is no windowed variant), so compare qualitatively.
 Reproduce with `bench/filter_packing.py` / `bench/scifact_rank.py` and `--seed`, `--vendor`, `--model`, `--claims` / `--queries`, `--ns`.
+
+## Fit runs
+
+`bench/filter_fit.py` and `bench/group_fit.py` fit a plan and run it. The primary Jev seed-0 results are `../filter-fit.json` (120 claims, 1,200 evaluation pairs, fit slice the next 20 claims = 200 pairs) and `../group-fit.json` (CLINC150, 12 intents x 16 = 192 items, 100 anchors, max_neighbours 50): Jev $0.0555 and $0.0261. Each file compares with the matching filter-packing / group-clinc file (`vs_hand_set` / `reference`), whose numbers are read rather than asked again.
+
+| File | Model | Seed | Sample | Spend |
+| --- | --- | --- | --- | --- |
+| `filter-fit.liquid-d1.2-ultra.seed1.json` | liquid/d1.2-ultra (OpenRouter) | 1 | 40 claims, 400 evaluation pairs (same as its filter-packing run), fit slice 10 claims = 100 pairs | $0.0143 |
+| `group-fit.liquid-d1.2-ultra.seed0.json` | liquid/d1.2-ultra (OpenRouter) | 0 | CLINC150, 8 intents x 12 = 96 items (same as its group-clinc run), 60 anchors, max_neighbours 30 | $0.0082 |
+
+Fit runs: Jev $0.0833 (including $0.0017 of small smoke runs not kept), OpenRouter $0.0225. Failures: none; no failed judgments, cap trips or vendor errors. The Jev group fit kept max_neighbours (50): no smaller k reached the 0.97 lower bound on the P(same)-mass recall.
+The liquid filter fit chose pack size 100 on a 100-pair slice, but on its 400 evaluation pairs the fitted run flipped 1% of decisions against brute force where the pack-1 repeat flipped none; under the fit's own rule applied to the 400-pair hand-set rows only pack 5 passes. Packing saves only about 2% of tokens on liquid (cost ratio 0.978); the savings are in requests and wall time.

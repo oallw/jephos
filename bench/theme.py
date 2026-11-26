@@ -118,11 +118,14 @@ def text(
     x_scale: alt.Scale | None = None,
     y_scale: alt.Scale | None = None,
     baseline: str = "middle",
+    clip: bool = False,
 ) -> alt.Chart:
     """One text label next to a data point (offsets in pixels)."""
     return (
         alt.Chart(alt.Data(values=[{"x": x, "y": y, "t": label}]))
-        .mark_text(align=align, baseline=baseline, dx=dx, dy=dy, fontSize=size, color=color, fontWeight=weight, lineBreak="\n")
+        .mark_text(
+            align=align, baseline=baseline, dx=dx, dy=dy, fontSize=size, color=color, fontWeight=weight, lineBreak="\n", clip=clip
+        )
         .encode(x=alt.X("x:Q", scale=x_scale or alt.Undefined), y=alt.Y("y:Q", scale=y_scale or alt.Undefined), text="t:N")
     )
 

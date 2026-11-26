@@ -12,6 +12,7 @@ The question this page answers: **did the cheaper run give nearly the same resul
 | `label`: show fewer options | Yes at 20 options: accuracy 0.898 vs 0.914; the automatic plan is more cautious than needed on CLINC | 82% cheaper (same request count) |
 | `rank`: one question over all candidates | Yes, no measurable loss: 0.772 vs 0.740 nDCG@10 at N=100 (interval includes 0); windows: no gain | 4x fewer requests, 17% cheaper, 2.5x faster |
 | `group`: judge only near neighbours | Yes on two Jev samples: 6 neighbours score within 3% of all pairs or above (0.635 vs 0.571; the second sample: 0.682 vs 0.691 at 6) | 4.2% of the pairs, 23x fewer requests |
+| `match`: judge only near candidates | Yes: F1 0.947 vs 0.958 at 300 of 20,000 pairs (an easy benchmark) | 1.5% of the pairs, 67x fewer requests |
 | `minimize`: batch the candidates (simulated) | Yes with a perfect judge; with noisy verdicts it needs repeated judgments | With a perfect judge: 30% fewer judgments and about 6x fewer sequential steps; with repeated judgments (3 votes) it uses about 2 to 3 times the baseline's judgments |
 | `search`: beam (simulated) | Cannot say against a brute force (none is possible); within the simulation a beam of 2 repairs most early errors | Costs 1.7x the judgments of beam 1 and finds the leaf 13 points more often (5% error) |
 
@@ -65,6 +66,19 @@ More runs (different samples; the second model is smaller). Flip rate (with the 
 | liquid/d1.2-ultra | 1 | 400 | 0.966 → 0.958 | 0.00% (0) / 1.25% (5) | 0.0000 / 0.0268 | 400 → 4 | -2% | 15.4 s → 1.0 s |
 
 On Jev, AUROC holds on every seed and the decision flips stay within a few pairs of the repeat run (flip counts are in the *Flip rate* column). The second model gives identical answers when asked twice, so its repeat run shows no change at all; packing moved its probabilities by about 0.03 on average, flipped a handful of decisions and lowered AUROC by 0.7 to 0.9 points, and saved almost no tokens because its per-request overhead is small. Packing is safe on Jev and should be checked, not assumed, on another model.
+
+**With a fitted plan.** `Filter.fit` runs the questions at 1 per request on a slice of other pairs as the reference, then at each candidate pack size, and keeps the largest pack size that changes no more decisions than the model does when asked twice. Flip rate is against the brute force run:
+
+| Model | Run | AUROC ↑ | Flip rate vs brute force ↓ | Requests ↓ | Input tokens ↓ | Cost ↓ | Wall time ↓ |
+|---|---|---|---|---|---|---|---|
+| jev-1.14.0 | 1 per request (brute force, 1200 pairs) | 0.957 | - | 1200 | 642,986 | $0.0270 | 25.9 s |
+| jev-1.14.0 | with the fitted plan (100 per request) | 0.956 | 0.67% (8 pairs) | 13 | 335,553 | $0.0141 | 0.8 s |
+| jev-1.14.0 | fitting the plan (once, on 200 other pairs) | - | - | 350 | 342,555 | $0.0144 | 7.7 s |
+| liquid/d1.2-ultra | 1 per request (brute force, 400 pairs) | 0.966 | - | 400 | 110,801 | $0.0047 | 14.5 s |
+| liquid/d1.2-ultra | with the fitted plan (100 per request) | 0.959 | 1.00% (4 pairs) | 5 | 108,431 | $0.0046 | 1.5 s |
+| liquid/d1.2-ultra | fitting the plan (once, on 100 other pairs) | - | - | 175 | 121,136 | $0.0051 | 7.5 s |
+
+On Jev the fit picked 100 per request, the same as the best hand-set row, and the fitted run's flip rate stays within the repeat run's. On the second model it also picked 100, but its fitted run flipped 1% of decisions where a repeat of the brute force flipped none: the fit estimates the model's own noise from a repeat run on only half of a small slice, which cannot tell a 1% change from none, so on a model whose repeat runs are identical it is too permissive. The fit costs about as much as a quarter to a half of one brute-force run of this size.
 
 ## 2. `label`: can each item be shown fewer options?
 
@@ -210,7 +224,62 @@ More runs: ARI for all pairs and for k nearest neighbours (local-search clusteri
 
 The second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers.
 
-## 5. `minimize`: can an input be shrunk with fewer rounds? (simulated)
+**With a fitted plan.** `Group.fit` runs the blocker on all items, judges a sample of anchor items against their neighbours up to rank 50 (30 for the smaller sample), and keeps the smallest neighbour count that captures enough of the pairs judged "same":
+
+| Model | Run | ARI ↑ | Pairs judged ↓ | Requests ↓ | Input tokens ↓ | Cost ↓ | Wall time ↓ |
+|---|---|---|---|---|---|---|---|
+| jev-1.14.0 | all pairs (brute force, 192 items) | 0.571 | 100% | 367 | 1,136,767 | $0.0477 | 8.5 s |
+| jev-1.14.0 | with the fitted plan (50 neighbours) | 0.585 | 32.5% | 121 | 370,516 | $0.0156 | 3.0 s |
+| jev-1.14.0 | fitting the plan (once, 100 anchors) | - | 4,029 pairs | 81 | 251,353 | $0.0106 | 2.1 s |
+| liquid/d1.2-ultra | all pairs (brute force, 96 items) | 0.942 | 100% | 92 | 307,782 | $0.0129 | 4.6 s |
+| liquid/d1.2-ultra | with the fitted plan (25 neighbours) | 0.942 | 33.5% | 32 | 103,013 | $0.0043 | 2.0 s |
+| liquid/d1.2-ultra | fitting the plan (once, 60 anchors) | - | 1,357 pairs | 28 | 91,813 | $0.0039 | 1.8 s |
+
+The fit is cautious. It asked for 50 neighbours on Jev (the most it was allowed) and 25 on the second model, so the fitted runs judged about a third of all pairs and scored about the same as all pairs, whereas fixed 6 neighbours scored as well or better on a twelfth of the pairs. The fit measures how many of the pairs judged "same" fall within rank k, but clustering reaches the same clusters long before every same-pair is judged, because a few edges inside a cluster link the rest: pair recall is a conservative proxy for cluster quality. A fit that scored the clustering itself would pick smaller counts; this one is safe but pays for about three times the pairs it needs.
+
+## 5. `match`: can two lists be lined up without judging every pair?
+
+**Setup.** 100 product listings from one shop (Abt) are lined up one-to-one against 200 listings from another (Buy) that contain every partner plus 100 listings with no partner on the left (the Abt-Buy entity-matching benchmark, one-to-one subsample; the data is downloaded at runtime). The question is "do these two product listings describe the same product?" **Brute force:** judge all pairs and pick the best one-to-one assignment. **What we change:** judge only each left record's k nearest right records by text embedding (the caller's blocking function, not part of jephos), or the neighbour count `Match.fit` chooses. Model jev-1.14.0, 8 requests in flight, 50 pairs per request.
+
+**Columns.** *Precision*: the share of the pairs returned that are right; *recall*: the share of the true pairs that were found; *F1*: their harmonic mean (all higher is better). *Pairs judged*: how many of the pairs were asked.
+
+| Run | Precision ↑ | Recall ↑ | F1 ↑ | Pairs judged ↓ | Requests ↓ | Input tokens ↓ | Cost ↓ | Wall time ↓ |
+|---|---|---|---|---|---|---|---|---|
+| all pairs (brute force, 20,000 pairs) | 1.000 | 0.920 | 0.958 | 20,000 (100.0%) | 400 | 1,735,300 | $0.0729 | 9.8 s |
+| 1 nearest neighbour | 0.989 | 0.870 | 0.925 | 100 (0.5%) | 2 | 8,545 | $0.0004 | 0.2 s |
+| ★ **3 nearest** | **1.000** | **0.900** | **0.947** | **300 (1.5%)** | **6** | **25,912** | **$0.0011** | **0.2 s** |
+| 5 nearest | 1.000 | 0.920 | 0.958 | 500 (2.5%) | 10 | 43,254 | $0.0018 | 0.4 s |
+| 10 nearest | 1.000 | 0.920 | 0.958 | 1,000 (5.0%) | 20 | 86,311 | $0.0036 | 0.9 s |
+| with the fitted plan (6 nearest) | 1.000 | 0.920 | 0.958 | 600 (3.0%) | 13 | 51,959 | $0.0022 | 0.5 s |
+| fitting the plan (once, on 60 left records) | - | - | - | 1,200 | 24 | 103,582 | $0.0043 | 0.7 s |
+
+★ = cheapest blocked row whose F1 is within 3% of the brute force's.
+
+**Result.** Judging only each record's 3 nearest candidates (by text embedding) found the same matches as judging all 20,000 pairs (0.947 F1 against 0.958), in 300 pairs, 6 requests and 0.2 s instead of 400 requests and 9.8 s, at 1.5% of the tokens. The fit chose 6 neighbours and matched the brute force's F1 exactly at 3.0% of the pairs; fitting itself cost $0.0043. This benchmark is easy: product names usually carry the model code on both sides, so the true partner is already among the 5 nearest by embedding for every record, and the brute force itself is limited by recall (it declines 8 of 100 pairs the gold says match), not by wrong matches. The assignment step makes no difference when no two left records compete for a partner, which was the case here for Jev; on the second model's smaller sample greedy and optimal one-to-one assignment picked different pairs (optimal maximises the total of P(match) minus the threshold, which is not the same as the number of correct pairs). One run on a 100 by 200 subsample; a second model on 60 by 100.
+
+![Matching: blocking to the nearest few candidates loses nothing here at a few percent of the pairs.](figures/match.png)
+
+*Matching: blocking to the nearest few candidates loses nothing here at a few percent of the pairs.*
+
+More runs (F1 of the brute force, of 3 nearest neighbours, and of the fitted plan; the second model's sample is smaller):
+
+| Model | Sample | All pairs F1 | 3 neighbours F1 | Fitted plan F1 | Requests: all pairs → 3 neighbours | Tokens: all pairs → 3 neighbours |
+|---|---|---|---|---|---|---|
+| jev-1.14.0 | 100 x 200 | 0.958 | 0.947 (1.5% of pairs) | 6 neighbours: 0.958 (3.0% of pairs) | 400 → 6 | 1,735,300 → 25,912 |
+| liquid/d1.2-ultra | 60 x 100 | 0.949 | 0.949 (3.0% of pairs) | 3 neighbours: 0.949 (3.0% of pairs) | 120 → 4 | 521,880 → 15,468 |
+
+Assignment variants on the same pair probabilities (recomputed from each all-pairs run, no new requests):
+
+| Model | Assignment | Precision ↑ | Recall ↑ | F1 ↑ | Pairs returned |
+|---|---|---|---|---|---|
+| jev-1.14.0 | optimal one-to-one | 1.000 | 0.920 | 0.958 | 92 |
+| jev-1.14.0 | greedy one-to-one | 1.000 | 0.920 | 0.958 | 92 |
+| jev-1.14.0 | many-to-one | 1.000 | 0.920 | 0.958 | 92 |
+| liquid/d1.2-ultra | optimal one-to-one | 0.966 | 0.933 | 0.949 | 58 |
+| liquid/d1.2-ultra | greedy one-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| liquid/d1.2-ultra | many-to-one | 0.983 | 0.950 | 0.966 | 58 |
+
+## 6. `minimize`: can an input be shrunk with fewer rounds? (simulated)
 
 **Setup.** An input of n lines in which exactly two lines matter; a simulated judge answers "does this input still show the problem?" correctly except that it flips its verdict with the stated probability (noise). No model is involved. **Baseline:** classic sequential delta debugging against the same judge, which asks one question at a time. **What we change:** ask every candidate reduction of a round together (and optionally several times, "votes"), then confirm the result.
 
@@ -234,7 +303,7 @@ The second model's pair answers cluster far better (ARI 0.94 on its sample), and
 
 *Batching cuts the waiting steps about six-fold; repeated judgments recover most of what noise destroys.*
 
-## 6. `search`: how wide a beam does a tree walk need? (simulated)
+## 7. `search`: how wide a beam does a tree walk need? (simulated)
 
 **Setup.** A tree with 512 leaves (8 children per node, 3 levels); each of 400 items has a true leaf; at each node a simulated model picks the child that contains it with probability 1 minus the per-node error. **Baseline:** none; a flat question over all leaves is not possible here. **What we vary:** the beam, the number of paths kept alive at each level.
 
@@ -259,3 +328,86 @@ The second model's pair answers cluster far better (ARI 0.94 on its sample), and
 ![A second path per item repairs most early mistakes; a third adds cost without benefit.](figures/search.png)
 
 *A second path per item repairs most early mistakes; a third adds cost without benefit.*
+
+## 8. More datasets
+
+Four further benchmarks, chosen to test the findings above on data from outside the first ones. Each is one run on a small sample with a small cost, and the second model's samples are the smallest because its budget was nearly spent, so read the second model's numbers as a warning sign, not a measurement.
+
+### 8.1 Many questions about one document (EvalSafe O*NET)
+
+**Setup.** EvalSafe O*NET (TypeSafe, Apache-2.0) has synthetic workplace documents with 50 yes/no, ordinal and choice questions each, and a reference answer for every question from the consensus of two other models. This is the setting the library's request packing was made for: a request carries one document once and up to N of its questions. 6 documents (288 questions: 150 yes/no, 96 ordinal, 42 choice) were asked one question per request (brute force) and packed 5, 10, 25 and 50 per request; questions the two reference models disagreed on are left out. The brute force was repeated on 3 documents to measure the model's own noise. Second model: 3 documents.
+
+**Columns.** *Differs from brute force*: the share of questions whose top answer is not the same as in the first one-per-request run. *Agrees with reference*: the share of questions whose top answer is the reference consensus (not a measure of correctness, since the reference is itself model-made). 
+
+| Model | Run | Differs from brute force ↓ | Agrees with reference ↑ | Requests ↓ | Input tokens ↓ | Cost ↓ | Wall time ↓ |
+|---|---|---|---|---|---|---|---|
+| jev-1.14.0 | 1 per request (brute force, 288 questions) | - | 0.833 | 288 | 598,060 | $0.0251 | 22.5 s |
+| jev-1.14.0 | 1 per request again (first 138 questions) | 2.2% | 0.833 | 138 | 320,005 | - | - |
+| jev-1.14.0 | 5 per request | 1.7% | 0.830 | 58 | 162,070 | $0.0068 | 6.1 s |
+| jev-1.14.0 | 25 per request | 2.1% | 0.826 | 12 | 74,872 | $0.0031 | 2.0 s |
+| jev-1.14.0 | 50 per request | 2.1% | 0.833 | 6 | 63,095 | $0.0026 | 1.6 s |
+| liquid/d1.2-ultra | 1 per request (brute force, 138 questions) | - | 0.775 | 138 | 265,427 | $0.0111 | 15.1 s |
+| liquid/d1.2-ultra | 1 per request again (first 38 questions) | 0.0% | 0.737 | 38 | 127,582 | - | - |
+| liquid/d1.2-ultra | 5 per request | 8.7% | 0.768 | 28 | 72,537 | $0.0030 | 3.0 s |
+| liquid/d1.2-ultra | 25 per request | 12.3% | 0.761 | 6 | 33,959 | $0.0014 | 1.8 s |
+| liquid/d1.2-ultra | 50 per request | 13.0% | 0.761 | 3 | 28,338 | $0.0012 | 1.9 s |
+
+![Packing 50 questions per request costs a tenth of the tokens and moves no more answers on Jev than a repeat run does; on the second model it moves about one in eight.](figures/onet.png)
+
+*Packing 50 questions per request costs a tenth of the tokens and moves no more answers on Jev than a repeat run does; on the second model it moves about one in eight.*
+
+**Result.** On Jev, packing all 50 questions of a document into one request kept 83% agreement with the reference (the same as the brute force), changed 2.1% of top answers (a repeat of the brute force changed 2.2%) and used 11% of the input tokens: 6 requests instead of 288 for six documents. The second model behaves differently: a repeat of its brute force changed none of 38 answers, but every packed run changed 8% to 13% of 138, the agreement with the reference fell by up to three points, and the answers' probabilities moved more (total-variation distance 0.07 to 0.11 against 0.01 on Jev). So the same reshape is nearly free on one model and not on another, which is why the fit has to be run per model. Small samples: 138 to 288 questions, 3 to 6 documents.
+
+### 8.2 Independent tasks (When2Call)
+
+**Setup.** NVIDIA's When2Call (CC BY 4.0): a user request and the tools on offer, and the job is to pick the kind of reply (answer directly, call a tool, ask for more information, or say it cannot be done). Each task is a four-way Choice question with its own text, so packing can save only per-request overhead, not repeated content. Tasks are balanced across reply types; the gold reply type is the dataset's.
+
+| Model | Run | Differs from brute force ↓ | Accuracy ↑ | Requests ↓ | Input tokens ↓ | Cost ↓ | Wall time ↓ |
+|---|---|---|---|---|---|---|---|
+| jev-1.14.0 | 1 per request (brute force, 150 tasks) | - | 0.753 | 150 | 85,197 | $0.0036 | 3.3 s |
+| jev-1.14.0 | 1 per request again | 4.7% | 0.733 | 150 | 85,197 | $0.0036 | 3.3 s |
+| jev-1.14.0 | 5 per request | 1.3% | 0.747 | 30 | 54,117 | $0.0023 | 0.7 s |
+| jev-1.14.0 | 25 per request | 3.3% | 0.733 | 6 | 47,901 | $0.0020 | 0.2 s |
+| liquid/d1.2-ultra | 1 per request (brute force, 60 tasks) | - | 0.683 | 60 | 16,961 | $0.0007 | 2.7 s |
+| liquid/d1.2-ultra | 1 per request again | 0.0% | 0.683 | 60 | 16,961 | $0.0007 | 3.1 s |
+| liquid/d1.2-ultra | 5 per request | 6.7% | 0.683 | 12 | 16,673 | $0.0007 | 0.7 s |
+| liquid/d1.2-ultra | 25 per request | 6.7% | 0.650 | 3 | 16,619 | $0.0007 | 0.5 s |
+
+**Result.** Packing 5 or 25 tasks per request kept accuracy on Jev (0.73 to 0.75, the range of the two brute-force runs) and changed 1% to 3% of answers, within the repeat run's 5%, but saved 36% to 44% of the tokens rather than 89%, because the tool lists dominate and are not shared. The wall time fell by more than the tokens did (3.3 s to 0.2 s) because far fewer requests were needed. On the second model (60 tasks) the token count barely changed (16,961 to 16,619) and 7% of answers moved. Packing independent tasks is a latency and request-count saving, not a token saving.
+
+### 8.3 A harder match (Amazon-Google)
+
+**Setup.** 100 Amazon products against 1100 Google products, of which only 100 are the partners (the Leipzig Amazon-Google benchmark, one-to-one subsample, rendered as title plus manufacturer). All 110,000 pairs would cost about $0.3, so the brute force was not run and the rows are scored against the gold matches. Blocking recall (a partner among the k nearest by embedding): k=1: 0.80, k=3: 0.99, k=5: 1.00, k=10: 1.00, k=20: 1.00.
+
+| Run | Precision ↑ | Recall ↑ | F1 ↑ | Pairs judged ↓ | Requests ↓ | Input tokens ↓ | Cost ↓ |
+|---|---|---|---|---|---|---|---|
+| 1 nearest | 0.939 | 0.770 | 0.846 | 100 (0.09%) | 2 | 7,135 | $0.0003 |
+| 3 nearest | 0.957 | 0.890 | 0.922 | 300 (0.27%) | 6 | 21,462 | $0.0009 |
+| 5 nearest | 0.957 | 0.890 | 0.922 | 500 (0.45%) | 10 | 35,937 | $0.0015 |
+| 10 nearest | 0.957 | 0.890 | 0.922 | 1,000 (0.91%) | 20 | 72,307 | $0.0030 |
+| with the fitted plan (20 nearest) | 0.968 | 0.900 | 0.933 | 2,000 (1.82%) | 41 | 145,318 | $0.0061 |
+| fitting the plan (once, 1,200 pairs) | - | - | - | 1,200 | 24 | 87,169 | $0.0037 |
+
+**Result.** This is harder than Abt-Buy: F1 plateaus at 0.92 where Abt-Buy reached 0.96, because the model declines some true pairs even when the partner is in the shortlist (the partner is among the 3 nearest for 99% of records, so blocking is not the limit). Judging 3 nearest neighbours reaches the same F1 as 10 at a third of the cost. The fit asked for the maximum it was allowed, 20, which scored 0.933 (one more match found) but judged twice as many pairs as 10, so on this data it is again the cautious choice. 100 of 1,100 right records are partners; the rest are distractors.
+
+### 8.4 A real hierarchy (20 Newsgroups)
+
+**Setup.** 120 posts from 19 newsgroups under five topics taken from the group names (comp, rec, sci, politics, religion) are routed to their group, either by one Choice over all 19 groups or by walking the tree: topic, then group. Unlike the simulated tree this one is small enough for a flat Choice, so the flat answer is the reference.
+
+| Run | Group accuracy ↑ | Topic accuracy ↑ | Agrees with flat ↑ | Judgments ↓ | Requests ↓ | Input tokens ↓ | Cost ↓ |
+|---|---|---|---|---|---|---|---|
+| one Choice over all 19 groups (reference) | 0.825 | 0.917 | - | 120 | 5 | 66,210 | $0.0028 |
+| tree walk, beam 1 | 0.750 | 0.817 | 0.867 | 240 | 10 | 59,329 | $0.0025 |
+| tree walk, beam 2 | 0.750 | 0.808 | 0.858 | 360 | 15 | 89,296 | $0.0038 |
+| tree walk, beam 3 | 0.758 | 0.817 | 0.867 | 480 | 20 | 118,737 | $0.0050 |
+| tree walk with the fitted plan (beam 4) | 0.758 | 0.817 | 0.867 | 600 | 25 | 147,021 | $0.0062 |
+| fitting the plan (once, 40 posts) | - | - | - | - | 26 | 127,953 | $0.0054 |
+
+**Result.** A tree walk is not worth it here: the flat Choice was more accurate (0.825 against 0.750 at beam 1) at about the same cost, since 19 options are cheap. Widening the beam did not help, and the fit asked for its maximum beam of 4 (the 3% tolerance could not be met by a narrower beam on 40 posts), which costs more than the flat answer. The tree walk exists for trees whose leaves do not fit in one question (more than 255 options); this benchmark does not test that case, which is why the earlier simulated tree is the only evidence for it.
+
+### 8.5 Not run
+
+- **Hard knowledge and reasoning sets (HLE multiple choice, AA-Omniscience):** one question per item, about 500 items, answers need reasoning, so there is nothing to pack, sort, group or match. Not a fit.
+- **TREC-DL for `rank`:** needs the MS MARCO passage collection and its relevance judgments, and a rank run of 100 passages per query costs about $0.05 on Jev; the budget was spent on the benchmarks above.
+- **A real failing log or diff for `minimize`:** public corpora with a known minimal failing input are large (bug databases) and were not set up; the simulated study remains the only evidence.
+- **Second-model runs of the Amazon-Google and newsgroups benchmarks:** the OpenRouter budget was spent.

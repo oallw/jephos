@@ -1,0 +1,112 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "20 Newsgroups (test split), 19 groups under 5 topics",
+  "posts": 120,
+  "fit_posts": 40,
+  "tolerance": 0.97,
+  "fit": {
+    "requests": 26,
+    "input_tokens": 127953,
+    "cost_usd": 0.0054
+  },
+  "plan": {
+    "knobs": {
+      "beam": 4
+    },
+    "quality_kept": 1.0,
+    "quality_lower": 1.0,
+    "cost_ratio": 1.0,
+    "metric": "agreement_with_widest_beam",
+    "candidates": [
+      {
+        "knobs": {
+          "beam": 1
+        },
+        "quality_kept": 0.975,
+        "quality_lower": 0.925,
+        "note": ""
+      },
+      {
+        "knobs": {
+          "beam": 2
+        },
+        "quality_kept": 0.975,
+        "quality_lower": 0.925,
+        "note": ""
+      },
+      {
+        "knobs": {
+          "beam": 3
+        },
+        "quality_kept": 0.975,
+        "quality_lower": 0.925,
+        "note": ""
+      },
+      {
+        "knobs": {
+          "beam": 4
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "note": "reference: the widest beam"
+      }
+    ]
+  },
+  "runs": {
+    "flat_choice_over_19_groups": {
+      "leaf_accuracy": 0.825,
+      "topic_accuracy": 0.9167,
+      "judgments": 120,
+      "requests": 5,
+      "input_tokens": 66210,
+      "cost_usd": 0.0028,
+      "wall_time_s": 0.5
+    },
+    "beam_1": {
+      "leaf_accuracy": 0.75,
+      "topic_accuracy": 0.8167,
+      "agreement_with_flat": 0.8667,
+      "judgments": 240,
+      "requests": 10,
+      "input_tokens": 59329,
+      "cost_usd": 0.0025,
+      "wall_time_s": 0.4
+    },
+    "beam_2": {
+      "leaf_accuracy": 0.75,
+      "topic_accuracy": 0.8083,
+      "agreement_with_flat": 0.8583,
+      "judgments": 360,
+      "requests": 15,
+      "input_tokens": 89296,
+      "cost_usd": 0.0038,
+      "wall_time_s": 0.6
+    },
+    "beam_3": {
+      "leaf_accuracy": 0.7583,
+      "topic_accuracy": 0.8167,
+      "agreement_with_flat": 0.8667,
+      "judgments": 480,
+      "requests": 20,
+      "input_tokens": 118737,
+      "cost_usd": 0.005,
+      "wall_time_s": 0.6
+    },
+    "with_fitted_plan": {
+      "leaf_accuracy": 0.7583,
+      "topic_accuracy": 0.8167,
+      "agreement_with_flat": 0.8667,
+      "judgments": 600,
+      "requests": 25,
+      "input_tokens": 147021,
+      "cost_usd": 0.0062,
+      "wall_time_s": 0.8
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0256
+}

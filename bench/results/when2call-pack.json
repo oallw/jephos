@@ -1,0 +1,48 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "nvidia/When2Call (test config, mcq split), balanced by reply type",
+  "tasks": 150,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 150,
+      "input_tokens": 85197,
+      "wall_time_s": 3.3,
+      "cost_usd": 0.0036,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7533
+    },
+    "pack_1_run_b": {
+      "requests": 150,
+      "input_tokens": 85197,
+      "wall_time_s": 3.3,
+      "cost_usd": 0.0036,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7333,
+      "flip_rate": 0.0467
+    },
+    "pack_5": {
+      "requests": 30,
+      "input_tokens": 54117,
+      "wall_time_s": 0.7,
+      "cost_usd": 0.0023,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7467,
+      "flip_rate": 0.0133
+    },
+    "pack_25": {
+      "requests": 6,
+      "input_tokens": 47901,
+      "wall_time_s": 0.2,
+      "cost_usd": 0.002,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7333,
+      "flip_rate": 0.0333
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0114
+}
