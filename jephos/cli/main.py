@@ -76,6 +76,7 @@ def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.option("--max-usd", default=None, type=float, help="Stop before spending more than this many dollars."),
         click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
         click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
+        click.option("--resume", is_flag=True, help="Reuse answers already in the --journal file instead of asking again."),
         click.option(
             "--backend",
             type=click.Choice(["typesafe", "direct-http", "replay"]),
@@ -135,6 +136,7 @@ def _rank_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.option("--max-usd", default=None, type=float, help="Stop before spending more than this many dollars."),
         click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
         click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
+        click.option("--resume", is_flag=True, help="Reuse answers already in the --journal file instead of asking again."),
         click.option(
             "--backend",
             type=click.Choice(["typesafe", "direct-http", "replay"]),
@@ -306,7 +308,9 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
-    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    executor = BackendExecutor(
+        _build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"], resume=opts["resume"]
+    )
     failed = 0
     input_count = 0
 
@@ -318,6 +322,7 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
 
     lines = _counted(read_lines(input_path, ndjson=opts["ndjson"], key_field=key_field))
     grep = opts.get("grep", False)
+    plan = None
     try:
         if kind == "filter":
             if not isinstance(question, NoulQ):
@@ -331,7 +336,8 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
                 name=probe_name,
                 version=probe_version,
             )
-            async with contextlib.aclosing(filtering.stream(lines, executor)) as filtered:
+            stream = filtering.stream(lines, executor, warmup=opts["warmup"], warmup_timeout=opts["warmup_timeout"])
+            async with stream as filtered:
                 async for result in filtered:
                     if result.kept is None:
                         failed += 1
@@ -341,6 +347,7 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
                     else:
                         fields = {"item": result.item.raw, "kept": result.kept, "noul": result.p_yes}
                         write_result(result.item, fields, format=opts["output_format"])
+            plan = stream.plan
         else:
             if not isinstance(question, ChoiceQ | ScoreQ):
                 raise TypeError("label requires a Score or Choice question")
@@ -369,6 +376,14 @@ async def _run_stream_unwrapped(kind: str, opts: dict[str, Any]) -> bool:
     finally:
         executor.close()
 
+    if plan is not None and opts.get("warmup") is not None and not grep:
+        logger.info(
+            "warm-up fit on %s item(s): pack size %s (decision credit kept %.3f, lower bound %.3f)",
+            plan.sample_size,
+            plan.knobs["pack_size"],
+            plan.quality_kept,
+            plan.quality_lower,
+        )
     if failed:
         logger.warning(
             "%s of %s item(s) failed after split-on-failure (use --strict to exit nonzero)",
@@ -479,7 +494,7 @@ async def _run_rank_unwrapped(opts: dict[str, Any]) -> bool:
             print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
         return True
 
-    executor = BackendExecutor(_build_backend(opts), journal_path=opts["journal_path"])
+    executor = BackendExecutor(_build_backend(opts), journal_path=opts["journal_path"], resume=opts["resume"])
     try:
         ranking: Rank[Line] = Rank(
             question,
@@ -519,7 +534,13 @@ async def _run_rank(opts: dict[str, Any]) -> bool:
         raise click.ClickException(str(exc)) from exc
 
 
+def _check_resume(opts: dict[str, Any]) -> None:
+    if opts["resume"] and opts["journal_path"] is None:
+        raise click.UsageError("--resume needs --journal: it reuses the answers in that file")
+
+
 def _invoke_rank(**opts: Any) -> None:
+    _check_resume(opts)
     question, opts["input_path"] = _resolve_positional_args(opts["probe_path"], opts.pop("args"))
     opts["question"] = question
     level = logging.DEBUG if opts.get("verbose") else logging.INFO
@@ -529,6 +550,9 @@ def _invoke_rank(**opts: Any) -> None:
 
 
 def _invoke(kind: str, **opts: Any) -> None:
+    _check_resume(opts)
+    if opts.get("warmup_timeout") is not None and opts.get("warmup") is None:
+        raise click.UsageError("--warmup-timeout applies only with --warmup")
     question, opts["input_path"] = _resolve_positional_args(opts["probe_path"], opts.pop("args"))
     opts["question"] = question
     if question is None:  # --probe given; inline-only flags don't apply
@@ -547,6 +571,22 @@ def _invoke(kind: str, **opts: Any) -> None:
 @click.option("--true", default=None, help="What a 'true' answer means (only with an inline QUESTION).")
 @click.option("--false", default=None, help="What a 'false' answer means (only with an inline QUESTION).")
 @click.option("--grep", is_flag=True, help="Print only the kept items' raw text, one per line. Ignores --format.")
+@click.option(
+    "--warmup",
+    type=click.IntRange(min=20),
+    default=None,
+    metavar="N",
+    help="Fit the pack size on the first N items (at least 20; the first ones, not a random sample), print them, "
+    "then judge the rest at the fitted pack size instead of --pack-size.",
+)
+@click.option(
+    "--warmup-timeout",
+    type=click.FloatRange(min=0),
+    default=None,
+    metavar="SECONDS",
+    help="With --warmup, wait at most this long for the first N items, then fit on what arrived; "
+    "fewer than 20 arrived means no fit, and every item is judged at --pack-size.",
+)
 @_common_options
 def filter_command(**opts: Any) -> None:
     _invoke("filter", **opts)
@@ -601,6 +641,7 @@ def _structure_options(f: Callable[..., Any]) -> Callable[..., Any]:
         click.option("--max-usd", default=None, type=float, help="Stop before spending more than this many dollars."),
         click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
         click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
+        click.option("--resume", is_flag=True, help="Reuse answers already in the --journal file instead of asking again."),
         click.option(
             "--backend",
             type=click.Choice(["typesafe", "direct-http", "replay"]),
@@ -679,7 +720,9 @@ async def _run_group(opts: dict[str, Any]) -> bool:
         _print_asks(asks)
         return True
 
-    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    executor = BackendExecutor(
+        _build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"], resume=opts["resume"]
+    )
     try:
         grouping: Group[Line] = Group(question, same_above=opts["same_above"], pack_size=opts["pack_size"], render=_item_text)
         result = await grouping.run_async(lines, executor)
@@ -720,7 +763,9 @@ async def _run_search(opts: dict[str, Any]) -> bool:
         _print_asks(search_build_asks(texts, beams, tree, question, {}, Limits().max_options))
         return True
 
-    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    executor = BackendExecutor(
+        _build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"], resume=opts["resume"]
+    )
     try:
         searching: Search[Line, tuple[str, ...]] = Search(
             tree, question, beam=opts["beam"], pack_size=opts["pack_size"], render=_item_text
@@ -779,7 +824,9 @@ async def _run_minimize(opts: dict[str, Any]) -> bool:
         _print_asks(first.asks)
         return True
 
-    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    executor = BackendExecutor(
+        _build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"], resume=opts["resume"]
+    )
     try:
         result = await minimizing.run_async(source, executor)
     finally:
@@ -812,6 +859,7 @@ async def _run_clean(run: Callable[[dict[str, Any]], Awaitable[bool]], opts: dic
 
 
 def _invoke_structure(run: Callable[[dict[str, Any]], Awaitable[bool]], **opts: Any) -> None:
+    _check_resume(opts)
     logging.basicConfig(level=logging.DEBUG if opts.get("verbose") else logging.INFO, format="%(message)s")
     ok = anyio.run(_run_clean, run, opts)
     sys.exit(0 if (ok or not opts["strict"]) else 1)

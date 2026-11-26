@@ -28,9 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, TypeVar
 
-from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async, executor_for
+from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async, executor_for
 from jephos.orchestration.runner import Ask
-from jephos.primitives._common import keyed, run_blocking
+from jephos.primitives._common import executor_for_call, keyed, run_blocking
 from jephos.results import Result
 from jephos.schema import Answer, ChoiceA, ChoiceQ, Limits, NoulQ
 
@@ -225,9 +225,11 @@ def rank(
     name: str | None = None,
     version: int = 0,
     journal_path: str | Path | None = None,
+    resume: bool = False,
 ) -> RankResult[T]:
-    """One-liner over `Rank`. A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
-    runner = BackendExecutor(backend, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    """One-liner over `Rank`. A `journal_path` gives the call its own executor (and its own concurrency limiter);
+    `resume=True` answers from that journal what it already holds instead of asking again."""
+    runner = executor_for_call(backend, journal_path, resume)
     try:
         return Rank(question, top=top, gate=gate, render=render, key=key, name=name, version=version).run(candidates, runner)
     finally:

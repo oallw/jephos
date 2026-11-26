@@ -20,20 +20,19 @@ jephos names those patterns and implements them:
 | [`group`](jephos/primitives/group.py)       | partition items into classes you didn't know in advance, judging pairs (all of them, or the ones your blocker offers) | implemented |
 | [`search`](jephos/primitives/search.py)     | walk a tree to the right leaf for each item, one Choice per level, with a beam | implemented |
 | [`minimize`](jephos/primitives/minimize.py) | shrink a misbehaving input to the part that actually decides it | implemented |
-| `match`                                     | line up two sets against each other | planned |
+| `match`                                     | line up two sets against each other | in progress |
 
 Around the primitives:
 
 | Capability | Status |
 |------------|--------|
-| Command line: `filter`, `label`, `rank` | implemented |
-| Command line: `group`, `search`, `minimize` | in progress |
-| Fitting a plan on a slice: `label` (how many options per judgment) | implemented |
-| Fitting a plan on a slice: `filter` (pack size), `group` (neighbours), `search` (beam) | planned |
-| Resuming an interrupted run from its journal; `pack`/`unpack` helpers for your own request layer | in progress |
-| Warm-up streaming (fit on the first items of a stream, then continue) | planned |
-| Repeated judgments in `minimize`; a better clustering step in `group` | in progress |
-| Benchmarks on a second model | in progress |
+| Command line for every primitive but `match` (`filter`, `label`, `rank`, `group`, `search`, `minimize`) | implemented |
+| Fitting a plan on a slice of your data: `label` (options per judgment), `filter` (pack size), `group` (neighbours), `search` (beam) | implemented |
+| Resuming an interrupted run from its journal; `pack`/`unpack` helpers for your own request layer | implemented |
+| Warm-up streaming (fit on the first items of a stream, then continue) for `filter` and `label` | implemented |
+| Repeated judgments in `minimize`; clustering choices in `group` | implemented |
+| Benchmarks on a second model (liquid/d1.2-ultra) | implemented for `filter`, `label`, `rank`, `group` |
+| `match`: primitive, command line and benchmark | in progress |
 
 [Status](docs/STATUS.md) lists what is done and what remains, with the measured results behind each claim in [`bench/RESULTS.md`](bench/RESULTS.md).
 

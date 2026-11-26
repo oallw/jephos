@@ -1,10 +1,10 @@
-"""Draw the figures embedded in bench/RESULTS.md from bench/results.
+"""Draw the figures embedded in bench/RESULTS.md from bench/results, with Altair (Vega-Lite) and the theme in bench/theme.py.
 
     uv run --group bench python bench/plots.py
 
-One figure per primitive plus an overview. Colours: the brute force is always near-black, reshapes are blue, the starred (best non-brute-force)
-row is orange, a second model is aqua; the three hues pass the palette validator for scatter use. Every figure has a takeaway title, direct labels
-and a recessive grid, and is saved at 200 dpi under bench/figures.
+One figure per primitive plus an overview, each with a takeaway title, direct labels and the brute force marked as a black star or
+dashed line. Colours: brute force near-black, a reshape blue, the starred row (the cheapest within 3% of the brute force) vermillion,
+a second model bluish green. PNGs go to bench/figures at 2x scale.
 """
 
 from __future__ import annotations
@@ -13,39 +13,13 @@ import json
 import math
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+import altair as alt
+from theme import BAND, BLUE, DARK_BLUE, GREEN, GREY, INK, LIGHT_BLUE, MUTED, STAR, VERMILLION, save, text
 
 HERE = Path(__file__).parent
 RESULTS = HERE / "results"
 OUT = HERE / "figures"
-INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e3e2dd"
-BLUE, ORANGE, AQUA, GREY = "#2a78d6", "#eb6834", "#1baf7a", "#9a9a96"
 TOLERANCE = 0.97
-PRICE = 0.042 / 1e6
-
-plt.rcParams.update(
-    {
-        "font.size": 9,
-        "axes.edgecolor": GRID,
-        "axes.labelcolor": MUTED,
-        "xtick.color": MUTED,
-        "ytick.color": MUTED,
-        "axes.titlesize": 10.5,
-        "axes.titleweight": "bold",
-        "axes.titlelocation": "left",
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.grid": True,
-        "grid.color": GRID,
-        "grid.linewidth": 0.6,
-        "figure.facecolor": "#fcfcfb",
-        "axes.facecolor": "#fcfcfb",
-        "savefig.facecolor": "#fcfcfb",
-    }
-)
 
 
 def load(name: str) -> dict:
@@ -56,100 +30,42 @@ def runs(bench: str) -> list[dict]:
     return [json.loads(p.read_text()) for p in sorted((RESULTS / "runs").glob(f"{bench}.*.json"))]
 
 
-def save(fig: plt.Figure, name: str) -> None:
+def data(rows: list[dict]) -> alt.Data:
+    return alt.Data(values=rows)
+
+
+def out(chart: alt.TopLevelMixin, name: str) -> None:
     OUT.mkdir(exist_ok=True)
-    fig.savefig(OUT / f"{name}.png", dpi=200, bbox_inches="tight")
-    plt.close(fig)
+    save(chart, str(OUT / f"{name}.png"))
 
 
-def label(ax: plt.Axes, x: float, y: float, text: str, dx: float = 6, dy: float = 6, color: str = INK, ha: str = "left") -> None:
-    ax.annotate(text, (x, y), xytext=(dx, dy), textcoords="offset points", fontsize=8, color=color, ha=ha)
+def panel(chart: alt.Chart | alt.LayerChart, title: str, width: int, height: int) -> alt.Chart | alt.LayerChart:
+    return chart.properties(width=width, height=height, title=alt.TitleParams(title, anchor="start", fontSize=12.5, offset=10))
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# overview
-
-
-def overview() -> None:
-    pts: list[tuple[str, float, float, str]] = []  # label, cost ratio, score ratio, colour
-
-    f = load("filter-packing")["runs"]
-    p = f["pack_100"]
-    pts.append(
-        (
-            "filter: 100 per request",
-            p["input_tokens"] / f["pack_1_run_a"]["input_tokens"],
-            p["auroc_vs_gold"] / f["pack_1_run_a"]["auroc_vs_gold"],
-            ORANGE,
-        )
+def figure(left: alt.TopLevelMixin, right: alt.TopLevelMixin, title: str, subtitle: str = "") -> alt.TopLevelMixin:
+    return (
+        alt.hconcat(left, right, spacing=50)
+        .resolve_scale(color="independent", shape="independent")
+        .properties(title=alt.TitleParams(title, subtitle=subtitle))
+        .configure_view(stroke=None)
     )
 
-    lab = load("label-fit")["runs"]
-    ref = lab["all_options"]
-    for k, colour in ((20, ORANGE), (80, BLUE)):
-        r = lab[f"options_per_judgment_{k}"]
-        pts.append(
-            (
-                f"label: {k} options",
-                r["input_tokens"] / ref["input_tokens"],
-                r["accuracy_in_scope"] / ref["accuracy_in_scope"],
-                colour,
-            )
-        )
 
-    rk = load("scifact-rank")["by_n"]["100"]["variants"]
-    base = rk["one_judgment_per_pair"]
-    for key, name, colour in (
-        ("one_choice_over_n", "rank: one Choice, N=100", ORANGE),
-        ("windowed_choice_cap_50", "rank: windows, N=100", BLUE),
-    ):
-        r = rk[key]
-        pts.append((name, r["input_tokens"] / base["input_tokens"], r["ndcg10"] / base["ndcg10"], colour))
+def hline(y: float, scale: alt.Scale, dash: list[int] | None = None, color: str = INK, width: float = 1.2) -> alt.Chart:
+    return (
+        alt.Chart(data([{"y": y}]))
+        .mark_rule(strokeDash=dash or [5, 4], color=color, strokeWidth=width)
+        .encode(y=alt.Y("y:Q", scale=scale))
+    )
 
-    g = load("group-clinc")["results"]
-    a = g["all_pairs"]
-    for k, colour in ((6, ORANGE), (12, BLUE)):
-        r = g[f"neighbours_{k}"]
-        pts.append(
-            (
-                f"group: {k} neighbours",
-                r["input_tokens"] / a["input_tokens"],
-                r["adjusted_rand_index"] / a["adjusted_rand_index"],
-                colour,
-            )
-        )
 
-    top = 108.0
-    fig, ax = plt.subplots(figsize=(6.8, 4.6))
-    ax.axhspan(80, TOLERANCE * 100, color="#f1e2dc", alpha=0.6, lw=0)
-    ax.text(0.031, TOLERANCE * 100 - 0.6, "shaded: more than 3% below the brute force", fontsize=8, color=MUTED, va="top")
-    ax.scatter([1], [100], marker="*", s=220, color=INK, zorder=5)
-    label(ax, 1, 100, "brute force\n(cost 100%, score 100%)", dx=0, dy=-32, ha="center")
-    offsets = {
-        "filter: 100 per request": (-6, 8, "right"),
-        "label: 80 options": (-6, -16, "right"),
-        "label: 20 options": (8, -3, "left"),
-        "rank: one Choice, N=100": (0, 9, "center"),
-        "rank: windows, N=100": (0, 9, "center"),
-    }
-    for name, x, y, colour in pts:
-        dx, dy, ha = offsets.get(name, (7, 6, "left"))
-        if y * 100 > top:
-            ax.scatter([x], [top], marker="^", s=46, color=colour, zorder=4, edgecolor="#fcfcfb", linewidth=1.2)
-            label(ax, x, top, f"{name}: {y * 100:.0f}% (off scale)", dx=7, dy=-11)
-        else:
-            ax.scatter([x], [y * 100], s=46, color=colour, zorder=4, edgecolor="#fcfcfb", linewidth=1.2)
-            label(ax, x, y * 100, name, dx=dx, dy=dy, ha=ha)
-    ax.set_xscale("log")
-    ax.set_xlim(0.03, 1.6)
-    ax.set_ylim(92, 109)
-    ticks = [0.05, 0.1, 0.2, 0.5, 1.0]
-    ax.set_xticks(ticks, [f"{t * 100:.0f}%" for t in ticks])
-    ax.minorticks_off()
-    ax.set_xlabel("cost as a share of the brute force's (input tokens; lower is cheaper)")
-    ax.set_ylabel("score as a share of the brute force's (%)")
-    ax.set_title("Most reshapes cost a fraction of the brute force and keep its score")
-    save(fig, "overview")
+def vline(x: float, scale: alt.Scale, dash: list[int] | None = None, color: str = INK, width: float = 1.2) -> alt.Chart:
+    return (
+        alt.Chart(data([{"x": x}]))
+        .mark_rule(strokeDash=dash or [5, 4], color=color, strokeWidth=width)
+        .encode(x=alt.X("x:Q", scale=scale))
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -159,59 +75,110 @@ def overview() -> None:
 def filter_fig() -> None:
     d = load("filter-packing")
     r0 = d["runs"]
-    names = ["pack_1_run_a", "pack_1_run_b", "pack_5", "pack_25", "pack_100"]
-    labels = ["brute\nforce", "repeat\nof it", "5 per\nrequest", "25 per\nrequest", "100 per\nrequest"]
-    colours = [INK, GREY, BLUE, BLUE, ORANGE]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.6, 3.6))
-    a.grid(axis="x", visible=False)
-    b.grid(axis="x", visible=False)
-    reqs = [r0[n]["requests"] for n in names]
-    a.bar(range(5), reqs, color=colours, width=0.62)
-    a.set_yscale("log")
-    for i, v in enumerate(reqs):
-        a.text(i, v * 1.15, f"{v:,}", ha="center", fontsize=8, color=INK)
-    a.set_xticks(range(5), labels, fontsize=7.5)
-    a.set_ylabel("requests (log scale)")
-    a.set_title("Requests fall about 100-fold")
-    a.set_ylim(5, 4000)
-    xs = [2, 3, 4]
-    flips = [r0[n]["flip_rate"] * 100 for n in names[2:]]
-    b.bar(xs, flips, color=colours[2:], width=0.62)
-    noise = r0["pack_1_run_b"]["flip_rate"] * 100
-    b.axhline(noise, color=INK, ls="--", lw=1)
-    b.text(1.55, noise + 0.04, "brute force asked again", fontsize=7.5, ha="left", color=INK, va="bottom")
-    for x, n, v in zip(xs, names[2:], flips, strict=True):
-        b.text(
-            x, v + 0.03, f"{round(r0[n]['flip_rate'] * d['n_pairs'])} of {d['n_pairs']:,}", ha="center", fontsize=7.5, color=INK
+    n_pairs = d["n_pairs"]
+    cats = [
+        ("pack_1_run_a", "1", INK),
+        ("pack_1_run_b", "1 again", GREY),
+        ("pack_5", "5", BLUE),
+        ("pack_25", "25", BLUE),
+        ("pack_100", "100", VERMILLION),
+    ]
+    order = [c[1] for c in cats]
+    log = alt.Scale(type="log", domain=[5, 5000])
+    rows = [{"k": label, "v": r0[key]["requests"], "base": 5, "c": colour} for key, label, colour in cats]
+    bars = (
+        alt.Chart(data(rows))
+        .mark_bar(size=36)
+        .encode(
+            x=alt.X("k:N", sort=order, axis=alt.Axis(labelAngle=0, title="questions per request")),
+            y=alt.Y("v:Q", scale=log, axis=alt.Axis(title="requests (log scale)", values=[10, 100, 1000])),
+            y2="base:Q",
+            color=alt.Color("c:N", scale=None),
         )
-    for k, run in enumerate(sorted(runs("filter-packing"), key=lambda r: str(r.get("model")))):
+    )
+    lab = (
+        alt.Chart(data(rows))
+        .mark_text(dy=-8, fontSize=11, color=INK)
+        .encode(x=alt.X("k:N", scale=alt.Scale(domain=order)), y=alt.Y("v:Q", scale=log), text=alt.Text("v:Q", format=","))
+    )
+    left = panel(alt.layer(bars, lab), "a   Requests fall about 100-fold", 300, 260)
+
+    ks = [("pack_5", "5"), ("pack_25", "25"), ("pack_100", "100")]
+    order2 = [k[1] for k in ks]
+    ys = alt.Scale(domain=[0, 1.4])
+    flips = [
+        {
+            "k": label,
+            "v": r0[key]["flip_rate"] * 100,
+            "t": f"{round(r0[key]['flip_rate'] * n_pairs)} of {n_pairs:,}",
+            "c": VERMILLION if key == "pack_100" else BLUE,
+        }
+        for key, label in ks
+    ]
+    bars2 = (
+        alt.Chart(data(flips))
+        .mark_bar(size=40)
+        .encode(
+            x=alt.X("k:N", scale=alt.Scale(domain=order2), axis=alt.Axis(labelAngle=0, title="questions per request")),
+            y=alt.Y("v:Q", scale=ys, axis=alt.Axis(title="decisions changed vs brute force (%)")),
+            color=alt.Color("c:N", scale=None),
+        )
+    )
+    noise_pct = r0["pack_1_run_b"]["flip_rate"] * 100
+    noise = (
+        alt.Chart(data([{"y": noise_pct}]))
+        .mark_rule(strokeDash=[5, 4], color=INK, strokeWidth=1.3)
+        .encode(y=alt.Y("y:Q", scale=ys))
+    )
+    note = (
+        alt.Chart(data([{"y": noise_pct, "x": "5", "t": "the brute force asked again"}]))
+        .mark_text(align="left", dy=-9, dx=-30, fontSize=11, color=INK)
+        .encode(x=alt.X("x:N", scale=alt.Scale(domain=order2)), y=alt.Y("y:Q", scale=ys), text="t:N")
+    )
+    lab2 = (
+        alt.Chart(data(flips))
+        .mark_text(dy=-8, fontSize=11, color=INK)
+        .encode(x=alt.X("k:N", scale=alt.Scale(domain=order2)), y=alt.Y("v:Q", scale=ys), text="t:N")
+    )
+    others = []
+    for run in runs("filter-packing"):
         if "liquid" in str(run.get("model")):
             continue
-        for x, n in zip(xs, names[2:], strict=True):
-            b.scatter(
-                [x + (-0.13 if k == 0 else 0.13)],
-                [run["runs"][n]["flip_rate"] * 100],
-                s=26,
-                facecolor="none",
-                edgecolor=INK,
-                zorder=5,
-            )
-    b.scatter([], [], s=26, facecolor="none", edgecolor=INK, label="other Jev samples")
-    b.legend(fontsize=7.5, frameon=False, loc="upper right")
-    b.set_xticks(xs, labels[2:], fontsize=7.5)
-    b.set_xlim(1.4, 4.6)
-    b.set_ylabel("decisions changed (%)")
-    b.set_ylim(0, 1.3)
-    b.set_title("Decisions change about as little as on a repeat")
-    fig.suptitle(
-        "Packing questions into fewer requests changes the answers no more than asking twice does",
-        x=0.01,
-        ha="left",
-        fontsize=10.5,
-        fontweight="bold",
+        for key, label in ks:
+            others.append({"k": label, "v": run["runs"][key]["flip_rate"] * 100, "seed": f"seed {run['seed']}"})
+    dots = (
+        alt.Chart(data(others))
+        .mark_point(filled=False, size=70, strokeWidth=1.8, color=INK)
+        .encode(
+            x=alt.X("k:N", scale=alt.Scale(domain=order2)),
+            xOffset=alt.XOffset("seed:N"),
+            y=alt.Y("v:Q", scale=ys),
+            shape=alt.Shape("seed:N", legend=None),
+        )
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.92))
-    save(fig, "filter")
+    legend_note = text(
+        0,
+        1.33,
+        "hollow marks: two other Jev samples",
+        dx=0,
+        align="left",
+        color=MUTED,
+        size=10.5,
+        x_scale=alt.Scale(domain=[0, 1]),
+        y_scale=ys,
+    ).encode(x=alt.value(4))
+    right = panel(
+        alt.layer(bars2, noise, note, lab2, dots, legend_note), "b   Decisions change about as little as on a repeat", 300, 260
+    )
+    out(
+        figure(
+            left,
+            right,
+            "Packing questions into fewer requests changes the answers no more than asking twice does",
+            f"{n_pairs:,} claim-abstract pairs, jev-1.14.0. Black: the brute force (1 question per request); grey: the same questions asked again. Vermillion: the cheapest packed row within the repeat's noise.",
+        ),
+        "filter",
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -222,84 +189,126 @@ def label_fig() -> None:
     d = load("label-fit")
     runs_ = d["runs"]
     ref = runs_["all_options"]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.8, 3.9))
     ks = [5, 10, 20, 40, 80]
-    best_k = min(
+    best = min(
         (k for k in ks if runs_[f"options_per_judgment_{k}"]["accuracy_in_scope"] >= TOLERANCE * ref["accuracy_in_scope"]),
         default=None,
         key=lambda k: runs_[f"options_per_judgment_{k}"]["cost_usd"],
     )
-    a.axhspan(0, TOLERANCE * ref["accuracy_in_scope"], color="#f1e2dc", alpha=0.6, lw=0)
-    a.scatter([1], [ref["accuracy_in_scope"]], marker="*", s=200, color=INK, zorder=5)
-    label(a, 1, ref["accuracy_in_scope"], "all 150 options\n(brute force)", dx=0, dy=-30, ha="center")
-    for k in ks:
-        r = runs_[f"options_per_judgment_{k}"]
-        x = r["input_tokens"] / ref["input_tokens"]
-        a.scatter([x], [r["accuracy_in_scope"]], s=44, color=ORANGE if k == best_k else BLUE, zorder=4, edgecolor="#fcfcfb")
-        label(a, x, r["accuracy_in_scope"], f"{k} options" if k in (5, 20) else f"{k}", dx=7, dy={40: 7, 80: 7}.get(k, -3))
+    xs = alt.Scale(domain=[0, 1.12])
+    lo = 0.82
+    ys = alt.Scale(domain=[lo, ref["accuracy_in_scope"] + 0.03])
+    band = (
+        alt.Chart(data([{"a": lo, "b": TOLERANCE * ref["accuracy_in_scope"]}]))
+        .mark_rect(color=BAND, opacity=0.8)
+        .encode(y=alt.Y("a:Q", scale=ys), y2="b:Q")
+    )
+    rows = [
+        {
+            "x": runs_[f"options_per_judgment_{k}"]["input_tokens"] / ref["input_tokens"],
+            "y": runs_[f"options_per_judgment_{k}"]["accuracy_in_scope"],
+            "k": "pick" if k == best else "other",
+        }
+        for k in ks
+    ]
+    dots = (
+        alt.Chart(data(rows))
+        .mark_point(size=110, filled=True, stroke="white", strokeWidth=1.5)
+        .encode(
+            x=alt.X("x:Q", scale=xs, axis=alt.Axis(title="cost relative to showing all 150 options", format=".1f")),
+            y=alt.Y("y:Q", scale=ys, axis=alt.Axis(title="accuracy on in-scope utterances", format=".2f")),
+            color=alt.Color("k:N", scale=alt.Scale(domain=["pick", "other"], range=[VERMILLION, BLUE]), legend=None),
+        )
+    )
+    star = (
+        alt.Chart(data([{"x": 1.0, "y": ref["accuracy_in_scope"]}]))
+        .mark_point(shape=STAR, size=460, filled=True, color=INK)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+    )
+    labels = [
+        text(
+            r["x"],
+            r["y"],
+            f"{k} options" if k in (5, 20) else str(k),
+            dx=10,
+            dy={20: 20, 40: -14, 80: -14}.get(k, 0),
+            x_scale=xs,
+            y_scale=ys,
+        )
+        for r, k in zip(rows, ks, strict=True)
+    ]
+    labels.append(
+        text(1.0, ref["accuracy_in_scope"], "all 150 options", dy=-26, align="center", weight="bold", x_scale=xs, y_scale=ys)
+    )
     plan_k = d["plan"]["knobs"]["options_per_judgment"]
-    r = runs_["with_fitted_plan"]
-    a.scatter(
-        [r["input_tokens"] / ref["input_tokens"]],
-        [r["accuracy_in_scope"]],
-        marker="D",
-        s=40,
-        facecolor="none",
-        edgecolor=INK,
-        zorder=6,
+    pr = runs_["with_fitted_plan"]
+    diamond = (
+        alt.Chart(data([{"x": pr["input_tokens"] / ref["input_tokens"], "y": pr["accuracy_in_scope"]}]))
+        .mark_point(shape="diamond", size=130, filled=False, stroke=INK, strokeWidth=1.8)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
     )
-    label(
-        a,
-        r["input_tokens"] / ref["input_tokens"],
-        r["accuracy_in_scope"],
-        f"diamond: the plan the\nfit chose ({plan_k or 'all'} options)",
-        dx=8,
-        dy=-26,
+    labels.append(
+        text(
+            pr["input_tokens"] / ref["input_tokens"],
+            pr["accuracy_in_scope"],
+            f"diamond: the fitted plan ({plan_k or 'all'} options)",
+            dx=14,
+            dy=22,
+            align="left",
+            x_scale=xs,
+            y_scale=ys,
+        )
     )
-    a.set_xlim(0, 1.15)
-    a.set_ylim(min(0.83, ref["accuracy_in_scope"] - 0.1), ref["accuracy_in_scope"] + 0.03)
-    a.set_xlabel("cost relative to showing all options")
-    a.set_ylabel("accuracy on in-scope utterances")
-    a.set_title("Accuracy against cost")
-    a.text(0.02, a.get_ylim()[0] + 0.004, "shaded: more than 3% below brute force", fontsize=7.5, color=MUTED)
-    cands = d["plan"]["candidates"]
+    left = panel(alt.layer(band, dots, star, diamond, *labels), "a   Accuracy against cost", 330, 290)
+
     m = d["measured_on_held_out"]
-    shown = [c for c in cands if str(c["options_per_judgment"]) in m]
-    xs = [c["estimate"] for c in shown]
-    ys = [m[str(c["options_per_judgment"])]["accuracy_kept_vs_gold_in_scope"] for c in shown]
-    lows = [c["lower_bound"] if c["lower_bound"] is not None else c["estimate"] for c in shown]
-    lo = min(lows + ys) - 0.02
-    b.plot([lo, 1.02], [lo, 1.02], color=GREY, lw=1, ls="--")
-    b.text(0.985, 0.975, "estimate = truth", fontsize=7.5, color=MUTED, rotation=33, ha="center", va="top")
-    b.axvline(d["tolerance"], color=INK, lw=1, ls=":")
-    b.text(d["tolerance"] + 0.002, lo + 0.004, "0.97 tolerance", fontsize=7.5, color=INK)
-    b.errorbar(
-        xs,
-        ys,
-        xerr=[[x - low for x, low in zip(xs, lows, strict=True)], [0] * len(xs)],
-        fmt="none",
-        ecolor=GREY,
-        elinewidth=1.4,
-        capsize=2,
-        zorder=3,
+    shown = [c for c in d["plan"]["candidates"] if str(c["options_per_judgment"]) in m]
+    est = [
+        {
+            "k": c["options_per_judgment"],
+            "x": c["estimate"],
+            "low": c["lower_bound"] if c["lower_bound"] is not None else c["estimate"],
+            "y": m[str(c["options_per_judgment"])]["accuracy_kept_vs_gold_in_scope"],
+        }
+        for c in shown
+    ]
+    lo2 = min(min(e["low"] for e in est), min(e["y"] for e in est)) - 0.02
+    sx = alt.Scale(domain=[lo2, 1.02])
+    sy = alt.Scale(domain=[lo2, 1.03])
+    diag = (
+        alt.Chart(data([{"x": lo2, "y": lo2}, {"x": 1.02, "y": 1.02}]))
+        .mark_line(strokeDash=[5, 4], color=GREY, strokeWidth=1.3)
+        .encode(x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy))
     )
-    b.scatter(xs, ys, s=44, color=BLUE, zorder=4, edgecolor="#fcfcfb")
-    for c, x, y in zip(shown, xs, ys, strict=True):
-        label(b, x, y, f"{c['options_per_judgment']}", dx=6, dy=4)
-    b.set_xlim(lo, 1.02)
-    b.set_ylim(lo, 1.03)
-    b.set_xlabel("what the fit estimated, without labels (bar: lower bound)")
-    b.set_ylabel("accuracy actually kept, with labels")
-    b.set_title("Estimate against truth")
-    fig.suptitle(
-        "Label: fewer options keep most of the accuracy at a fraction of the cost",
-        x=0.01,
-        ha="left",
-        fontsize=10.5,
-        fontweight="bold",
+    tol = vline(d["tolerance"], sx, dash=[2, 3])
+    bars = (
+        alt.Chart(data(est))
+        .mark_rule(color=GREY, strokeWidth=2)
+        .encode(x=alt.X("low:Q", scale=sx), x2="x:Q", y=alt.Y("y:Q", scale=sy))
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
-    save(fig, "label")
+    pts = (
+        alt.Chart(data(est))
+        .mark_point(size=110, filled=True, color=BLUE, stroke="white", strokeWidth=1.5)
+        .encode(
+            x=alt.X(
+                "x:Q", scale=sx, axis=alt.Axis(title="what the fit estimated, without labels (bar: lower bound)", format=".2f")
+            ),
+            y=alt.Y("y:Q", scale=sy, axis=alt.Axis(title="accuracy actually kept, with labels", format=".2f")),
+        )
+    )
+    labs = [text(e["x"], e["y"], str(e["k"]), dx=9, dy=-9, x_scale=sx, y_scale=sy) for e in est]
+    labs.append(text(d["tolerance"], lo2 + 0.01, "0.97 tolerance", dx=6, x_scale=sx, y_scale=sy))
+    labs.append(text(0.995, 0.965, "estimate = truth", dx=0, dy=0, align="center", color=MUTED, x_scale=sx, y_scale=sy))
+    right = panel(alt.layer(diag, tol, bars, pts, *labs), "b   The estimate is cautious", 330, 290)
+    out(
+        figure(
+            left,
+            right,
+            "Label: fewer options keep most of the accuracy at a fraction of the cost",
+            "CLINC150, jev-1.14.0, one run. Vermillion: cheapest hand-set count within 3%. Points above the dashed line: the estimate underestimated what was kept.",
+        ),
+        "label",
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -316,67 +325,118 @@ def rank_fig() -> None:
             if r is not None:
                 ref = x["variants"]["one_judgment_per_pair"]
                 rows.append(
-                    (
-                        n,
-                        key,
-                        f"N={n}: {name}",
-                        r["ndcg10_minus_per_pair_mean_ci95"],
-                        r["input_tokens"] / ref["input_tokens"],
-                        r["requests"] / ref["requests"],
-                    )
+                    {
+                        "cat": f"N={n}: {name}",
+                        "key": key,
+                        "n": n,
+                        "mid": r["ndcg10_minus_per_pair_mean_ci95"][0],
+                        "lo": r["ndcg10_minus_per_pair_mean_ci95"][1],
+                        "hi": r["ndcg10_minus_per_pair_mean_ci95"][2],
+                        "cost": r["input_tokens"] / ref["input_tokens"],
+                        "req": r["requests"] / ref["requests"],
+                    }
                 )
-    fig, (a, b) = plt.subplots(1, 2, figsize=(8.2, 3.7), sharey=True, gridspec_kw={"width_ratios": [1.25, 1], "wspace": 0.12})
-    ys = list(range(len(rows)))[::-1]
-    a.axvspan(-0.15, -0.03 * 0.74, color="#f1e2dc", alpha=0.6, lw=0)
-    a.text(-0.118, ys[0] + 0.45, "shaded: more than 3% worse", fontsize=7, color=MUTED, va="bottom")
-    a.axvline(0, color=INK, lw=1)
-    y_of = {(r[0], r[1]): y for y, r in zip(ys, rows, strict=True)}
-    for y, (n, key, name, ci, _, _) in zip(ys, rows, strict=True):
-        a.plot([ci[1], ci[2]], [y, y], color=BLUE, lw=2, solid_capstyle="round")
-        a.scatter(
-            [ci[0]], [y], s=42, facecolor="none" if key.startswith("windowed") else BLUE, edgecolor=BLUE, linewidth=1.5, zorder=4
+    order = [r["cat"] for r in rows]
+    xs = alt.Scale(domain=[-0.13, 0.13])
+    band = (
+        alt.Chart(data([{"a": -0.13, "b": -0.03 * 0.74}]))
+        .mark_rect(color=BAND, opacity=0.8)
+        .encode(x=alt.X("a:Q", scale=xs), x2="b:Q")
+    )
+    zero = vline(0, xs, dash=[1, 0], width=1.3)
+    ci = (
+        alt.Chart(data(rows))
+        .mark_rule(color=BLUE, strokeWidth=3, strokeCap="round")
+        .encode(
+            y=alt.Y("cat:N", sort=order, axis=alt.Axis(title=None, labelFontSize=11, domain=False, ticks=False)),
+            x=alt.X("lo:Q", scale=xs),
+            x2="hi:Q",
         )
+    )
+    pts = (
+        alt.Chart(data(rows))
+        .mark_point(size=120, filled=True, color=BLUE, stroke="white", strokeWidth=1.5)
+        .encode(
+            y=alt.Y("cat:N", sort=order),
+            x=alt.X(
+                "mid:Q",
+                scale=xs,
+                axis=alt.Axis(
+                    title="nDCG@10 minus the per-pair run (bar: 95% interval)", format="+.2f", values=[-0.1, -0.05, 0, 0.05, 0.1]
+                ),
+            ),
+            shape=alt.Shape(
+                "key:N",
+                scale=alt.Scale(domain=["one_choice_over_n", "windowed_choice_cap_50"], range=["circle", "square"]),
+                legend=None,
+            ),
+        )
+    )
+    others = []
     for run in runs("scifact-rank"):
-        colour, marker = (AQUA, "s") if "liquid" in str(run.get("model")) else (GREY, "D")
+        label = "second model" if "liquid" in str(run.get("model")) else "other Jev samples"
         for n, x in run["by_n"].items():
-            for key, _ in keys:
+            for key, name in keys:
                 r = x["variants"].get(key)
-                if r is not None and (n, key) in y_of and "ndcg10_minus_per_pair_mean_ci95" in r:
-                    a.scatter(
-                        [r["ndcg10_minus_per_pair_mean_ci95"][0]], [y_of[(n, key)]], s=20, marker=marker, color=colour, zorder=5
-                    )
-    a.scatter([], [], s=20, marker="D", color=GREY, label="other Jev samples")
-    a.scatter([], [], s=20, marker="s", color=AQUA, label="second model")
-    a.legend(fontsize=7, frameon=False, loc="upper right")
-    a.set_yticks(ys, [r[2] for r in rows], fontsize=8)
-    a.set_xlim(-0.12, 0.12)
-    a.set_xlabel("nDCG@10 minus the per-pair run\n(bar: 95% interval; hollow: windows)")
-    a.set_title("Quality: every interval includes 0")
-    b.axvline(1, color=INK, lw=1, ls="--")
-    for y, (_, _, _, _, cost, req) in zip(ys, rows, strict=True):
-        b.barh(y + 0.17, cost, height=0.3, color=BLUE)
-        b.barh(y - 0.17, req, height=0.3, color=GREY)
-        b.text(cost + 0.04, y + 0.17, f"{cost:.2f}", fontsize=7.5, va="center")
-        b.text(req + 0.04, y - 0.17, f"{req:.2f}", fontsize=7.5, va="center")
-    b.set_xlim(0, 3.2)
-    b.set_xlabel("relative to the per-pair run\n(1.0 = same; dashed)")
-    b.set_title("Cost and requests")
-    b.legend(
-        handles=[plt.Rectangle((0, 0), 1, 1, color=BLUE), plt.Rectangle((0, 0), 1, 1, color=GREY)],
-        labels=["cost (tokens)", "requests"],
-        loc="lower right",
-        fontsize=7.5,
-        frameon=False,
+                if r is not None and "ndcg10_minus_per_pair_mean_ci95" in r:
+                    others.append({"cat": f"N={n}: {name}", "mid": r["ndcg10_minus_per_pair_mean_ci95"][0], "who": label})
+    odots = (
+        alt.Chart(data(others))
+        .mark_point(size=60, filled=True, opacity=0.9)
+        .encode(
+            y=alt.Y("cat:N", sort=order),
+            x=alt.X("mid:Q", scale=xs),
+            color=alt.Color(
+                "who:N",
+                scale=alt.Scale(domain=["other Jev samples", "second model"], range=[GREY, GREEN]),
+                legend=alt.Legend(title=None, orient="top-right"),
+            ),
+            shape=alt.value("diamond"),
+        )
     )
-    fig.suptitle(
-        "Rank: one question over all candidates matches one judgment per candidate, with fewer requests",
-        x=0.01,
-        ha="left",
-        fontsize=10.5,
-        fontweight="bold",
+    left_layers = [band, zero, ci, pts, odots]
+    left = panel(alt.layer(*left_layers), "a   Quality: every interval includes 0 (shaded: more than 3% worse)", 350, 250)
+
+    long = []
+    for r in rows:
+        long.append({"cat": r["cat"], "what": "cost (tokens)", "v": r["cost"]})
+        long.append({"cat": r["cat"], "what": "requests", "v": r["req"]})
+    xs2 = alt.Scale(domain=[0, 3.1])
+    bars = (
+        alt.Chart(data(long))
+        .mark_bar(size=11)
+        .encode(
+            y=alt.Y("cat:N", sort=order, axis=None),
+            yOffset=alt.YOffset("what:N", sort=["cost (tokens)", "requests"]),
+            x=alt.X("v:Q", scale=xs2, axis=alt.Axis(title="relative to the per-pair run (1.0 = same)", values=[0, 1, 2, 3])),
+            color=alt.Color(
+                "what:N",
+                scale=alt.Scale(domain=["cost (tokens)", "requests"], range=[BLUE, GREY]),
+                legend=alt.Legend(title=None, orient="top-right"),
+            ),
+        )
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
-    save(fig, "rank")
+    vals = (
+        alt.Chart(data(long))
+        .mark_text(align="left", dx=5, fontSize=10.5, color=INK)
+        .encode(
+            y=alt.Y("cat:N", sort=order),
+            yOffset=alt.YOffset("what:N", sort=["cost (tokens)", "requests"]),
+            x=alt.X("v:Q", scale=xs2),
+            text=alt.Text("v:Q", format=".2f"),
+        )
+    )
+    one = vline(1, xs2)
+    right = panel(alt.layer(bars, vals, one), "b   Cost and requests", 300, 250)
+    out(
+        figure(
+            left,
+            right,
+            "Rank: one question over all candidates matches one judgment per candidate, with far fewer requests",
+            "SciFact, 50 claims, jev-1.14.0. Square: windows. Diamonds: other samples.",
+        ),
+        "rank",
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -384,37 +444,92 @@ def rank_fig() -> None:
 
 
 def group_fig() -> None:
-    fig, ax = plt.subplots(figsize=(6.8, 4.3))
-    series = [("Jev, seed 0 (192 items)", load("group-clinc"), BLUE, "o", True)]
+    series = [("Jev, seed 0 (192 items)", load("group-clinc"), BLUE, "circle", True)]
     for r in runs("group-clinc"):
         if "liquid" in str(r.get("model")):
-            series.append((f"second model, seed {r.get('seed')} ({r.get('items')} items)", r, AQUA, "s", True))
+            series.append(("second model (96 items)", r, GREEN, "square", True))
         else:
-            series.append((f"Jev, seed {r.get('seed')} ({r.get('items')} items)", r, BLUE, "o", False))
-    ax.axhspan(0.5, TOLERANCE, color="#f1e2dc", alpha=0.6, lw=0)
-    ax.scatter([1], [1.0], marker="*", s=200, color=INK, zorder=6)
-    label(ax, 1, 1.0, "brute force:\nevery pair", dx=-8, dy=-26, ha="right")
-    for name, d, colour, marker, filled in series:
+            series.append((f"Jev, seed {r.get('seed')} (192 items)", r, LIGHT_BLUE, "circle", False))
+    xs = alt.Scale(type="log", domain=[1.5, 150])
+    ys = alt.Scale(domain=[55, 120])
+    rows = []
+    for name, d, colour, shape, _ in series:
         res = d["results"]
         base = res["all_pairs"]["adjusted_rand_index"]
-        ks = [k for k in res if k != "all_pairs"]
-        xs = [res[k]["share_of_all_pairs"] for k in ks]
-        ys = [res[k]["adjusted_rand_index"] / base for k in ks]
-        ax.plot(xs, ys, color=colour, marker=marker, ms=6, lw=1.3, mfc=colour if filled else "none", label=name)
-        if name.startswith("Jev, seed 0"):
-            for x, y, k in zip(xs, ys, ks, strict=True):
-                label(ax, x, y, k.replace("neighbours_", "k="), dx=5, dy=6)
-    ax.set_xscale("log")
-    ax.set_xlim(0.015, 1.3)
-    ax.set_ylim(0.55, 1.2)
-    ax.set_xticks([0.02, 0.05, 0.1, 0.2, 0.5, 1.0], ["2%", "5%", "10%", "20%", "50%", "100%"])
-    ax.minorticks_off()
-    ax.set_xlabel("share of all pairs judged (k = neighbours judged per item)")
-    ax.set_ylabel("ARI as a share of the same run's all-pairs ARI\n(above 100%: scored higher than judging every pair)")
-    ax.text(0.016, 0.965, "shaded: more than 3% below the brute force", fontsize=7.5, color=MUTED, va="top")
-    ax.legend(loc="lower right", fontsize=7.5, frameon=False)
-    ax.set_title("Group: judging 5-10% of the pairs scores about as well as judging all of them")
-    save(fig, "group")
+        for k in res:
+            if k != "all_pairs":
+                rows.append(
+                    {
+                        "name": name,
+                        "x": res[k]["share_of_all_pairs"] * 100,
+                        "y": res[k]["adjusted_rand_index"] / base * 100,
+                        "k": k.replace("neighbours_", "k="),
+                    }
+                )
+    domain = [s[0] for s in series]
+    band = (
+        alt.Chart(data([{"a": 55, "b": TOLERANCE * 100}]))
+        .mark_rect(color=BAND, opacity=0.8)
+        .encode(y=alt.Y("a:Q", scale=ys), y2="b:Q")
+    )
+    lines = (
+        alt.Chart(data(rows))
+        .mark_line(strokeWidth=2)
+        .encode(
+            x=alt.X("x:Q", scale=xs),
+            y=alt.Y("y:Q", scale=ys),
+            color=alt.Color(
+                "name:N",
+                scale=alt.Scale(domain=domain, range=[s[2] for s in series]),
+                legend=alt.Legend(title=None, orient="bottom-right"),
+            ),
+        )
+    )
+    pts = (
+        alt.Chart(data(rows))
+        .mark_point(size=100, filled=True, stroke="white", strokeWidth=1.2)
+        .encode(
+            x=alt.X(
+                "x:Q",
+                scale=xs,
+                axis=alt.Axis(
+                    values=[2, 5, 10, 20, 50, 100],
+                    labelExpr="datum.value + '%'",
+                    title="share of all pairs judged (k = neighbours judged per item)",
+                ),
+            ),
+            y=alt.Y(
+                "y:Q",
+                scale=ys,
+                axis=alt.Axis(title="ARI as a share of the same run's all-pairs ARI (%)", values=[60, 80, 100, 120]),
+            ),
+            color=alt.Color("name:N", scale=alt.Scale(domain=domain, range=[s[2] for s in series]), legend=None),
+            shape=alt.Shape("name:N", scale=alt.Scale(domain=domain, range=[s[3] for s in series]), legend=None),
+        )
+    )
+    star = (
+        alt.Chart(data([{"x": 100, "y": 100}]))
+        .mark_point(shape=STAR, size=480, filled=True, color=INK)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+    )
+    labels = [
+        text(r["x"], r["y"], r["k"], dx=0, dy=-14, align="center", x_scale=xs, y_scale=ys, size=10.5)
+        for r in rows
+        if r["name"].startswith("Jev, seed 0")
+    ]
+    labels.append(text(100, 100, "brute force: every pair", dy=24, align="center", weight="bold", x_scale=xs, y_scale=ys))
+    chart = alt.layer(band, lines, pts, star, *labels).properties(
+        width=560,
+        height=340,
+        title=alt.TitleParams(
+            "Group: judging 5-10% of the pairs scores about as well as judging all of them",
+            subtitle=[
+                "CLINC150 utterances, jev-1.14.0 and a second model.",
+                "Above 100%: scored higher than judging every pair. Shaded: more than 3% below.",
+            ],
+        ),
+    )
+    out(chart, "group")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -429,74 +544,85 @@ def wilson(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
 
 def minimize_fig() -> None:
     d = load("minimize-sim")
-    res = d["results"]
     trials = d["trials"]
     cells: dict[tuple[int, float, int], dict] = {}
-    for key, r in res.items():
+    for key, r in d["results"].items():
         p = dict(x.split("=") for x in key.split(","))
         cells[(int(p["n"]), float(p["noise"]), int(p.get("votes", 1)))] = r
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.8, 3.8))
     ns = sorted({k[0] for k in cells})
-    a.plot(ns, [cells[(n, 0.0, 1)]["sequential_steps"] for n in ns], color=INK, marker="o", label="one question at a time")
-    a.plot(ns, [cells[(n, 0.0, 1)]["jephos_steps"] for n in ns], color=BLUE, marker="o", label="a whole round at once")
-    a.set_xscale("log")
-    a.set_yscale("log")
-    a.set_xticks(ns, [str(n) for n in ns])
-    a.minorticks_off()
-    a.set_xlabel("lines in the input")
-    a.set_ylabel("sequential steps (waits for answers)")
-    a.set_title("About 6x fewer steps (perfect judge)")
-    a.legend(fontsize=7.5, frameon=False, loc="lower right")
+    rows = []
+    for n in ns:
+        rows.append({"n": n, "steps": cells[(n, 0.0, 1)]["sequential_steps"], "who": "one question at a time"})
+        rows.append({"n": n, "steps": cells[(n, 0.0, 1)]["jephos_steps"], "who": "a whole round at once"})
+    xs = alt.Scale(type="log", domain=[48, 1400])
+    ys = alt.Scale(type="log", domain=[8, 180])
+    line = (
+        alt.Chart(data(rows))
+        .mark_line(point=alt.OverlayMarkDef(size=90, filled=True), strokeWidth=2.2)
+        .encode(
+            x=alt.X("n:Q", scale=xs, axis=alt.Axis(values=ns, title="lines in the input")),
+            y=alt.Y("steps:Q", scale=ys, axis=alt.Axis(values=[10, 20, 50, 100], title="sequential steps (waits for answers)")),
+            color=alt.Color(
+                "who:N",
+                scale=alt.Scale(domain=["one question at a time", "a whole round at once"], range=[INK, BLUE]),
+                legend=alt.Legend(title=None, orient="top-left"),
+            ),
+        )
+    )
+    left = panel(line, "a   About 6x fewer steps (perfect judge)", 300, 270)
+
     n = 256
     noises = sorted({k[1] for k in cells})
-
-    def line(ys: list[float | None], colour: str, name: str) -> None:
-        pts = [(x, y) for x, y in zip(noises, ys, strict=True) if y is not None]
-        b.errorbar(
-            [p[0] * 100 for p in pts],
-            [p[1] * 100 for p in pts],
-            yerr=[[(p[1] - wilson(p[1], trials)[0]) * 100 for p in pts], [(wilson(p[1], trials)[1] - p[1]) * 100 for p in pts]],
-            color=colour,
-            marker="o",
-            lw=1.4,
-            capsize=2,
-            label=name,
+    series = [("one at a time", INK, lambda x: cells[(n, x, 1)]["sequential_exact"], cells[(n, 0.02, 1)]["sequential_judgments"])]
+    for v, colour in ((1, LIGHT_BLUE), (3, BLUE), (5, DARK_BLUE)):
+        if (n, noises[0], v) in cells:
+            series.append(
+                (
+                    f"batched, {v} vote{'s' if v > 1 else ''}",
+                    colour,
+                    (lambda x, v=v: cells[(n, x, v)]["jephos_exact"]),
+                    cells[(n, 0.02, v)]["jephos_judgments"],
+                )
+            )
+    rows2 = []
+    for name, _, fn, judg in series:
+        label = f"{name} (~{judg:.0f} judgments)"
+        for x in noises:
+            p = fn(x)
+            lo, hi = wilson(p, trials)
+            rows2.append({"who": label, "noise": x * 100, "p": p * 100, "lo": lo * 100, "hi": hi * 100})
+    domain = [f"{s[0]} (~{s[3]:.0f} judgments)" for s in series]
+    rng = [s[1] for s in series]
+    xs2 = alt.Scale(domain=[-0.4, 5.4])
+    ys2 = alt.Scale(domain=[-3, 105])
+    col = alt.Color(
+        "who:N",
+        scale=alt.Scale(domain=domain, range=rng),
+        legend=alt.Legend(title="judgments at 2% noise", orient="bottom", columns=2, symbolType="stroke", labelLimit=400),
+    )
+    lines = (
+        alt.Chart(data(rows2))
+        .mark_line(point=alt.OverlayMarkDef(size=70, filled=True), strokeWidth=2)
+        .encode(
+            x=alt.X(
+                "noise:Q", scale=xs2, axis=alt.Axis(values=[0, 2, 5], title="share of the judge's verdicts that are wrong (%)")
+            ),
+            y=alt.Y(
+                "p:Q", scale=ys2, axis=alt.Axis(title="runs ending on exactly the right lines (%)", values=[0, 25, 50, 75, 100])
+            ),
+            color=col,
         )
-
-    base = cells[(n, 0.02, 1)]
-    line(
-        [cells[(n, x, 1)]["sequential_exact"] for x in noises],
-        INK,
-        f"one at a time ({base['sequential_judgments']:.0f} judgments)",
     )
-    for v, colour in ((1, "#8fb8ea"), (3, BLUE), (5, "#154a8a")):
-        ys = [cells[(n, x, v)]["jephos_exact"] if (n, x, v) in cells else None for x in noises]
-        if all(y is None for y in ys):
-            continue
-        line(ys, colour, f"batched, {v} vote{'s' if v > 1 else ''} (~{cells[(n, 0.02, v)]['jephos_judgments']:.0f} judgments)")
-    b.set_xlabel("share of the judge's verdicts that are wrong (%)")
-    b.set_ylabel("runs ending on exactly the right lines (%)")
-    b.set_ylim(-3, 105)
-    b.set_xticks([x * 100 for x in noises], [f"{x * 100:.0f}" for x in noises])
-    b.set_title(f"Votes restore exact results ({n} lines, {trials} runs)")
-    b.legend(
-        fontsize=7,
-        frameon=False,
-        loc="upper center",
-        bbox_to_anchor=(0.5, -0.2),
-        ncol=2,
-        title="judgments at 2% noise; bars are 95% intervals",
-        title_fontsize=7,
+    right = panel(alt.layer(lines), f"b   Votes restore exact results ({n} lines, {trials} runs)", 340, 270)
+    out(
+        figure(
+            left,
+            right,
+            "Minimize (simulated judge): batching cuts waiting; repeated votes absorb noise at a price",
+            "No model involved: the judge answers correctly except for the stated share of flipped verdicts.",
+        ),
+        "minimize",
     )
-    fig.suptitle(
-        "Minimize (simulated judge): batching cuts waiting; votes absorb noise at a price",
-        x=0.01,
-        ha="left",
-        fontsize=10.5,
-        fontweight="bold",
-    )
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
-    save(fig, "minimize")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -506,43 +632,403 @@ def minimize_fig() -> None:
 def search_fig() -> None:
     d = load("search-sim")
     n = d["items"]
-    by_error: dict[str, list[tuple[int, dict]]] = {}
+    rows = []
     for key, r in d["results"].items():
         error, beam = key.split(",")
-        by_error.setdefault(error, []).append((int(beam.split("=")[1]), r))
-    fig, ax = plt.subplots(figsize=(6.8, 4.1))
-    colours = {"error=0.05": "#8fb8ea", "error=0.1": BLUE, "error=0.2": "#154a8a"}
-    for error, items in by_error.items():
-        items.sort()
-        xs = [r["judgments_per_item"] for _, r in items]
-        ys = [r["leaf_accuracy"] * 100 for _, r in items]
-        err = [1.96 * math.sqrt(r["leaf_accuracy"] * (1 - r["leaf_accuracy"]) / n) * 100 for _, r in items]
-        c = colours.get(error, GREY)
-        ax.errorbar(
-            xs,
-            ys,
-            yerr=err,
-            color=c,
-            marker="o",
-            lw=1.5,
-            capsize=2,
-            label=f"{float(error.split('=')[1]) * 100:.0f}% of picks wrong",
+        e = float(error.split("=")[1])
+        err = 1.96 * math.sqrt(r["leaf_accuracy"] * (1 - r["leaf_accuracy"]) / n) * 100
+        rows.append(
+            {
+                "e": f"{e * 100:.0f}% of picks wrong",
+                "beam": int(beam.split("=")[1]),
+                "x": r["judgments_per_item"],
+                "y": r["leaf_accuracy"] * 100,
+                "lo": r["leaf_accuracy"] * 100 - err,
+                "hi": r["leaf_accuracy"] * 100 + err,
+            }
         )
-        top = max(ys)
-        for (b, _), x, y in zip(items, xs, ys, strict=True):
-            if y >= 0.97 * top and b == min(bb for (bb, _), yy in zip(items, ys, strict=True) if yy >= 0.97 * top):
-                ax.scatter([x], [y], s=110, facecolor="none", edgecolor=ORANGE, linewidth=2, zorder=6)
-            label(ax, x, y, f"beam {b}", dx=9, dy=-4)
-    ax.set_xlim(1.7, 5.7)
-    ax.set_xlabel("judgments per item (cost)")
-    ax.set_ylabel("items whose true leaf was found (%)")
-    ax.legend(fontsize=8, frameon=False, loc="lower right")
-    ax.set_title("Search: a second path repairs most early mistakes; a third adds cost only")
-    save(fig, "search")
+    order = sorted({r["e"] for r in rows}, key=lambda s: int(s.split("%")[0]))
+    scale = alt.Scale(domain=order, range=[LIGHT_BLUE, BLUE, DARK_BLUE])
+    xs = alt.Scale(domain=[1.7, 5.8])
+    ys = alt.Scale(domain=[40, 100])
+    lines = (
+        alt.Chart(data(rows))
+        .mark_line(strokeWidth=2.2, point=alt.OverlayMarkDef(size=90, filled=True))
+        .encode(
+            x=alt.X("x:Q", scale=xs, axis=alt.Axis(title="judgments per item (cost)", values=[2, 3, 4, 5])),
+            y=alt.Y("y:Q", scale=ys, axis=alt.Axis(title="items whose true leaf was found (%)")),
+            color=alt.Color("e:N", scale=scale, sort=order, legend=alt.Legend(title=None, orient="top-left")),
+        )
+    )
+    bars = (
+        alt.Chart(data(rows))
+        .mark_rule(strokeWidth=1.4)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("lo:Q", scale=ys), y2="hi:Q", color=alt.Color("e:N", scale=scale, legend=None))
+    )
+    picks = []
+    for e in order:
+        items = sorted((r for r in rows if r["e"] == e), key=lambda r: r["beam"])
+        top = max(r["y"] for r in items)
+        picks.append(next(r for r in items if r["y"] >= 0.97 * top))
+    rings = (
+        alt.Chart(data(picks))
+        .mark_point(size=260, filled=False, stroke=VERMILLION, strokeWidth=2.4)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+    )
+    labs = [
+        text(r["x"], r["y"], f"beam {r['beam']}", dx=12, dy=14, x_scale=xs, y_scale=ys, size=10.5)
+        for r in rows
+        if r["e"] == order[-1] or r["beam"] == 3 or r["e"] == order[0]
+    ]
+    chart = alt.layer(bars, lines, rings, *labs).properties(
+        width=560,
+        height=340,
+        title=alt.TitleParams(
+            "Search: a second path repairs most early mistakes; a third adds cost only",
+            subtitle=[
+                f"Simulated chooser, {d['leaves']} leaves, {n} items; bars are 95% binomial intervals. Vermillion ring: narrowest beam within 3% of the best.",
+                "No brute force exists: one question holds at most 255 options.",
+            ],
+        ),
+    )
+    out(chart, "search")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# all primitives on one Pareto-style chart: absolute score against ground truth versus total input tokens
+
+SECOND = "liquid/d1.2-ultra"
+JEV = "jev-1.14.0"
+PRIMS = {"filter": BLUE, "label": VERMILLION, "rank": GREEN, "group": "#CC79A7"}
+SCORE_NAME = {"filter": "AUROC", "label": "accuracy", "rank": "nDCG@10", "group": "ARI"}
+
+
+def run_groups() -> list[dict]:
+    """One group per (primitive, model): the brute force, the reshapes, the fitted plan if any, and the cheapest reshape within 3%."""
+    groups: list[dict] = []
+
+    def add(prim: str, model: str, rows: list[dict]) -> None:
+        bf = next(r for r in rows if r["kind"] == "brute")
+        ok = [r for r in rows if r["kind"] == "reshape" and r["score"] >= TOLERANCE * bf["score"] and r["tokens"] < bf["tokens"]]
+        best = min(ok, key=lambda r: r["tokens"]) if ok else None
+        for r in rows:
+            r["pick"] = r is best
+        groups.append({"prim": prim, "model": model, "rows": rows})
+
+    for model, d in ((JEV, load("filter-packing")), (SECOND, runs("filter-packing")[-1])):
+        r = d["runs"]
+        rows = [
+            {
+                "name": "1 per request",
+                "kind": "brute",
+                "tokens": r["pack_1_run_a"]["input_tokens"],
+                "score": r["pack_1_run_a"]["auroc_vs_gold"],
+            }
+        ]
+        rows += [
+            {
+                "name": f"{n} per request",
+                "kind": "reshape",
+                "tokens": r[f"pack_{n}"]["input_tokens"],
+                "score": r[f"pack_{n}"]["auroc_vs_gold"],
+            }
+            for n in (5, 25, 100)
+        ]
+        add("filter", model, rows)
+    for model, d in ((JEV, load("label-fit")), (SECOND, next(x for x in runs("label-fit") if "liquid" in str(x.get("model"))))):
+        r = d["runs"]
+        rows = [
+            {
+                "name": "all options",
+                "kind": "brute",
+                "tokens": r["all_options"]["input_tokens"],
+                "score": r["all_options"]["accuracy_in_scope"],
+            }
+        ]
+        rows += [
+            {
+                "name": f"{k} options",
+                "kind": "reshape",
+                "tokens": r[f"options_per_judgment_{k}"]["input_tokens"],
+                "score": r[f"options_per_judgment_{k}"]["accuracy_in_scope"],
+            }
+            for k in (5, 10, 20, 40, 80)
+        ]
+        plan_k = d["plan"]["knobs"]["options_per_judgment"]
+        if plan_k:
+            rows.append(
+                {
+                    "name": "fitted plan",
+                    "kind": "fitted",
+                    "tokens": r["with_fitted_plan"]["input_tokens"],
+                    "score": r["with_fitted_plan"]["accuracy_in_scope"],
+                }
+            )
+        add("label", model, rows)
+    for model, d, n in (
+        (JEV, load("scifact-rank"), "100"),
+        (SECOND, next(x for x in runs("scifact-rank") if "liquid" in str(x.get("model"))), "50"),
+    ):
+        v = d["by_n"][n]["variants"]
+        rows = [
+            {
+                "name": f"per pair (N={n})",
+                "kind": "brute",
+                "tokens": v["one_judgment_per_pair"]["input_tokens"],
+                "score": v["one_judgment_per_pair"]["ndcg10"],
+            }
+        ]
+        rows.append(
+            {
+                "name": "one Choice",
+                "kind": "reshape",
+                "tokens": v["one_choice_over_n"]["input_tokens"],
+                "score": v["one_choice_over_n"]["ndcg10"],
+            }
+        )
+        if "windowed_choice_cap_50" in v:
+            rows.append(
+                {
+                    "name": "windows",
+                    "kind": "reshape",
+                    "tokens": v["windowed_choice_cap_50"]["input_tokens"],
+                    "score": v["windowed_choice_cap_50"]["ndcg10"],
+                }
+            )
+        add("rank", model, rows)
+    for model, d in (
+        (JEV, load("group-clinc")),
+        (SECOND, next(x for x in runs("group-clinc") if "liquid" in str(x.get("model")))),
+    ):
+        res = d["results"]
+        rows = [
+            {
+                "name": "all pairs",
+                "kind": "brute",
+                "tokens": res["all_pairs"]["input_tokens"],
+                "score": res["all_pairs"]["adjusted_rand_index"],
+            }
+        ]
+        rows += [
+            {
+                "name": f"{k} neighbours",
+                "kind": "reshape",
+                "tokens": res[f"neighbours_{k}"]["input_tokens"],
+                "score": res[f"neighbours_{k}"]["adjusted_rand_index"],
+            }
+            for k in (3, 6, 12)
+        ]
+        add("group", model, rows)
+    return groups
+
+
+def halo_text(x: float, y: float, label: str, xs: alt.Scale, ys: alt.Scale, **kw: object) -> alt.LayerChart:
+    """A label with a white outline so it stays readable over lines and points."""
+    under = text(x, y, label, x_scale=xs, y_scale=ys, **kw).mark_text(
+        stroke="white", strokeWidth=5, strokeJoin="round", opacity=1, **_mark_kw(kw)
+    )
+    over = text(x, y, label, x_scale=xs, y_scale=ys, **kw)
+    return alt.layer(under, over)
+
+
+def _mark_kw(kw: dict) -> dict:
+    return {
+        "align": kw.get("align", "left"),
+        "baseline": "middle",
+        "dx": kw.get("dx", 9),
+        "dy": kw.get("dy", 0),
+        "fontSize": kw.get("size", 11),
+        "color": kw.get("color", INK),
+        "fontWeight": kw.get("weight", "normal"),
+        "lineBreak": "\n",
+    }
+
+
+# label offsets in pixels: (dx, dy, align) for each brute-force start label and each optimum label
+START_OFFSET = {
+    ("filter", JEV): (16, -4, "left"),
+    ("label", JEV): (16, -4, "left"),
+    ("rank", JEV): (16, 0, "left"),
+    ("group", JEV): (16, 0, "left"),
+    ("filter", SECOND): (-14, -26, "right"),
+    ("label", SECOND): (0, -28, "center"),
+    ("rank", SECOND): (16, 0, "left"),
+    ("group", SECOND): (16, 4, "left"),
+}
+PICK_OFFSET = {
+    ("filter", JEV): (0, -16, "center"),
+    ("label", JEV): (0, 16, "center"),
+    ("rank", JEV): (-10, -15, "right"),
+    ("group", JEV): (0, -16, "center"),
+    ("filter", SECOND): (0, 16, "center"),
+    ("label", SECOND): (0, -16, "center"),
+    ("rank", SECOND): (-10, 14, "right"),
+    ("group", SECOND): (-10, 20, "right"),
+}
+
+
+def pareto() -> None:
+    w, h = 760, 520
+    xdom = (7e3, 4.5e6)
+    ydom = (0.5, 1.02)
+    xs = alt.Scale(type="log", domain=list(xdom))
+    ys = alt.Scale(domain=list(ydom))
+    groups = run_groups()
+    domain, range_ = list(PRIMS), list(PRIMS.values())
+
+    def px_angle(x0: float, y0: float, x1: float, y1: float) -> float:
+        lx = lambda v: (math.log10(v) - math.log10(xdom[0])) / (math.log10(xdom[1]) - math.log10(xdom[0])) * w  # noqa: E731
+        ly = lambda v: (ydom[1] - v) / (ydom[1] - ydom[0]) * h  # noqa: E731
+        return math.degrees(math.atan2(lx(x1) - lx(x0), -(ly(y1) - ly(y0))))
+
+    color = alt.Color("prim:N", scale=alt.Scale(domain=domain, range=range_), legend=None)
+    layers = []
+    for g in groups:
+        srt = sorted(g["rows"], key=lambda r: -r["tokens"])
+        layers.append(
+            alt.Chart(data([{"x": r["tokens"], "y": r["score"], "o": i, "prim": g["prim"]} for i, r in enumerate(srt)]))
+            .mark_line(strokeWidth=1.3, opacity=0.4, strokeDash=[1, 0] if g["model"] == JEV else [5, 3])
+            .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys), order="o:Q", color=color)
+        )
+    arrows, heads = [], []
+    for g in groups:
+        bf = next(r for r in g["rows"] if r["kind"] == "brute")
+        pk = next((r for r in g["rows"] if r["pick"]), None)
+        if pk:
+            arrows.append(
+                {
+                    "x": bf["tokens"],
+                    "x2": pk["tokens"],
+                    "y": bf["score"],
+                    "y2": pk["score"],
+                    "prim": g["prim"],
+                    "model": g["model"],
+                }
+            )
+            heads.append(
+                {
+                    "x": bf["tokens"] * (pk["tokens"] / bf["tokens"]) ** 0.9,
+                    "y": bf["score"] + (pk["score"] - bf["score"]) * 0.9,
+                    "angle": px_angle(bf["tokens"], bf["score"], pk["tokens"], pk["score"]),
+                    "prim": g["prim"],
+                }
+            )
+    layers.append(
+        alt.Chart(data(arrows))
+        .mark_rule(strokeWidth=2.8)
+        .encode(
+            x=alt.X("x:Q", scale=xs),
+            x2="x2:Q",
+            y=alt.Y("y:Q", scale=ys),
+            y2="y2:Q",
+            color=color,
+            strokeDash=alt.StrokeDash("model:N", scale=alt.Scale(domain=[JEV, SECOND], range=[[1, 0], [5, 3]]), legend=None),
+        )
+    )
+    pts = [
+        {"x": r["tokens"], "y": r["score"], "prim": g["prim"], "model": g["model"], "size": 340 if r["kind"] == "brute" else 120}
+        for g in groups
+        for r in g["rows"]
+    ]
+    shape = alt.Shape(
+        "model:N",
+        scale=alt.Scale(domain=[JEV, SECOND], range=["circle", "square"]),
+        legend=alt.Legend(title="model", orient="right", symbolStrokeColor=INK, symbolFillColor="#ffffff"),
+    )
+    layers.append(
+        alt.Chart(data(pts))
+        .mark_point(filled=True, stroke="white", strokeWidth=1.4, opacity=0.95)
+        .encode(
+            x=alt.X(
+                "x:Q",
+                scale=xs,
+                axis=alt.Axis(
+                    title="total input tokens of the run (log scale; lower is cheaper)",
+                    values=[1e4, 3e4, 1e5, 3e5, 1e6, 3e6],
+                    format="~s",
+                ),
+            ),
+            y=alt.Y(
+                "y:Q",
+                scale=ys,
+                axis=alt.Axis(
+                    title="score against ground truth (higher is better; each primitive has its own metric)",
+                    format=".2f",
+                    values=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+                ),
+            ),
+            color=alt.Color(
+                "prim:N",
+                scale=alt.Scale(domain=domain, range=range_),
+                legend=alt.Legend(
+                    title="primitive (metric)",
+                    orient="right",
+                    labelExpr="datum.label == 'filter' ? 'filter (AUROC)' : datum.label == 'label' ? 'label (accuracy)' : datum.label == 'rank' ? 'rank (nDCG@10)' : 'group (ARI)'",
+                ),
+            ),
+            shape=shape,
+            size=alt.Size("size:Q", scale=None),
+        )
+    )
+    layers.append(
+        alt.Chart(data([{"x": r["tokens"], "y": r["score"]} for g in groups for r in g["rows"] if r["kind"] == "brute"]))
+        .mark_point(shape="circle", size=560, filled=False, stroke=INK, strokeWidth=1.6)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+    )
+    fit = [{"x": r["tokens"], "y": r["score"]} for g in groups for r in g["rows"] if r["kind"] == "fitted"]
+    if fit:
+        layers.append(
+            alt.Chart(data(fit))
+            .mark_point(shape="diamond", size=300, filled=False, stroke=INK, strokeWidth=2)
+            .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys))
+        )
+    layers.append(
+        alt.Chart(data(heads))
+        .mark_point(shape="triangle-up", size=260, filled=True, stroke="white", strokeWidth=1.2)
+        .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys), angle=alt.Angle("angle:Q", scale=None), color=color)
+    )
+    for g in groups:
+        bf = next(r for r in g["rows"] if r["kind"] == "brute")
+        pk = next((r for r in g["rows"] if r["pick"]), None)
+        dx, dy, align = START_OFFSET[(g["prim"], g["model"])]
+        layers.append(
+            halo_text(
+                bf["tokens"],
+                bf["score"],
+                f"{g['prim']}, {g['model']}",
+                xs,
+                ys,
+                dx=dx,
+                dy=dy,
+                align=align,
+                weight="bold",
+                size=11,
+                color=PRIMS[g["prim"]],
+            )
+        )
+        if pk:
+            dx, dy, align = PICK_OFFSET[(g["prim"], g["model"])]
+            layers.append(
+                halo_text(
+                    pk["tokens"], pk["score"], pk["name"], xs, ys, dx=dx, dy=dy, align=align, size=10.5, color=PRIMS[g["prim"]]
+                )
+            )
+    chart = alt.layer(*layers).properties(
+        width=w,
+        height=h,
+        title=alt.TitleParams(
+            "Every primitive: the brute force, and the move to the cheapest reshape that keeps 97% of its score",
+            subtitle=[
+                "Ringed marker: the brute force. Arrow: to the cheapest reshape within 3% of its score, labelled with its setting. Diamond: the fitted plan (label, Jev).",
+                f"Circle, solid: {JEV}. Square, dashed: {SECOND} (Liquid AI d1.2-ultra via OpenRouter), on smaller samples. Thin lines join each run's other reshapes. Rank: N=100 (Jev), N=50 (second model).",
+            ],
+        ),
+    )
+    out(chart.resolve_scale(color="independent", shape="independent"), "pareto")
 
 
 def main() -> None:
-    for fn in (overview, filter_fig, label_fig, rank_fig, group_fig, minimize_fig, search_fig):
+    for fn in (pareto, filter_fig, label_fig, rank_fig, group_fig, minimize_fig, search_fig):
         fn()
         print("drew", fn.__name__)
 

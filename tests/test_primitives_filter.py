@@ -320,11 +320,9 @@ async def test_stream_closes_cleanly_on_early_aclose():
     assert not leaks, [str(w.message) for w in leaks]
 
 
-@pytest.mark.anyio
-async def test_stream_warmup_is_not_implemented():
-    with pytest.raises(NotImplementedError):
-        async for _ in Filter(_question()).stream(["fix_a"], TableBackend(TABLE), warmup=5):
-            pass
+def test_stream_refuses_a_warmup_smaller_than_a_fit_can_use():
+    with pytest.raises(ValueError, match="warmup must be at least 20 items, got 5"):
+        Filter(_question()).stream(["fix_a"], TableBackend(TABLE), warmup=5)
 
 
 @pytest.mark.anyio

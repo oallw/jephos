@@ -52,11 +52,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, Literal, Self, TypeVar
 
-from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async
+from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async
 from jephos.candidates import Blocker
 from jephos.orchestration.runner import Ask
 from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
-from jephos.primitives._common import call_hook, run_blocking
+from jephos.primitives._common import call_hook, executor_for_call, run_blocking
 from jephos.results import Result
 from jephos.schema import Answer, NoulQ, digest
 
@@ -578,10 +578,11 @@ def group(
     name: str | None = None,
     version: int = 0,
     journal_path: str | Path | None = None,
+    resume: bool = False,
 ) -> GroupResult[T]:
     """One-liner over `Group`. `plan="auto"` fits `neighbours` on all the items first (needs a blocker), then runs them.
     A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
-    runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    runner = executor_for_call(backend, journal_path, resume, pack_size)
     items = list(items)
     try:
         grouper = Group(

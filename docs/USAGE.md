@@ -63,7 +63,7 @@ result.gate              # {"any_fits": 0.9}: whether acting on the ranking is w
 
 Candidate sets larger than one request holds (255 options for Jev) are ranked in windows of ten, and a final Choice orders the winners.
 
-**group** partitions items into classes you did not name. It judges pairs ("are these the same?") and clusters the answers. Judging every pair is quadratic; pass a `blocker` of your own (any function giving each item's nearest neighbours) and `neighbours=k` to judge only those pairs.
+**group** partitions items into classes you did not name. It judges pairs ("are these the same?") and clusters the answers. Judging every pair is quadratic; pass a `blocker` of your own (any function giving each item's nearest neighbours) and `neighbours=k` to judge only those pairs. The answers are clustered with `clustering="local_search"` by default (a deterministic local search on the answered pairs, which copes with unjudged pairs), or `"average"` (average linkage) or `"pivot"` (a single pass in input order, the weakest).
 
 ```python
 from jephos import group
@@ -86,7 +86,7 @@ result.paths             # root to leaf
 
 `my_tree` is any object with `root()`, `children(node)`, `describe(node)` (the text a Choice option shows) and `is_leaf(node)`; nodes must be hashable.
 
-**minimize** shrinks an input that misbehaves to the part that decides it, by delta debugging with a yes/no question as the oracle. Each round judges every candidate reduction at once.
+**minimize** shrinks an input that misbehaves to the part that decides it, by delta debugging with a yes/no question as the oracle. Each round judges every candidate reduction at once. If the oracle's verdicts are noisy, `votes=3` judges each candidate three times and averages (about three times the judgments; in simulation it restores exact results at 2% wrong verdicts and 5 votes at 5%).
 
 ```python
 from jephos import minimize
@@ -146,6 +146,20 @@ The class applies the plan's knobs (here `options_per_judgment`), so the same `L
 
 `label(..., plan="auto")` fits on the first `fit_on` items and then runs everything. Without a plan the run uses all options and nothing is tuned.
 
+**Fitting the other primitives.** The same `fit` picks the cheapest setting that keeps the tolerance for the other fittable primitives, each against its own reference and with its own label-free estimate (the table in the interfaces doc says which):
+
+```python
+from jephos import Filter, Group, Search
+
+filt = Filter(is_billing).fit(tickets[:200], backend)           # pack size: the largest that changes no more decisions than the model does by itself
+grouper = Group(same_problem, blocker=my_blocker).fit(reports, backend)   # neighbours per item; takes ALL items, not a slice
+searcher = Search(my_tree, which_child).fit(issues[:200], backend)        # beam: the narrowest that agrees with the widest beam
+filt.plan.knobs, grouper.plan.knobs, searcher.plan.knobs         # {"pack_size": 100}, {"neighbours": 6}, {"beam": 2}
+```
+
+`plan="auto"` on the one-liners (`filter`, `group`, `search`) does the same on the first items (or all items for `group`) before running. `rank` and `minimize` are not fittable: `rank`'s per-pair reference moves with its own prompt phrasing, so it has no stable target, and `minimize` has no cheaper shape of itself to compare with.
+
+
 ## 4. Checking a reshape against brute force
 
 Brute force here means the same questions with the reshape removed: for `filter` and `label` that is one judgment per request. From the CLI it is `--pack-size 1`. With `examples/tickets_100.txt` (100 distinct tickets):
@@ -180,7 +194,18 @@ Run the brute force twice and compare the two runs with each other as well: the 
 
 ## 5. Streaming
 
-`Filter(...).stream(items, backend)` and `Label(...).stream(...)` are async generators that yield each item's result as its judgment completes, so a pipeline can start consuming before the input is exhausted. A failed item is yielded with `kept`/`outcome` set to `None` after the rest. Close the generator with `contextlib.aclosing` if you may stop early, so requests still in flight are cancelled. Items with the same key (by default, the same rendered text) share one judgment, and a stream with a plan checks it against the model that answers first, before yielding anything.
+`Filter(...).stream(items, backend)` and `Label(...).stream(...)` return an async iterator that yields each item's result as its judgment completes, so a pipeline can start consuming before the input is exhausted. A failed item is yielded with `kept`/`outcome` set to `None` after the rest. Close it (or use `contextlib.aclosing`) if you may stop early, so requests still in flight are cancelled. Items with the same key (by default, the same rendered text) share one judgment, and a stream with a plan checks it against the model that answers first, before yielding anything. The returned stream also has `.plan` and `.usage()`.
+
+**Warm-up.** `stream(items, backend, warmup=200)` reads the first 200 items, fits a plan on them, emits those 200 results (marked `shape="reference"`, and not asked again), and continues under the plan:
+
+```python
+stream = Filter(is_billing).stream(lines_from_somewhere(), backend, warmup=200, warmup_timeout=30)
+async for r in stream:
+    print(r.position, r.kept, r.shape)
+stream.plan.knobs      # {"pack_size": 100}, once the warm-up fit finished
+```
+
+The warm-up is the first items, not a random draw, so on time-ordered input it can misrepresent what follows; it needs at least 20 items (fewer, or a timeout, means the stream runs on defaults with a warning), and `Label` needs a shortlist to fit. Results come out after the whole fit.
 
 ## 6. Your own request layer
 
@@ -188,7 +213,7 @@ jephos separates what it computes from how requests are sent.
 
 - **Write a `Backend`.** One method, `async ask(state, questions)`, returning an `AskResult`. This is the simplest integration and keeps jephos's packing, retries and concurrency.
 - **Write an `Executor`.** `async run(round)` and `limits`, if you want to control scheduling yourself.
-- **Drive the algorithm yourself.** Every primitive has `run_steps`, a generator that yields rounds of independent questions and receives their answers. `drive_with(steps, send)` runs it with your own `send(round)`, for batch APIs, queues or another SDK. You pack the questions yourself; `Round.pack_size` says how many jephos would send per request, and asks sharing an `Ask.together` value must stay in one request.
+- **Drive the algorithm yourself.** Every primitive has `run_steps`, a generator that yields rounds of independent questions and receives their answers. `drive_with(steps, send)` runs it with your own `send(round)`, for batch APIs, queues or another SDK. `pack(round)` gives the exact requests jephos would have sent (`Round.pack_size` questions each, asks sharing an `Ask.together` value kept in one request) and `unpack(request, ask_result)` turns a response back into answers by ask key; a question missing from a response counts as failed.
 
 ```python
 from jephos import Label, RoundResult, Usage, drive_with
@@ -204,21 +229,20 @@ Passing one `BackendExecutor` to several calls makes them share one concurrency 
 
 ```python
 from jephos import BackendExecutor
-executor = BackendExecutor(backend, journal_path="run.jsonl")   # records every judgment
+executor = BackendExecutor(backend, journal_path="run.jsonl")   # records every judgment; add resume=True to answer from it after an interruption
 ```
 
 ## 7. Command line
 
-`jephos filter`, `jephos label` and `jephos rank` read items from a file or stdin and print one JSON line per result; see the README for examples and `jephos <command> --help` for the flags, including `--max-usd`, `--vendor` and `--dry-run`.
+Every primitive has a command: `jephos filter`, `label`, `rank`, `group`, `search` and `minimize`. They read items from a file or stdin and print one JSON line per result (`minimize` prints the reduced text); see the README for examples and `jephos <command> --help` for the flags, including `--max-usd`, `--vendor`, `--dry-run`, `--strict`, `--journal` and `--resume` (reuse the answers already in the journal file). `jephos filter` also takes `--warmup N` to fit the pack size on the first N lines of a stream. `group` judges every pair, so it refuses inputs above `--max-pairs` (default 5,000 pairs) until you raise the limit; blocking needs your own function and is Python-only. `search` takes its tree as a JSON file (`--tree`), `minimize` takes one document and prints the minimal text on stdout and a summary on stderr.
 
 ## 8. What is not implemented yet
 
-- Fitting a plan for `filter` (pack size), `group` (neighbours) and `search` (beam): the interfaces exist and raise `NotImplementedError`.
-- Warm-up streaming (`stream(..., warmup=n)`, fit on the first items and then continue).
-- Resuming an interrupted run from its journal; the journal is written but not read back.
-- Pure `pack`/`unpack` helpers for callers who drive `run_steps` themselves and want jephos's packing.
-- Repeated judgments of the same candidate in `minimize`, which the noise simulation suggests it needs, and a `JsonChunker`.
-- `match` (lining up two sets), which has no implementation or benchmark yet.
+- `match` (lining up two sets) is in progress.
+- A `JsonChunker` for `minimize`.
+- Refitting a stream after its warm-up, and a random (instead of first-items) warm-up sample.
+- Rate-limit feedback: the executor retries on 429 responses but does not yet adapt its concurrency to them.
+- `Label.fit` needs a shortlist you supply; jephos ships no retrieval or embedding model.
 
 ## 9. Measured behavior
 

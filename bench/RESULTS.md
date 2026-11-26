@@ -27,9 +27,9 @@ The question this page answers: **did the cheaper run give nearly the same resul
 
 ## At a glance
 
-![Most reshapes cut cost sharply with little or no loss of quality; each point is one reshape, and the brute force of each primitive is at (1, 0).](figures/overview.png)
+![Every primitive and both models: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.](figures/pareto.png)
 
-*Most reshapes cut cost sharply with little or no loss of quality; each point is one reshape, and the brute force of each primitive is at (1, 0).*
+*Every primitive and both models: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.*
 
 
 

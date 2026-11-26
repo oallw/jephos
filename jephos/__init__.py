@@ -33,6 +33,7 @@ from jephos.backend.replay import ReplayBackend
 from jephos.candidates import Blocker, Shortlist
 from jephos.orchestration.runner import Ask, RunResult, RunStats, run_judgments, run_judgments_async, stream_judgments
 from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, PlanMismatchError
+from jephos.primitives._common import ResultStream
 from jephos.primitives.filter import Filter, FilteredItem, FilterResult, filter
 from jephos.primitives.group import Group, GroupResult, group
 from jephos.primitives.label import Label, LabeledItem, LabelResult, label, route
@@ -112,6 +113,7 @@ __all__ = [
     "NoulQ",
     "Question",
     "RankResult",
+    "ResultStream",
     "ReplayBackend",
     "RetryableError",
     "RunResult",

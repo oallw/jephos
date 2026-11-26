@@ -41,10 +41,19 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Generic, Literal, NamedTuple, Self, TypeVar
 
-from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async
+from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async
 from jephos.orchestration.runner import Ask
 from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
-from jephos.primitives._common import keyed, run_blocking, stream_positions
+from jephos.primitives._common import (
+    ResultStream,
+    StreamTally,
+    check_warmup,
+    executor_for_call,
+    keyed,
+    run_blocking,
+    stream_positions,
+    warm_stream,
+)
 from jephos.results import Result
 from jephos.schema import Answer, NoulQ, digest
 
@@ -74,6 +83,7 @@ class FilteredItem(NamedTuple, Generic[T]):
     kept: bool | None  # None when the judgment failed
     p_yes: float | None
     position: int
+    shape: Literal["reference", "planned"] = "planned"  # "reference": answered one per request by a warm-up fit
 
 
 def build_asks(keys: Sequence[str], rendered: Mapping[str, str], question: NoulQ) -> list[Ask]:
@@ -166,6 +176,14 @@ class Filter(Generic[T]):
         a flip. Every round is `fresh`: a resumed journal does not record pack size, so it would otherwise answer the
         candidates and the repeat with the reference's own answers and measure no noise at all.
         """
+        fitted, _ = yield from self._fit_steps_with_reference(sample, tolerance=tolerance, seed=seed)
+        return fitted
+
+    def _fit_steps_with_reference(
+        self, sample: Sequence[T], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Algorithm[tuple[Self, dict[str, Answer]]]:
+        """`fit_steps`, also returning the reference round's answers by judgment key, so a warm-up stream need not ask the
+        sample again."""
         keys, rendered = keyed(sample, self._render, self._key)
         asks = build_asks(keys, rendered, self.question)
         n = len(asks)
@@ -282,7 +300,7 @@ class Filter(Generic[T]):
             candidates=(noise, *evaluated),
             jephos_version=current_version(),
         )
-        return self.with_plan(plan)
+        return self.with_plan(plan), dict(reference.answers)
 
     def run(self, items: Iterable[T], executor: ExecutorLike) -> FilterResult[T]:
         return run_blocking(lambda: self.run_async(items, executor))
@@ -323,20 +341,66 @@ class Filter(Generic[T]):
             near_threshold=near,
         )
 
-    async def stream(
+    def stream(
         self,
         items: Iterable[T] | AsyncIterator[T],
         executor: ExecutorLike,
         *,
         warmup: int | None = None,
-    ) -> AsyncIterator[FilteredItem[T]]:
-        """One FilteredItem per input item as its judgment completes (a failed one has `kept=None`, after the rest).
+        warmup_timeout: float | None = None,
+        tolerance: float = DEFAULT_TOLERANCE,
+        seed: int = 0,
+    ) -> ResultStream[FilteredItem[T]]:
+        """One FilteredItem per input item as its judgment completes (a failed one has `kept=None`, after the rest; a failed
+        warm-up item comes after the other warm-up items, before the items that follow them).
 
-        Streaming runs under the plan already set and never fits; `warmup` is not implemented yet. Every item is its own
-        judgment, so identical items are not deduplicated. Close with `contextlib.aclosing` when it may not be exhausted.
+        Without `warmup` the stream runs under the plan already set. With `warmup=n` it holds back the first `n` items (the
+        first ones, not a random draw, so a time-ordered input's start stands in for the rest), fits the pack size on them,
+        yields them from the fit's one-question-per-request answers marked `shape="reference"`, then streams the rest under
+        the fitted plan. `warmup_timeout` (seconds) bounds the wait for those items: when it passes, or the input ends
+        first, the fit uses what has arrived if that is at least 20 items, and otherwise every item streams on this
+        filter's own settings, with a warning logged. Items with the same key share one judgment, except that an item after
+        the warm-up is asked anew rather than answered from a warm-up item's reference answer.
         """
-        if warmup is not None:
-            raise NotImplementedError("warm-up streaming is not implemented yet")
+        check_warmup(warmup, warmup_timeout, self.plan)
+        if warmup is None:
+            return ResultStream(lambda out: self._stream(items, executor, 0, out.tally()), plan=self.plan)
+
+        async def fit(sample: list[T], runner: ExecutorLike) -> tuple[Filter[T], list[Answer | None]]:
+            steps = self._fit_steps_with_reference(sample, tolerance=tolerance, seed=seed)
+            fitted, reference = await drive_async(steps, runner)
+            keys, _ = keyed(sample, self._render, self._key)
+            return fitted, [reference.get(k) for k in keys]
+
+        def continue_with(
+            selector: Filter[T], rest: AsyncIterator[T], start: int, tally: StreamTally
+        ) -> AsyncIterator[FilteredItem[T]]:
+            return selector._stream(rest, executor, start, tally)
+
+        return ResultStream(
+            lambda out: warm_stream(
+                items,
+                executor,
+                out,
+                warmup=warmup,
+                warmup_timeout=warmup_timeout,
+                fit=fit,
+                reference=lambda item, answer, position: self._filtered(item, answer, position, "reference"),
+                continue_with=continue_with,
+                defaults=self,
+            )
+        )
+
+    def _filtered(
+        self, item: T, answer: Answer | None, position: int, shape: Literal["reference", "planned"] = "planned"
+    ) -> FilteredItem[T]:
+        if answer is None:
+            return FilteredItem(item, None, None, position, shape)
+        return FilteredItem(item, answer.noul >= self.threshold, answer.noul, position, shape)
+
+    async def _stream(
+        self, items: Iterable[T] | AsyncIterator[T], executor: ExecutorLike, start: int, tally: StreamTally
+    ) -> AsyncIterator[FilteredItem[T]]:
         render = self._render or str
         key_fn = self._key or (lambda item: hashlib.sha256(render(item).encode("utf-8")).hexdigest())
         plan = self.plan
@@ -350,14 +414,19 @@ class Filter(Generic[T]):
                 plan.check(model=model, question_digest=digest(self.question), primitive="filter")
 
         produced = stream_positions(
-            items, prepare, executor, name=self.name, version=self.version, pack_size=self.pack_size, check_model=check
+            items,
+            prepare,
+            executor,
+            name=self.name,
+            version=self.version,
+            pack_size=self.pack_size,
+            check_model=check,
+            start=start,
+            tally=tally,
         )
         async with contextlib.aclosing(produced) as results:
             async for position, item, answer in results:
-                if answer is None:
-                    yield FilteredItem(item, None, None, position)
-                else:
-                    yield FilteredItem(item, answer.noul >= self.threshold, answer.noul, position)
+                yield self._filtered(item, answer, position)
 
 
 def filter(  # noqa: A001 - shadows the builtin deliberately, as the module name does
@@ -375,10 +444,12 @@ def filter(  # noqa: A001 - shadows the builtin deliberately, as the module name
     name: str | None = None,
     version: int = 0,
     journal_path: str | Path | None = None,
+    resume: bool = False,
 ) -> FilterResult[T]:
     """One-liner over `Filter`. `plan="auto"` fits the pack size on the first `fit_on` items first, then runs all of them.
-    A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
-    runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    A `journal_path` gives the call its own executor (and its own concurrency limiter); `resume=True` answers from that
+    journal what it already holds instead of asking again (a fit is always asked anew)."""
+    runner = executor_for_call(backend, journal_path, resume, pack_size)
     items = list(items)
     try:
         selector = Filter(

@@ -34,11 +34,12 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Generic, Literal, NamedTuple, Protocol, TypeVar
 
 from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async
 from jephos.orchestration.runner import Ask
-from jephos.primitives._common import run_blocking
+from jephos.primitives._common import executor_for_call, run_blocking
 from jephos.results import Result
 from jephos.schema import Answer, NoulQ
 
@@ -264,20 +265,29 @@ def minimize(
     render: Callable[[T], str] | None = None,
     name: str | None = None,
     version: int = 0,
+    journal_path: str | Path | None = None,
+    resume: bool = False,
 ) -> MinimizeResult[T]:
-    """One-liner over `Minimize`."""
-    return Minimize(
-        question,
-        chunker,
-        accept_above=accept_above,
-        confirm=confirm,
-        votes=votes,
-        max_rounds=max_rounds,
-        pack_size=pack_size,
-        render=render,
-        name=name,
-        version=version,
-    ).run(source, backend)
+    """One-liner over `Minimize`. A `journal_path` gives the call its own executor (and its own concurrency limiter);
+    `resume=True` answers from that journal what it already holds instead of asking again (the confirmation round is
+    always asked anew)."""
+    runner = executor_for_call(backend, journal_path, resume, pack_size)
+    try:
+        return Minimize(
+            question,
+            chunker,
+            accept_above=accept_above,
+            confirm=confirm,
+            votes=votes,
+            max_rounds=max_rounds,
+            pack_size=pack_size,
+            render=render,
+            name=name,
+            version=version,
+        ).run(source, runner)
+    finally:
+        if journal_path is not None:
+            runner.close()  # type: ignore[union-attr]
 
 
 __all__ = ["Candidate", "Chunker", "LineChunker", "Minimize", "MinimizeResult", "candidates", "finest", "minimize", "step"]

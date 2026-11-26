@@ -36,11 +36,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, Literal, NamedTuple, Self, TypeVar
 
-from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async
+from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async
 from jephos.candidates import Shortlist
 from jephos.orchestration.runner import Ask
 from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
-from jephos.primitives._common import call_hook, keyed, run_blocking, stream_positions
+from jephos.primitives._common import (
+    ResultStream,
+    StreamTally,
+    call_hook,
+    check_warmup,
+    executor_for_call,
+    keyed,
+    run_blocking,
+    stream_positions,
+    warm_stream,
+)
 from jephos.results import Result
 from jephos.schema import Answer, ChoiceA, ChoiceQ, ScoreA, ScoreQ, digest
 
@@ -74,6 +84,7 @@ class LabeledItem(NamedTuple, Generic[T]):
     score: float | None
     confidence: float | None
     position: int
+    shape: Literal["reference", "planned"] = "planned"  # "reference": answered with every option by a warm-up fit
 
 
 def _resolve_outcomes(question: ScoreQ | ChoiceQ, outcomes: Sequence[str] | None) -> list[str]:
@@ -288,16 +299,70 @@ class Label(Generic[T]):
             routed=routed,
         )
 
-    async def stream(
-        self, items: Iterable[T] | AsyncIterator[T], executor: ExecutorLike, *, warmup: int | None = None
-    ) -> AsyncIterator[LabeledItem[T]]:
-        """One LabeledItem per input item as its judgment completes (a failed one has `outcome=None`, after the rest).
+    def stream(
+        self,
+        items: Iterable[T] | AsyncIterator[T],
+        executor: ExecutorLike,
+        *,
+        warmup: int | None = None,
+        warmup_timeout: float | None = None,
+        tolerance: float = DEFAULT_TOLERANCE,
+        seed: int = 0,
+    ) -> ResultStream[LabeledItem[T]]:
+        """One LabeledItem per input item as its judgment completes (a failed one has `outcome=None`, after the rest; a failed
+        warm-up item comes after the other warm-up items, before the items that follow them).
 
-        Streaming runs under the plan already set and never fits; `warmup` is not implemented yet. A shortlist is applied per
-        item; every item is its own judgment, so identical items are not deduplicated.
+        Without `warmup` the stream runs under the plan already set. With `warmup=n` (a Choice question with a shortlist)
+        it holds back the first `n` items (the first ones, not a random draw, so a time-ordered input's start stands in for
+        the rest), fits the option count on them, yields them from the fit's every-option answers marked
+        `shape="reference"`, then streams the rest under the fitted plan. `warmup_timeout` (seconds) bounds the wait for
+        those items: when it passes, or the input ends first, the fit uses what has arrived if that is at least 20 items,
+        and otherwise every item streams on this label's own settings, with a warning logged. A shortlist is applied per
+        item. Items with the same key share one judgment, except that an item after the warm-up is asked anew rather than
+        answered from a warm-up item's reference answer.
         """
-        if warmup is not None:
-            raise NotImplementedError("warm-up streaming is not implemented yet")
+        check_warmup(warmup, warmup_timeout, self.plan)
+        if warmup is None:
+            return ResultStream(lambda out: self._stream(items, executor, 0, out.tally()), plan=self.plan)
+        self._require_fittable()
+
+        async def fit(sample: list[T], runner: ExecutorLike) -> tuple[Label[T], list[Answer | None]]:
+            fitted, reference = await self._fit_with_reference_async(sample, runner, tolerance=tolerance, seed=seed)
+            keys, _ = keyed(sample, self._render, self._key)
+            return fitted, [reference.get(k) for k in keys]
+
+        def continue_with(
+            labeler: Label[T], rest: AsyncIterator[T], start: int, tally: StreamTally
+        ) -> AsyncIterator[LabeledItem[T]]:
+            return labeler._stream(rest, executor, start, tally)
+
+        return ResultStream(
+            lambda out: warm_stream(
+                items,
+                executor,
+                out,
+                warmup=warmup,
+                warmup_timeout=warmup_timeout,
+                fit=fit,
+                reference=lambda item, answer, position: self._labeled(item, answer, position, "reference"),
+                continue_with=continue_with,
+                defaults=self,
+            )
+        )
+
+    def _labeled(
+        self, item: T, answer: Answer | None, position: int, shape: Literal["reference", "planned"] = "planned"
+    ) -> LabeledItem[T]:
+        if answer is None:
+            return LabeledItem(item, None, None, None, position, shape)
+        if isinstance(answer, ScoreA):
+            outcome = self.outcome_names[route(answer.score, len(self.question.criteria))]
+            return LabeledItem(item, outcome, answer.score, answer.confidence, position, shape)
+        return LabeledItem(item, answer.choice, None, answer.confidence, position, shape)
+
+    async def _stream(
+        self, items: Iterable[T] | AsyncIterator[T], executor: ExecutorLike, start: int, tally: StreamTally
+    ) -> AsyncIterator[LabeledItem[T]]:
         render = self._render or str
         k = self.options_per_judgment
         shortlist = self.shortlist
@@ -316,17 +381,19 @@ class Label(Generic[T]):
                 plan.check(model=model, question_digest=digest(self.question), shortlist_id=self.shortlist_id, primitive="label")
 
         produced = stream_positions(
-            items, prepare, executor, name=self.name, version=self.version, pack_size=self.pack_size, check_model=check
+            items,
+            prepare,
+            executor,
+            name=self.name,
+            version=self.version,
+            pack_size=self.pack_size,
+            check_model=check,
+            start=start,
+            tally=tally,
         )
         async with contextlib.aclosing(produced) as results:
             async for position, item, answer in results:
-                if answer is None:
-                    yield LabeledItem(item, None, None, None, position)
-                elif isinstance(answer, ScoreA):
-                    outcome = self.outcome_names[route(answer.score, len(self.question.criteria))]
-                    yield LabeledItem(item, outcome, answer.score, answer.confidence, position)
-                else:
-                    yield LabeledItem(item, answer.choice, None, answer.confidence, position)
+                yield self._labeled(item, answer, position)
 
     # -- fitting ---------------------------------------------------------------------------------------------------
 
@@ -336,13 +403,23 @@ class Label(Generic[T]):
     async def fit_async(
         self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
     ) -> Self:
-        sample = list(sample)
+        fitted, _ = await self._fit_with_reference_async(sample, executor, tolerance=tolerance, seed=seed)
+        return fitted
+
+    def _require_fittable(self) -> None:
         if self.shortlist is None or not isinstance(self.question, ChoiceQ):
             raise ValueError("fit needs a Choice question and a shortlist: there is nothing to reshape without them")
+
+    async def _fit_with_reference_async(
+        self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float, seed: int
+    ) -> tuple[Self, dict[str, Answer]]:
+        sample = list(sample)
+        self._require_fittable()
         shortlist = self.shortlist
         n_options = len(self.question.criteria)
-        candidates = await call_hook(lambda: [list(shortlist(item, n_options)) for item in sample])
-        return await drive_async(self.fit_steps(sample, candidates, tolerance=tolerance, seed=seed), executor)
+        candidates = await call_hook(lambda: [list(shortlist(item, n_options)) for item in sample])  # type: ignore[misc]
+        steps = self._fit_steps_with_reference(sample, candidates, tolerance=tolerance, seed=seed)
+        return await drive_async(steps, executor)
 
     def fit_steps(
         self, sample: Sequence[T], candidates: Sequence[Sequence[str]], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
@@ -352,6 +429,14 @@ class Label(Generic[T]):
         `candidates` are the shortlisted options per sample item, best first, at least as long as the largest count tried. The
         counts are asked one round at a time, so a count larger than the one chosen is never paid for.
         """
+        fitted, _ = yield from self._fit_steps_with_reference(sample, candidates, tolerance=tolerance, seed=seed)
+        return fitted
+
+    def _fit_steps_with_reference(
+        self, sample: Sequence[T], candidates: Sequence[Sequence[str]], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Algorithm[tuple[Self, dict[str, Answer]]]:
+        """`fit_steps`, also returning the reference round's answers by judgment key, so a warm-up stream need not ask the
+        sample again."""
         question = self.question
         if not isinstance(question, ChoiceQ):
             raise ValueError("fit needs a Choice question")
@@ -422,7 +507,7 @@ class Label(Generic[T]):
             candidates=tuple(evaluated),
             jephos_version=current_version(),
         )
-        return self.with_plan(plan)
+        return self.with_plan(plan), dict(reference.answers)
 
 
 def label(
@@ -442,10 +527,12 @@ def label(
     name: str | None = None,
     version: int = 0,
     journal_path: str | Path | None = None,
+    resume: bool = False,
 ) -> LabelResult[T]:
     """One-liner over `Label`. `plan="auto"` fits on the first `fit_on` items first (needs a shortlist), then runs all of them.
-    A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
-    runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    A `journal_path` gives the call its own executor (and its own concurrency limiter); `resume=True` answers from that
+    journal what it already holds instead of asking again (a fit is always asked anew)."""
+    runner = executor_for_call(backend, journal_path, resume, pack_size)
     items = list(items)
     try:
         labeler = Label(

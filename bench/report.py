@@ -260,17 +260,29 @@ def label_section() -> tuple[str, dict]:
             c["options_per_judgment"],
             f"{c['estimate']:.3f}",
             "-" if c["lower_bound"] is None else f"{c['lower_bound']:.3f}",
-            ("chosen" if c["lower_bound"] is not None and c["lower_bound"] >= d["tolerance"] else "lower bound below the 0.97 tolerance"),
+            (
+                "chosen"
+                if c["lower_bound"] is not None and c["lower_bound"] >= d["tolerance"]
+                else "lower bound below the 0.97 tolerance"
+            ),
         ]
         for c in d["plan"]["candidates"]
     ]
     best_row = runs[names[best - 1][0]] if best else None
     best_k = int(names[best - 1][0].rsplit("_", 1)[1]) if best else None
-    noise_gap = abs(runs["options_per_judgment_80"]["accuracy_in_scope"] - runs["with_fitted_plan"]["accuracy_in_scope"]) if plan_k == 80 else None
+    noise_gap = (
+        abs(runs["options_per_judgment_80"]["accuracy_in_scope"] - runs["with_fitted_plan"]["accuracy_in_scope"])
+        if plan_k == 80
+        else None
+    )
     best_gap = ref["accuracy_in_scope"] - best_row["accuracy_in_scope"] if best else None
     plan_run = runs["with_fitted_plan"]
     per_item_saving = (ref["cost_usd"] - plan_run["cost_usd"]) / d["eval_items"]
-    breakeven = f"about {round(f['cost_usd'] / per_item_saving):,} items" if per_item_saving > 0 else "never, since the plan keeps every option"
+    breakeven = (
+        f"about {round(f['cost_usd'] / per_item_saving):,} items"
+        if per_item_saving > 0
+        else "never, since the plan keeps every option"
+    )
     text = (
         "**Result.** "
         + (
@@ -355,7 +367,7 @@ def label_section() -> tuple[str, dict]:
             cand_rows,
         )
         + "\n\nThe estimator study (`bench/label_estimators.py`) replicated this on CLINC150 and Banking77 (77 banking intents, no out-of-scope items), three seeds each, comparing several ways of estimating the quality kept against the accuracy kept that the gold labels reveal. "
-        "The one in use (a pooled estimate, labelled E7) is about 0.03 conservative on average and never picked a setting below the tolerance. The study fits on 150 items and checks on 400 (the main run above uses 200 and 600, which is why CLINC seed 0 differs). The table shows, per dataset and seed, *the option count the fit would choose / the cheapest count that really kept the tolerance*; \"all\" means no shortlist size qualified, so every option is kept:\n\n"
+        'The one in use (a pooled estimate, labelled E7) is about 0.03 conservative on average and never picked a setting below the tolerance. The study fits on 150 items and checks on 400 (the main run above uses 200 and 600, which is why CLINC seed 0 differs). The table shows, per dataset and seed, *the option count the fit would choose / the cheapest count that really kept the tolerance*; "all" means no shortlist size qualified, so every option is kept:\n\n'
         + table(["Dataset", "Seed", "Tolerance 0.97", "Tolerance 0.95", "Tolerance 0.90"], study_rows)
         + "\n\nOther runs of this benchmark (smaller samples; the plan column is what the fit chose at tolerance 0.97):\n\n"
         + table(["Model", "Seed", "Fit / eval items", "All options: accuracy", "20 options: accuracy (cost)", "Plan"], label_rows)
@@ -765,8 +777,8 @@ def main() -> None:
         "## At a glance\n\n"
         + (
             figure(
-                "overview",
-                "Most reshapes cut cost sharply with little or no loss of quality; each point is one reshape, and the brute force of each primitive is at (1, 0).",
+                "pareto",
+                "Every primitive and both models: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.",
             )
             or "(Figures are built by `bench/plots.py`.)"
         )
