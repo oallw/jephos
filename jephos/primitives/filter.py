@@ -8,6 +8,15 @@ does not fit it, since that needs labels. `near_threshold` lists the items withi
 where a small change of shape could move them. `FilterResult.p_yes` carries every item's probability, so a caller can
 re-threshold locally without re-asking.
 
+Packing many questions into one request is where the savings are, and `pack_size` is the knob `fit` tunes. It asks the slice
+one question per request as the reference, asks a seeded random half of it that way a second time to measure the model's own
+run-to-run noise, and asks the whole slice at each candidate pack size (5, 25 and 100, capped at the slice, plus the current
+pack size). The estimate is the reference's P(yes) credited where the packed run keeps an item and 1 - P(yes) where it discards
+it, over the same for the reference's own decisions; the flip rate and mean change in P(yes) are reported beside it. A pack
+size is chosen when the estimate's bootstrap lower bound reaches the tolerance and its flip rate is no larger than a 95% upper
+bound on the noise run's plus one item, so packing is not refused for drift the model has on its own. The largest such pack
+size wins; when none passes, the plan keeps the current pack size and says so.
+
 Naive approach: one request per item, synchronously. For n items that is O(n) requests with no reuse across identical items and
 no protection against one bad item losing the whole run. `Filter` instead:
 
@@ -25,19 +34,23 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import math
+import random
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Generic, Literal, NamedTuple, Self, TypeVar
 
 from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async
 from jephos.orchestration.runner import Ask
-from jephos.plan import DEFAULT_TOLERANCE, Plan
+from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
 from jephos.primitives._common import keyed, run_blocking, stream_positions
 from jephos.results import Result
 from jephos.schema import Answer, NoulQ, digest
 
 T = TypeVar("T")
+LADDER = (5, 25, 100)
+BOOTSTRAPS = 1000
 
 
 @dataclass(frozen=True)
@@ -86,8 +99,22 @@ def route_answers(
     return p_yes, kept, discarded, failed, near
 
 
+def noise_ceiling(flip_rate: float, n: int, z: float = 1.645) -> float:
+    """One-sided 95% Wilson upper bound on the model's own flip rate, measured as `flip_rate` over `n` repeated items.
+
+    A point estimate would be no floor: a half-slice with a true noise of a fraction of a percent often shows zero flips, and
+    an equally noisy packed run would then be refused for noise it shares with the reference.
+    """
+    if n == 0:
+        return 0.0
+    z2 = z * z
+    centre = flip_rate + z2 / (2 * n)
+    spread = z * math.sqrt(flip_rate * (1 - flip_rate) / n + z2 / (4 * n * n))
+    return min(1.0, (centre + spread) / (1 + z2 / n))
+
+
 class Filter(Generic[T]):
-    """Knobs a plan may set: `pack_size`. Fitting a filter is not implemented yet."""
+    """Knobs a plan may set: `pack_size`."""
 
     plan: Plan | None
 
@@ -124,7 +151,138 @@ class Filter(Generic[T]):
         return clone
 
     def fit(self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Self:
-        raise NotImplementedError("fitting a filter's pack size is not implemented yet; pass pack_size explicitly")
+        return run_blocking(lambda: self.fit_async(sample, executor, tolerance=tolerance, seed=seed))
+
+    async def fit_async(
+        self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Self:
+        return await drive_async(self.fit_steps(list(sample), tolerance=tolerance, seed=seed), executor)
+
+    def fit_steps(self, sample: Sequence[T], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Algorithm[Self]:
+        """Ask the slice one question per request, half of it again, and at every candidate pack size, all in one step; then
+        keep the largest pack size that holds.
+
+        Units are distinct judgments, so duplicate items count once. A candidate's failed judgment earns no credit and counts as
+        a flip. Every round is `fresh`: a resumed journal does not record pack size, so it would otherwise answer the
+        candidates and the repeat with the reference's own answers and measure no noise at all.
+        """
+        keys, rendered = keyed(sample, self._render, self._key)
+        asks = build_asks(keys, rendered, self.question)
+        n = len(asks)
+        if n < 2:
+            raise ValueError("fit needs at least two distinct items in the sample")
+        rng = random.Random(seed)
+        half = sorted(rng.sample(range(n), max(1, n // 2)))
+        sizes = sorted({min(p, n) for p in (*LADDER, self.pack_size)} - {1})
+
+        reference_round = Round(asks, self.name, self.version, pack_size=1, fresh=True)
+        repeat_round = Round([asks[i] for i in half], self.name, self.version, pack_size=1, fresh=True)
+        candidate_rounds = [Round(asks, self.name, self.version, pack_size=p, fresh=True) for p in sizes]
+        reference, repeat, *results = yield [reference_round, repeat_round, *candidate_rounds]
+
+        t = self.threshold
+        p_ref = {a.key: reference.answers[a.key].noul for a in asks if a.key in reference.answers}
+        usable = list(p_ref)
+        if len(usable) < 2:
+            raise ValueError("fit could not get reference answers for enough of the sample")
+        best = {k: p if p >= t else 1 - p for k, p in p_ref.items()}
+        ref_tokens = reference.usage.input_tokens or 1
+
+        def estimate(answers: Mapping[str, Answer], units: list[str]) -> tuple[float, float, float, float]:
+            """Decision-credit ratio, its bootstrap lower bound, flip rate and mean |change in P(yes)| over `units`."""
+            credit: dict[str, float] = {}
+            flipped: dict[str, bool] = {}
+            shift: list[float] = []
+            for k in units:
+                p = p_ref[k]
+                if k not in answers:
+                    credit[k], flipped[k] = 0.0, True
+                    continue
+                q = answers[k].noul
+                credit[k] = p if q >= t else 1 - p
+                flipped[k] = (q >= t) != (p >= t)
+                shift.append(abs(q - p))
+            denominator = sum(best[k] for k in units)
+            point = sum(credit.values()) / denominator if denominator else 0.0
+            ratios: list[float] = []
+            for _ in range(BOOTSTRAPS):
+                draw = rng.choices(units, k=len(units))
+                d = sum(best[k] for k in draw)
+                ratios.append(sum(credit[k] for k in draw) / d if d else 0.0)
+            ratios.sort()
+            flip_rate = sum(flipped.values()) / len(units)
+            return point, ratios[int(0.05 * BOOTSTRAPS)], flip_rate, sum(shift) / len(shift) if shift else 0.0
+
+        repeat_units = [asks[i].key for i in half if asks[i].key in p_ref]
+        if repeat_units:
+            noise_point, noise_lower, noise_flips, noise_shift = estimate(repeat.answers, repeat_units)
+        else:
+            noise_point, noise_lower, noise_flips, noise_shift = 1.0, 1.0, 0.0, 0.0
+        ceiling = noise_ceiling(noise_flips, len(repeat_units))
+        allowed = ceiling + 1 / len(usable)
+        noise = CandidateEstimate(
+            {"pack_size": 1},
+            noise_point,
+            noise_lower,
+            repeat.usage.input_tokens / ref_tokens,
+            f"noise floor: pack_size=1 asked again on {len(repeat_units)} of {len(usable)} items; "
+            f"flip_rate={noise_flips:.4f} flip_rate_upper={ceiling:.4f} mean_abs_p_shift={noise_shift:.4f}",
+        )
+
+        evaluated: list[CandidateEstimate] = []
+        passing: list[CandidateEstimate] = []
+        for p, result in zip(sizes, results, strict=True):
+            point, lower, flips, shift = estimate(result.answers, usable)
+            holds = lower >= tolerance and flips <= allowed + 1e-9
+            reason = (
+                "passes"
+                if holds
+                else "lower bound below the tolerance"
+                if lower < tolerance
+                else f"flip rate above the noise floor's {allowed:.4f}"
+            )
+            candidate = CandidateEstimate(
+                {"pack_size": p},
+                point,
+                lower,
+                result.usage.input_tokens / ref_tokens,
+                f"{reason}; flip_rate={flips:.4f} mean_abs_p_shift={shift:.4f}",
+            )
+            evaluated.append(candidate)
+            if holds:
+                passing.append(candidate)
+
+        chosen = max(passing, key=lambda c: c.knobs["pack_size"], default=None)
+        if chosen is None:
+            current = min(self.pack_size, n)
+            kept = next((c for c in evaluated if c.knobs["pack_size"] == current), None)
+            knobs = {"pack_size": self.pack_size}
+            if kept is None:  # the current pack size is 1: the reference itself
+                quality, lower, cost = 1.0, 1.0, 1.0
+                noise = replace(noise, note=f"kept: no pack size passed; {noise.note}")
+            else:
+                quality, lower, cost = kept.quality_kept, kept.quality_lower or 0.0, kept.cost_ratio or 1.0
+                evaluated = [replace(c, note=f"kept: no pack size passed; {c.note}") if c is kept else c for c in evaluated]
+        else:
+            knobs = dict(chosen.knobs)
+            quality, lower, cost = chosen.quality_kept, chosen.quality_lower or 0.0, chosen.cost_ratio or 1.0
+        plan = Plan(
+            primitive="filter",
+            knobs=knobs,
+            tolerance=tolerance,
+            metric="decision_credit_ratio",
+            quality_kept=quality,
+            quality_lower=lower,
+            cost_ratio=cost,
+            model=reference.model or next((r.model for r in (repeat, *results) if r.model is not None), None),
+            question_digest=digest(self.question),
+            shortlist_id=None,
+            sample_size=len(usable),
+            seed=seed,
+            candidates=(noise, *evaluated),
+            jephos_version=current_version(),
+        )
+        return self.with_plan(plan)
 
     def run(self, items: Iterable[T], executor: ExecutorLike) -> FilterResult[T]:
         return run_blocking(lambda: self.run_async(items, executor))
@@ -208,6 +366,8 @@ def filter(  # noqa: A001 - shadows the builtin deliberately, as the module name
     *,
     backend: ExecutorLike,
     plan: Plan | Literal["auto"] | None = None,
+    tolerance: float = DEFAULT_TOLERANCE,
+    fit_on: int = 200,
     threshold: float = 0.5,
     pack_size: int = 25,
     render: Callable[[T], str] | None = None,
@@ -216,14 +376,24 @@ def filter(  # noqa: A001 - shadows the builtin deliberately, as the module name
     version: int = 0,
     journal_path: str | Path | None = None,
 ) -> FilterResult[T]:
-    """One-liner over `Filter`. A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
-    if plan == "auto":
-        raise NotImplementedError("plan='auto' is not implemented for filter yet")
+    """One-liner over `Filter`. `plan="auto"` fits the pack size on the first `fit_on` items first, then runs all of them.
+    A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
     runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    items = list(items)
     try:
-        return Filter(
-            question, threshold=threshold, pack_size=pack_size, render=render, key=key, name=name, version=version, plan=plan
-        ).run(items, runner)
+        selector = Filter(
+            question,
+            threshold=threshold,
+            pack_size=pack_size,
+            render=render,
+            key=key,
+            name=name,
+            version=version,
+            plan=plan if isinstance(plan, Plan) else None,
+        )
+        if plan == "auto":
+            selector = selector.fit(items[:fit_on], runner, tolerance=tolerance)
+        return selector.run(items, runner)
     finally:
         if journal_path is not None:
             runner.close()  # type: ignore[union-attr]

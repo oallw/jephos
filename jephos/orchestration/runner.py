@@ -144,9 +144,12 @@ async def _ask_with_split(
     stats: RunStats,
     limiter: anyio.CapacityLimiter,
     splittable: bool = True,
+    fresh: bool = False,
 ) -> dict[str, Answer]:
     # A failing pack is halved and retried recursively, not resent as-is, so
     # one bad item can't poison the rest; a failing pack of one is recorded.
+    # Halving cuts between `together` groups, never inside one, so a pack that
+    # is a single group fails as a whole.
     names = {f"i{i}": ask for i, ask in enumerate(pack)}
     started = time.monotonic()
     result = None
@@ -167,16 +170,18 @@ async def _ask_with_split(
     except FatalBackendError:
         raise
     except Exception as exc:  # noqa: BLE001 - Backend is a Protocol; any implementation may raise anything here
-        if len(pack) == 1 or not splittable:
+        units = _units(pack)
+        if len(units) == 1 or not splittable:
             if len(pack) == 1:
                 logger.warning("judgment %r failed: %r", pack[0].key, exc)
             else:
                 logger.warning("%d judgments that cannot be split failed: %r", len(pack), exc)
             stats.failed.extend(ask.key for ask in pack)
             return {}
-        mid = len(pack) // 2
-        left = await _ask_with_split(pack[:mid], name, version, state, backend, journal, stats, limiter)
-        right = await _ask_with_split(pack[mid:], name, version, state, backend, journal, stats, limiter)
+        mid = len(units) // 2
+        halves = ([a for unit in units[:mid] for a in unit], [a for unit in units[mid:] for a in unit])
+        left = await _ask_with_split(halves[0], name, version, state, backend, journal, stats, limiter, fresh=fresh)
+        right = await _ask_with_split(halves[1], name, version, state, backend, journal, stats, limiter, fresh=fresh)
         return {**left, **right}
 
     latency = time.monotonic() - started
@@ -203,8 +208,23 @@ async def _ask_with_split(
             answer,
             result,
             latency,
+            round_name=name,
+            round_version=version,
+            state=state,
+            fresh=fresh,
         )
     return answers
+
+
+def _units(pack: Sequence[Ask]) -> list[list[Ask]]:
+    """The pack cut into what may be sent apart: each run of asks sharing a `together` value, and every other ask alone."""
+    units: list[list[Ask]] = []
+    for ask in pack:
+        if units and ask.together is not None and units[-1][0].together == ask.together:
+            units[-1].append(ask)
+        else:
+            units.append([ask])
+    return units
 
 
 async def _run_pack(

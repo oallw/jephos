@@ -19,6 +19,7 @@ jephos = "jephos.cli.main:run"
 bench = [
     "datasets>=3",
     "fastembed>=0.9.1",
+    "matplotlib>=3.11.2",
     "rank-bm25>=0.2.2",
     "scikit-learn>=1.5",
 ]
@@ -60,3 +61,4 @@ ignore = [
 "tests/*" = ["ANN"]        # tests favor readability over annotating every fixture and helper
 "examples/*" = ["ANN"]
 "bench/report.py" = ["E501"]  # table captions are long strings
+"bench/plots.py" = ["E501"]  # captions and docstring lines

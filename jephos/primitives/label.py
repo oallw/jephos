@@ -10,12 +10,13 @@ Two forms:
 - Choice: pick one of several named outcomes directly, no ordering and no rounding; the criteria's keys are the outcomes.
 
 With many outcomes a Choice repeats every option on every item. When the caller supplies a `shortlist` (their own retrieval over
-the options), each item is shown only its `options_per_judgment` best options, and that count is the knob `fit` tunes: it asks
-the full-option question on a slice as the reference, screens the candidate counts for free (how much of the reference's
-probability the shortlist can still reach), runs the counts that could pass, estimates quality kept as the probability the
-reference gave the reshape's pick (averaged) over the same for the reference's own pick, and selects the smallest count whose
-bootstrap lower bound reaches the tolerance. The estimate cannot credit a reshape that beats the reference. When no count
-passes, the plan keeps every option.
+the options), each item is shown only its `options_per_judgment` best options, and that count is the knob `fit` tunes. It asks
+the full-option question on a slice as the reference, then each count from the smallest up, and stops at the first whose
+one-sided 95% bootstrap lower bound on quality kept reaches the tolerance; when none does, the plan keeps every option. Quality
+kept is the expected accuracy of the reshape's picks over the reference's, both scored against one posterior per item, with no
+labels: where the reshape was shown the reference's pick, the average of the two runs' probabilities, so a reshape that beats
+the reference (fewer distractors) is credited; where it was not, the reference's probabilities alone, so a shortlist that misses
+the answer is charged. Items no option fits still count when the two runs disagree on them, which pulls the estimate down.
 
 Naive approach: one request per item, every option on every item. `Label` instead packs items, deduplicates identical ones,
 isolates a failing item with split-on-failure, and with a shortlist shows each item a few options.
@@ -146,6 +147,34 @@ def route_answers(
 
 def _options_key(rendered: str, options: Sequence[str]) -> str:
     return hashlib.sha256((rendered + "\x00" + "\x00".join(sorted(options))).encode("utf-8")).hexdigest()
+
+
+def _credit(p_ref: Mapping[str, float], ref_pick: str, shown: Sequence[str], answer: Answer | None) -> tuple[float, float]:
+    """(chance the reshape's pick is right, chance the reference's pick is right) for one item, under one posterior.
+
+    Where the reshape was shown the reference's pick, both runs weighed the same two options, so the posterior is the average of
+    their probabilities; where it was not, the reshape's probabilities say nothing about that option and the reference's stand
+    alone. A failed reshape answer earns nothing.
+    """
+    if not isinstance(answer, ChoiceA):
+        return 0.0, p_ref.get(ref_pick, 0.0)
+    if ref_pick not in shown:
+        return p_ref.get(answer.choice, 0.0), p_ref.get(ref_pick, 0.0)
+    q = answer.probabilities
+    return (p_ref.get(answer.choice, 0.0) + q.get(answer.choice, 0.0)) / 2, (p_ref.get(ref_pick, 0.0) + q.get(ref_pick, 0.0)) / 2
+
+
+def _ratio_with_lower_bound(credit: Sequence[tuple[float, float]], rng: random.Random) -> tuple[float, float]:
+    """Sum of the first column over the second, and its one-sided 95% bootstrap lower bound (items resampled as pairs)."""
+    den = sum(b for _, b in credit)
+    point = sum(a for a, _ in credit) / den if den else 0.0
+    ratios: list[float] = []
+    for _ in range(BOOTSTRAPS):
+        draw = rng.choices(credit, k=len(credit))
+        d = sum(b for _, b in draw)
+        ratios.append(sum(a for a, _ in draw) / d if d else 0.0)
+    ratios.sort()
+    return point, ratios[int(0.05 * BOOTSTRAPS)]
 
 
 class Label(Generic[T]):
@@ -318,9 +347,10 @@ class Label(Generic[T]):
     def fit_steps(
         self, sample: Sequence[T], candidates: Sequence[Sequence[str]], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
     ) -> Algorithm[Self]:
-        """Ask the full-option question on `sample`, then each candidate option count, and keep the cheapest that holds.
+        """Ask the full-option question on `sample`, then each option count from the smallest up; stop at the first that holds.
 
-        `candidates` are the shortlisted options per sample item, best first, at least as long as the largest count tried.
+        `candidates` are the shortlisted options per sample item, best first, at least as long as the largest count tried. The
+        counts are asked one round at a time, so a count larger than the one chosen is never paid for.
         """
         question = self.question
         if not isinstance(question, ChoiceQ):
@@ -331,31 +361,22 @@ class Label(Generic[T]):
         texts = [render(item) for item in sample]
 
         keys, rendered = keyed(sample, self._render, self._key)
-        reference = yield Round(build_asks(keys, rendered, question), self.name, self.version, pack_size=self.pack_size)
+        reference = yield Round(
+            build_asks(keys, rendered, question), self.name, self.version, pack_size=self.pack_size, fresh=True
+        )
         p_ref: list[Mapping[str, float] | None] = [
             reference.answers[k].probabilities if isinstance(reference.answers.get(k), ChoiceA) else None for k in keys
         ]
+        ref_pick = [a.choice if isinstance(a := reference.answers.get(k), ChoiceA) else None for k in keys]
         usable = [i for i, p in enumerate(p_ref) if p is not None]
         if len(usable) < 2:
             raise ValueError("fit could not get reference answers for enough of the sample")
-        best = {i: max(p_ref[i].values()) for i in usable}  # type: ignore[union-attr]
-        denominator = sum(best.values()) / len(usable)
 
-        ladder = [k for k in LADDER if k < n_options]
-        screened: list[CandidateEstimate] = []
-        survivors: list[int] = []
-        for k in ladder:
-            reachable = sum(max((p_ref[i].get(o, 0.0) for o in candidates[i][:k]), default=0.0) for i in usable) / len(usable)  # type: ignore[union-attr]
-            upper = reachable / denominator if denominator else 0.0
-            if upper >= tolerance:
-                survivors.append(k)
-            else:
-                screened.append(
-                    CandidateEstimate({"options_per_judgment": k}, upper, None, None, "screened out: cannot reach the tolerance")
-                )
-
-        rounds: list[Round] = []
-        for k in survivors:
+        rng = random.Random(seed)
+        ref_tokens = reference.usage.input_tokens or 1
+        evaluated: list[CandidateEstimate] = []
+        chosen: CandidateEstimate | None = None
+        for k in (k for k in LADDER if k < n_options):
             options_by_key: dict[str, Sequence[str]] = {}
             k_keys: list[str] = []
             for text, options in zip(texts, candidates, strict=True):
@@ -363,31 +384,22 @@ class Label(Generic[T]):
                 k_keys.append(key)
                 options_by_key.setdefault(key, options[:k])
             seen_text = {kk: t for kk, t in zip(k_keys, texts, strict=True)}
-            rounds.append(
-                Round(build_asks(k_keys, seen_text, question, options_by_key), self.name, self.version, pack_size=self.pack_size)
+            result = yield Round(
+                build_asks(k_keys, seen_text, question, options_by_key),
+                self.name,
+                self.version,
+                pack_size=self.pack_size,
+                fresh=True,
             )
-        results = (yield rounds) if rounds else []
-
-        rng = random.Random(seed)
-        evaluated: list[CandidateEstimate] = []
-        for k, result in zip(survivors, results, strict=True):
-            a: dict[int, float] = {}
-            for i in usable:
-                key = _options_key(texts[i], candidates[i][:k])
-                answer = result.answers.get(key)
-                a[i] = p_ref[i].get(answer.choice, 0.0) if isinstance(answer, ChoiceA) else 0.0  # type: ignore[union-attr]
-            point = (sum(a.values()) / len(usable)) / denominator
-            ratios: list[float] = []
-            for _ in range(BOOTSTRAPS):
-                draw = rng.choices(usable, k=len(usable))
-                d = sum(best[i] for i in draw)
-                ratios.append(sum(a[i] for i in draw) / d if d else 0.0)
-            ratios.sort()
-            lower = ratios[int(0.05 * BOOTSTRAPS)]
-            ref_tokens = reference.usage.input_tokens or 1
+            credit = [
+                _credit(p_ref[i], ref_pick[i], candidates[i][:k], result.answers.get(k_keys[i]))  # type: ignore[arg-type]
+                for i in usable
+            ]
+            point, lower = _ratio_with_lower_bound(credit, rng)
             evaluated.append(CandidateEstimate({"options_per_judgment": k}, point, lower, result.usage.input_tokens / ref_tokens))
-
-        chosen = next((c for c in evaluated if c.quality_lower is not None and c.quality_lower >= tolerance), None)
+            if lower >= tolerance:
+                chosen = evaluated[-1]
+                break
         if chosen is None:
             knobs = {"options_per_judgment": None}
             quality, lower, cost = 1.0, 1.0, 1.0
@@ -398,7 +410,7 @@ class Label(Generic[T]):
             primitive="label",
             knobs=knobs,
             tolerance=tolerance,
-            metric="expected_accuracy_ratio",
+            metric="pooled_expected_accuracy_ratio",
             quality_kept=quality,
             quality_lower=lower,
             cost_ratio=cost,
@@ -407,7 +419,7 @@ class Label(Generic[T]):
             shortlist_id=self.shortlist_id,
             sample_size=len(usable),
             seed=seed,
-            candidates=tuple(sorted(evaluated + screened, key=lambda c: c.knobs["options_per_judgment"])),
+            candidates=tuple(evaluated),
             jephos_version=current_version(),
         )
         return self.with_plan(plan)

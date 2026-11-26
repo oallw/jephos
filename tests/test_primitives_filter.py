@@ -224,11 +224,6 @@ def test_filter_accepts_an_executor_in_place_of_a_backend_and_accumulates_its_to
     assert executor.totals().requests == 2
 
 
-def test_filter_fit_is_not_implemented():
-    with pytest.raises(NotImplementedError):
-        Filter(_question()).fit(["fix_a"], TableBackend(TABLE))
-
-
 # --- stream ---
 
 

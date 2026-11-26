@@ -12,17 +12,32 @@ Decision models make a judgment per item cheap enough to run over datasets that 
 
 jephos names those patterns and implements them:
 
-|                                             |                                                                                                  |
-|---------------------------------------------|--------------------------------------------------------------------------------------------------|
-| [`filter`](jephos/primitives/filter.py)     | keep the items that match |
-| [`label`](jephos/primitives/label.py)       | route each item to an outcome — Score levels *are* the outcomes, so there's no threshold to tune |
-| [`rank`](jephos/primitives/rank.py)         | put candidates in order by one Choice over all of them; it promises the best few positions, not a total order |
-| [`group`](jephos/primitives/group.py)       | partition items into classes you didn't know in advance, judging pairs (all of them, or the ones your blocker offers) |
-| [`search`](jephos/primitives/search.py)     | walk a tree to the right leaf for each item, one Choice per level, with a beam |
-| [`minimize`](jephos/primitives/minimize.py) | shrink a misbehaving input to the part that actually decides it |
-| `match`                                     | *(planned)* line up two sets against each other |
+| Primitive                                   | What it does                                                                                     | Status |
+|---------------------------------------------|--------------------------------------------------------------------------------------------------|--------|
+| [`filter`](jephos/primitives/filter.py)     | keep the items that match | implemented |
+| [`label`](jephos/primitives/label.py)       | route each item to an outcome — Score levels *are* the outcomes, so there's no threshold to tune | implemented |
+| [`rank`](jephos/primitives/rank.py)         | put candidates in order by one Choice over all of them; it promises the best few positions, not a total order | implemented |
+| [`group`](jephos/primitives/group.py)       | partition items into classes you didn't know in advance, judging pairs (all of them, or the ones your blocker offers) | implemented |
+| [`search`](jephos/primitives/search.py)     | walk a tree to the right leaf for each item, one Choice per level, with a beam | implemented |
+| [`minimize`](jephos/primitives/minimize.py) | shrink a misbehaving input to the part that actually decides it | implemented |
+| `match`                                     | line up two sets against each other | planned |
 
-Fitting a plan on a slice of the data (to pick, for example, how many options each judgment shows) is implemented for `label`; for `filter`, `group` and `search` the interface exists and is not implemented yet. See the [usage guide](docs/USAGE.md) and the [measured results](bench/RESULTS.md).
+Around the primitives:
+
+| Capability | Status |
+|------------|--------|
+| Command line: `filter`, `label`, `rank` | implemented |
+| Command line: `group`, `search`, `minimize` | in progress |
+| Fitting a plan on a slice: `label` (how many options per judgment) | implemented |
+| Fitting a plan on a slice: `filter` (pack size), `group` (neighbours), `search` (beam) | planned |
+| Resuming an interrupted run from its journal; `pack`/`unpack` helpers for your own request layer | in progress |
+| Warm-up streaming (fit on the first items of a stream, then continue) | planned |
+| Repeated judgments in `minimize`; a better clustering step in `group` | in progress |
+| Benchmarks on a second model | in progress |
+
+[Status](docs/STATUS.md) lists what is done and what remains, with the measured results behind each claim in [`bench/RESULTS.md`](bench/RESULTS.md).
+
+See the [usage guide](docs/USAGE.md) for how to use them and the [measured results](bench/RESULTS.md) for what they buy.
 
 Each one handles the parts that are tedious to get right every time: request packing, concurrency-aware scheduling, split-on-failure so one bad item doesn't lose a whole batch, and reporting where the structure it built is untrustworthy.
 
@@ -115,3 +130,26 @@ $ jephos rank "the build log shows a different package version being resolved th
 The last line carries `separation` (top probability over second — how decisive the pick is; `null` when the runner-up has probability 0) and `gate`, which stays empty unless `--gate` names one or more absolute yes/no questions to check alongside the ranking (`--gate "does any of these actually explain the failure?"`), all in the same request.
 
 `--true`/`--false` add criteria to `filter`'s question inline; `--outcome`'s descriptions do the same job for `label`, and are optional — `--outcome billing` with no `=DESCRIPTION` works when the name speaks for itself. `--probe some.json` swaps the inline question for one worth naming, versioning, and reviewing on its own — see [`examples/dependency_fixes_probe.json`](examples/dependency_fixes_probe.json) for what one looks like. `rank` prints only the best `--top` candidates (10 by default), since the order beyond the head is not reliable. `jephos filter --help`, `jephos label --help`, and `jephos rank --help` list every flag.
+
+### Checking a reshape against brute force
+
+`--pack-size 1` sends one judgment per request, which is the brute-force baseline for `filter` and `label`: the same questions, with none of the packing. [`examples/tickets_100.txt`](examples/tickets_100.txt) has 100 distinct support tickets, so the two runs can be set side by side (the summary line goes to stderr, so `--format text` with stdout discarded shows only it):
+
+```bash
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --pack-size 1 --format text > /dev/null
+100 request(s), 100 judgment(s), 29566 in / 2100 out tokens, 2.19s
+
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --format text > /dev/null
+4 request(s), 100 judgment(s), 4702 in / 1776 out tokens, 0.24s
+```
+
+Same 100 judgments, a twenty-fifth of the requests, a sixth of the input tokens, a tenth of the time. Whether the packed run decided the same way is a diff of the kept items (`--grep` prints only those):
+
+```bash
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --pack-size 1 --grep | sort > brute.txt
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --grep | sort > packed.txt
+$ diff brute.txt packed.txt && echo identical
+identical
+```
+
+Both runs kept the same 47 tickets. On larger inputs a few borderline items can flip; the benchmark in [`bench/RESULTS.md`](bench/RESULTS.md) measures how many, against the flips between two identical brute-force runs. The CLI has no brute-force mode for `rank`, `group`, `search` or `minimize`, and no command for the last three.

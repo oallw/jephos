@@ -4,7 +4,8 @@ An algorithm is a generator: it yields a `Round` (independent questions), or a l
 receives that step's results, any number of times, then returns its value. It knows nothing about backends, retries or
 journals, so the same algorithm can be driven by jephos's executor, by a caller's own request layer (`drive_with`), or by a test
 that feeds canned answers. What an algorithm says about delivery is only what changes its answers: how many questions share a
-request (`Round.pack_size`) and which asks must travel in one request (`Ask.together`).
+request (`Round.pack_size`) and which asks must travel in one request (`Ask.together`). `pack` and `unpack` give a caller
+with their own request layer the exact requests `BackendExecutor` would send.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import inspect
 import time
 import weakref
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Generator, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, TypeAlias, TypeVar
@@ -23,12 +24,14 @@ from typing import Any, Protocol, TypeAlias, TypeVar
 import anyio
 import anyio.lowlevel
 
-from jephos.backend.base import Backend, FatalBackendError
-from jephos.orchestration.journal import Journal
-from jephos.orchestration.runner import Ask, RunStats, _ask_with_split, _leaves, stream_judgments
-from jephos.schema import Answer, JSONContent, Limits
+from jephos.backend.base import AskResult, Backend, FatalBackendError
+from jephos.orchestration.journal import Journal, JournalEntry, JudgmentKey, load_answers
+from jephos.orchestration.runner import Ask, RunStats, _ask_with_split, _leaves
+from jephos.schema import Answer, JSONContent, Limits, Question, digest, state_digest
 
 T = TypeVar("T")
+
+DEFAULT_PACK_SIZE = 25
 
 
 @contextlib.contextmanager
@@ -45,7 +48,10 @@ def _fatal_unwrapped() -> Iterator[None]:
 
 @dataclass(frozen=True)
 class Usage:
-    """What a run cost: requests sent, judgments asked, tokens, the service's reported cost (None when it reports none)."""
+    """What a run cost: requests sent, judgments asked, tokens, the service's reported cost (None when it reports none).
+
+    `cached` counts the judgments among `judgments` that were answered from a resumed journal, with no request or token.
+    """
 
     requests: int = 0
     attempts: int = 0
@@ -55,6 +61,7 @@ class Usage:
     cost: float | None = None
     failed: int = 0
     wall_time: float = 0.0
+    cached: int = 0
 
     def __add__(self, other: Usage) -> Usage:
         cost = None if self.cost is None and other.cost is None else (self.cost or 0.0) + (other.cost or 0.0)
@@ -67,6 +74,7 @@ class Usage:
             cost,
             self.failed + other.failed,
             self.wall_time + other.wall_time,
+            self.cached + other.cached,
         )
 
     @classmethod
@@ -100,6 +108,7 @@ class Round:
     version: int = 0
     state: JSONContent = ""
     pack_size: int | None = None  # questions per request; None means the executor's default
+    fresh: bool = False  # always asked anew, never answered from a resumed journal
 
 
 @dataclass(frozen=True)
@@ -110,6 +119,64 @@ class RoundResult:
     failed: tuple[str, ...]
     usage: Usage
     model: str | None
+
+
+@dataclass(frozen=True)
+class Request:
+    """One request of a round: the shared state, the questions by wire name (`i0`, `i1`, ...), and the asks they came
+    from, in the same order, so `questions[f"i{n}"]` is `asks[n].question`."""
+
+    state: JSONContent
+    questions: Mapping[str, Question]
+    asks: tuple[Ask, ...]
+
+
+def _units(asks: Sequence[Ask]) -> list[list[Ask]]:
+    """Asks cut into what may travel apart: each `together` group whole, placed where its first ask is, every other ask
+    alone."""
+    units: list[list[Ask]] = []
+    groups: dict[str, list[Ask]] = {}
+    for ask in asks:
+        if ask.together is None:
+            units.append([ask])
+        elif ask.together in groups:
+            groups[ask.together].append(ask)
+        else:
+            groups[ask.together] = [ask]
+            units.append(groups[ask.together])
+    return units
+
+
+def pack(round: Round, limits: Limits | None = None, *, pack_size: int = DEFAULT_PACK_SIZE) -> list[Request]:
+    """Split a round into the requests `BackendExecutor` would send for it, in a fixed order.
+
+    Asks fill requests in round order up to the round's `pack_size` (`pack_size` here when the round sets none). A
+    `together` group counts by its size and is never split: one that does not fit starts the next request, and one larger
+    than `pack_size` goes alone. Packing depends on nothing in `limits` (no rule splits a question or the shared state),
+    so it is accepted only so a request layer can pass its service's limits through one signature.
+    """
+    size = round.pack_size or pack_size
+    if size < 1:
+        raise ValueError(f"pack_size must be at least 1, got {size}")
+    batches: list[list[Ask]] = []
+    current: list[Ask] = []
+    for unit in _units(round.asks):
+        if current and len(current) + len(unit) > size:
+            batches.append(current)
+            current = []
+        current.extend(unit)
+    if current:
+        batches.append(current)
+    return [
+        Request(state=round.state, questions={f"i{n}": ask.question for n, ask in enumerate(batch)}, asks=tuple(batch))
+        for batch in batches
+    ]
+
+
+def unpack(request: Request, result: AskResult) -> dict[str, Answer]:
+    """A response's answers by ask key. A question the response has no answer for is left out: it counts as failed."""
+    answers = ((ask.key, result.answers.get(f"i{n}")) for n, ask in enumerate(request.asks))
+    return {key: answer for key, answer in answers if answer is not None}
 
 
 Step: TypeAlias = Round | Sequence[Round]
@@ -140,13 +207,27 @@ class BackendExecutor:
     """The default executor: jephos's runner over a Backend, with split-on-failure, retries and an optional journal.
 
     One instance shares its concurrency limiter and journal across every round it runs, so algorithms driven through it
-    concurrently draw on one rate limit. The journal records judgments; it is not read back.
+    concurrently draw on one rate limit. Each round goes out as `pack` splits it. With `resume=True` a judgment the journal
+    already holds is answered from it instead of the backend, so a killed run continues where it stopped: the same
+    question in the same round (name, version and state) under the same probe. A `together` group is answered from the
+    journal only when every ask in it is, and a `fresh` round is always asked anew. The journal is read once, when the
+    executor is made, so what a run is answered from never depends on which of its own rounds finished first.
     """
 
-    def __init__(self, backend: Backend, *, pack_size: int = 25, journal_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        backend: Backend,
+        *,
+        pack_size: int = DEFAULT_PACK_SIZE,
+        journal_path: str | Path | None = None,
+        resume: bool = False,
+    ) -> None:
+        if resume and journal_path is None:
+            raise ValueError("resume=True needs a journal_path to resume from")
         self._backend = backend
         self._pack_size = pack_size
         self._journal = Journal(journal_path)
+        self._resumed: dict[JudgmentKey, JournalEntry] = load_answers(journal_path) if resume else {}  # type: ignore[arg-type]
         self._limiter_slot: tuple[Any, anyio.CapacityLimiter] | None = None
         self._totals = Usage()
 
@@ -161,51 +242,61 @@ class BackendExecutor:
             self._limiter_slot = (token, anyio.CapacityLimiter(self._backend.limits.max_in_flight))
         return self._limiter_slot[1]
 
+    def _from_journal(self, round: Round) -> dict[str, JournalEntry]:
+        """The round's asks the resumed journal answers, by ask key; a group only when it answers all of it."""
+        if not self._resumed or round.fresh:
+            return {}
+        state = state_digest(round.state)
+        found: dict[str, JournalEntry] = {}
+        for unit in _units(round.asks):
+            entries = []
+            for ask in unit:
+                key = (
+                    round.name,
+                    round.version,
+                    ask.probe_name if ask.probe_name is not None else round.name,
+                    ask.probe_version if ask.probe_version is not None else round.version,
+                    state,
+                    digest(ask.question),
+                )
+                entries.append(self._resumed.get(key))
+            if all(entry is not None for entry in entries):
+                found.update((ask.key, entry) for ask, entry in zip(unit, entries, strict=True))  # type: ignore[misc]
+        return found
+
     async def run(self, round: Round) -> RoundResult:
         stats = RunStats()
+        stats.judgments = len(round.asks)
         limiter = self._limiter()
-        together: dict[str, list[Ask]] = defaultdict(list)
-        loose: list[Ask] = []
-        for ask in round.asks:
-            (together[ask.together] if ask.together is not None else loose).append(ask)
-        answers: dict[str, Answer] = {}
+        cached = self._from_journal(round)
+        answers: dict[str, Answer] = {key: entry.answer for key, entry in cached.items()}
+        live = replace(round, asks=[ask for ask in round.asks if ask.key not in cached])
 
-        async def send_group(group: list[Ask]) -> None:
-            stats.judgments += len(group)
+        async def send(request: Request) -> None:
             answers.update(
                 await _ask_with_split(
-                    group, round.name, round.version, round.state, self._backend, self._journal, stats, limiter, splittable=False
+                    list(request.asks),
+                    round.name,
+                    round.version,
+                    round.state,
+                    self._backend,
+                    self._journal,
+                    stats,
+                    limiter,
+                    fresh=round.fresh,
                 )
             )
 
-        async def send_loose() -> None:
-            async with (
-                stream_judgments(
-                    loose,
-                    backend=self._backend,
-                    name=round.name,
-                    version=round.version,
-                    state=round.state,
-                    pack_size=round.pack_size or self._pack_size,
-                    stats=stats,
-                    journal=self._journal,
-                    limiter=limiter,
-                ) as (_, results),
-                contextlib.aclosing(results),
-            ):
-                async for key, answer in results:
-                    answers[key] = answer
-
         with _fatal_unwrapped():
             async with anyio.create_task_group() as tg:
-                if loose:
-                    tg.start_soon(send_loose)
-                for group in together.values():
-                    tg.start_soon(send_group, group)
-        usage = Usage.from_stats(stats)
+                for request in pack(live, pack_size=self._pack_size):
+                    tg.start_soon(send, request)
+        usage = replace(Usage.from_stats(stats), cached=len(cached))
         self._totals = self._totals + usage
         failed = tuple(ask.key for ask in round.asks if ask.key not in answers)
-        return RoundResult(answers=answers, failed=failed, usage=usage, model=stats.models[0] if stats.models else None)
+        cached_models = [cached[ask.key].model for ask in round.asks if ask.key in cached]
+        model = stats.models[0] if stats.models else next((m for m in cached_models if m is not None), None)
+        return RoundResult(answers=answers, failed=failed, usage=usage, model=model)
 
     def totals(self) -> Usage:
         return self._totals

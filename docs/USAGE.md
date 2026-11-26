@@ -146,11 +146,43 @@ The class applies the plan's knobs (here `options_per_judgment`), so the same `L
 
 `label(..., plan="auto")` fits on the first `fit_on` items and then runs everything. Without a plan the run uses all options and nothing is tuned.
 
-## 4. Streaming
+## 4. Checking a reshape against brute force
+
+Brute force here means the same questions with the reshape removed: for `filter` and `label` that is one judgment per request. From the CLI it is `--pack-size 1`. With `examples/tickets_100.txt` (100 distinct tickets):
+
+```bash
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --pack-size 1 --format text > /dev/null
+100 request(s), 100 judgment(s), 29566 in / 2100 out tokens, 2.19s
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --format text > /dev/null
+4 request(s), 100 judgment(s), 4702 in / 1776 out tokens, 0.24s
+```
+
+The packed run used a twenty-fifth of the requests, a sixth of the input tokens and a tenth of the time. To see whether it decided the same way, diff what each kept; here both runs kept the same 47 tickets:
+
+```bash
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --pack-size 1 --grep | sort > brute.txt
+$ jephos filter "does this need billing team attention?" examples/tickets_100.txt --grep | sort > packed.txt
+$ diff brute.txt packed.txt && echo identical
+identical
+```
+
+In Python the same comparison is two runs of one class, and the second is the thing to trust only as far as it matches the first:
+
+```python
+from jephos import Filter
+
+brute = Filter(is_billing, pack_size=1).run(tickets, backend)
+packed = Filter(is_billing, pack_size=25).run(tickets, backend)
+flips = sum((a >= 0.5) != (b >= 0.5) for a, b in zip(brute.p_yes, packed.p_yes))   # items whose decision changed
+```
+
+Run the brute force twice and compare the two runs with each other as well: the model is not perfectly repeatable, so two identical brute-force runs differ a little, and that difference is the noise floor a reshape should be judged against (the benchmark tables report it). For `rank` the brute force is one judgment per candidate with `Filter`, ordered by P(yes); for `group` it is `Group` with no blocker (every pair); for `label` with a shortlist it is the same `Label` without the shortlist (all options). The CLI covers only `filter`, `label` and `rank`.
+
+## 5. Streaming
 
 `Filter(...).stream(items, backend)` and `Label(...).stream(...)` are async generators that yield each item's result as its judgment completes, so a pipeline can start consuming before the input is exhausted. A failed item is yielded with `kept`/`outcome` set to `None` after the rest. Close the generator with `contextlib.aclosing` if you may stop early, so requests still in flight are cancelled. Items with the same key (by default, the same rendered text) share one judgment, and a stream with a plan checks it against the model that answers first, before yielding anything.
 
-## 5. Your own request layer
+## 6. Your own request layer
 
 jephos separates what it computes from how requests are sent.
 
@@ -175,11 +207,11 @@ from jephos import BackendExecutor
 executor = BackendExecutor(backend, journal_path="run.jsonl")   # records every judgment
 ```
 
-## 6. Command line
+## 7. Command line
 
 `jephos filter`, `jephos label` and `jephos rank` read items from a file or stdin and print one JSON line per result; see the README for examples and `jephos <command> --help` for the flags, including `--max-usd`, `--vendor` and `--dry-run`.
 
-## 7. What is not implemented yet
+## 8. What is not implemented yet
 
 - Fitting a plan for `filter` (pack size), `group` (neighbours) and `search` (beam): the interfaces exist and raise `NotImplementedError`.
 - Warm-up streaming (`stream(..., warmup=n)`, fit on the first items and then continue).
@@ -188,6 +220,6 @@ executor = BackendExecutor(backend, journal_path="run.jsonl")   # records every 
 - Repeated judgments of the same candidate in `minimize`, which the noise simulation suggests it needs, and a `JsonChunker`.
 - `match` (lining up two sets), which has no implementation or benchmark yet.
 
-## 8. Measured behavior
+## 9. Measured behavior
 
 The benchmarks in [`bench/`](../bench) and their results in section 10.6 of the [design doc](00-DESIGN.md) are the evidence behind the defaults above. They are single-seed runs on one dataset each, and several are on simulated oracles (`minimize`, `search`); treat them as directional.

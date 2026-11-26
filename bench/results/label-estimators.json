@@ -1,0 +1,2172 @@
+{
+  "model": "jev-1.14.0",
+  "datasets": {
+    "clinc150": "clinc/clinc_oos/plus@155b9c710419136e17307b80d0a13e68cd46b4ec",
+    "banking77": "PolyAI/banking77@1846984189f2bc0ac51c6fc3a600fa9e1714e0c6"
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "held_out": 400,
+  "fit_slice": 150,
+  "coverage_subsamples_per_size_and_seed": 200,
+  "bootstraps": 1000,
+  "pack_size": 25,
+  "estimators": {
+    "E0": "mean p_ref(pick) / mean max p_ref (current)",
+    "E1": "agreement with the reference's pick",
+    "E2": "mean max q_reshape / mean max p_ref",
+    "E3_geo": "geometric mean of E0 and E2",
+    "E3_min": "min(E2, 1): own confidence capped",
+    "E3_max01": "max(E0, E1)",
+    "E4": "mean of per-item p_ref(pick) / max p_ref",
+    "E5_renorm": "mean p_ref(pick)/p_ref(shortlist) / mean max p_ref",
+    "E5_within": "mean p_ref(pick) / mean max over the shortlist of p_ref",
+    "E6_pooled": "pooled posterior (p_ref + q_reshape)/2: mean pi(pick) / mean pi(reference pick)",
+    "E7_split": "pooled posterior where the reshape was shown the reference's pick, the reference's alone where it was not"
+  },
+  "measured": "accuracy of the reshape against gold over accuracy of the full-option reference, in-scope held-out items",
+  "cells": [
+    {
+      "dataset": "clinc150",
+      "seed": 0,
+      "k": 5,
+      "measured_held_out": 0.9007,
+      "measured_held_out_se": 0.0213,
+      "measured_all_550": 0.9126,
+      "accuracy_held_out": 0.8193,
+      "reference_accuracy_held_out": 0.9096,
+      "fit_slice": {
+        "E0": 0.8827,
+        "E1": 0.7867,
+        "E2": 1.0885,
+        "E3_geo": 0.9802,
+        "E3_min": 1.0,
+        "E3_max01": 0.8827,
+        "E4": 0.849,
+        "E5_renorm": 1.026,
+        "E5_within": 0.9967,
+        "E6_pooled": 1.0394,
+        "E7_split": 0.8909
+      },
+      "fit_slice_lower": {
+        "E0": 0.8401,
+        "E1": 0.7333,
+        "E2": 1.057,
+        "E3_geo": 0.9532,
+        "E3_min": 1.0,
+        "E3_max01": 0.8401,
+        "E4": 0.8016,
+        "E5_renorm": 0.9844,
+        "E5_within": 0.9939,
+        "E6_pooled": 1.02,
+        "E7_split": 0.8481
+      },
+      "held_out": {
+        "E0": 0.8598,
+        "E1": 0.775,
+        "E2": 1.0342,
+        "E3_geo": 0.9429,
+        "E3_min": 1.0,
+        "E3_max01": 0.8598,
+        "E4": 0.8249,
+        "E5_renorm": 0.9599,
+        "E5_within": 0.96,
+        "E6_pooled": 1.0057,
+        "E7_split": 0.8884
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 0,
+      "k": 10,
+      "measured_held_out": 0.9404,
+      "measured_held_out_se": 0.0176,
+      "measured_all_550": 0.9442,
+      "accuracy_held_out": 0.8554,
+      "reference_accuracy_held_out": 0.9096,
+      "fit_slice": {
+        "E0": 0.9074,
+        "E1": 0.8133,
+        "E2": 1.0684,
+        "E3_geo": 0.9846,
+        "E3_min": 1.0,
+        "E3_max01": 0.9074,
+        "E4": 0.8742,
+        "E5_renorm": 1.0168,
+        "E5_within": 0.9956,
+        "E6_pooled": 1.0298,
+        "E7_split": 0.9136
+      },
+      "fit_slice_lower": {
+        "E0": 0.8695,
+        "E1": 0.7533,
+        "E2": 1.0413,
+        "E3_geo": 0.9582,
+        "E3_min": 1.0,
+        "E3_max01": 0.8695,
+        "E4": 0.8313,
+        "E5_renorm": 0.9804,
+        "E5_within": 0.9925,
+        "E6_pooled": 1.0141,
+        "E7_split": 0.8757
+      },
+      "held_out": {
+        "E0": 0.9063,
+        "E1": 0.8325,
+        "E2": 1.0202,
+        "E3_geo": 0.9615,
+        "E3_min": 1.0,
+        "E3_max01": 0.9063,
+        "E4": 0.8744,
+        "E5_renorm": 0.9802,
+        "E5_within": 0.9742,
+        "E6_pooled": 1.0061,
+        "E7_split": 0.9275
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 0,
+      "k": 20,
+      "measured_held_out": 0.9702,
+      "measured_held_out_se": 0.015,
+      "measured_all_550": 0.9709,
+      "accuracy_held_out": 0.8825,
+      "reference_accuracy_held_out": 0.9096,
+      "fit_slice": {
+        "E0": 0.9333,
+        "E1": 0.82,
+        "E2": 1.0459,
+        "E3_geo": 0.988,
+        "E3_min": 1.0,
+        "E3_max01": 0.9333,
+        "E4": 0.8907,
+        "E5_renorm": 1.0136,
+        "E5_within": 0.9795,
+        "E6_pooled": 1.0199,
+        "E7_split": 0.9534
+      },
+      "fit_slice_lower": {
+        "E0": 0.9063,
+        "E1": 0.7667,
+        "E2": 1.0236,
+        "E3_geo": 0.9691,
+        "E3_min": 1.0,
+        "E3_max01": 0.9063,
+        "E4": 0.8533,
+        "E5_renorm": 0.992,
+        "E5_within": 0.965,
+        "E6_pooled": 1.0073,
+        "E7_split": 0.9289
+      },
+      "held_out": {
+        "E0": 0.9377,
+        "E1": 0.8625,
+        "E2": 1.0175,
+        "E3_geo": 0.9768,
+        "E3_min": 1.0,
+        "E3_max01": 0.9377,
+        "E4": 0.9035,
+        "E5_renorm": 0.981,
+        "E5_within": 0.9751,
+        "E6_pooled": 1.0058,
+        "E7_split": 0.959
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 0,
+      "k": 40,
+      "measured_held_out": 0.9768,
+      "measured_held_out_se": 0.0143,
+      "measured_all_550": 0.9757,
+      "accuracy_held_out": 0.8886,
+      "reference_accuracy_held_out": 0.9096,
+      "fit_slice": {
+        "E0": 0.9506,
+        "E1": 0.8533,
+        "E2": 1.0254,
+        "E3_geo": 0.9873,
+        "E3_min": 1.0,
+        "E3_max01": 0.9506,
+        "E4": 0.91,
+        "E5_renorm": 0.98,
+        "E5_within": 0.9719,
+        "E6_pooled": 1.0047,
+        "E7_split": 0.9705
+      },
+      "fit_slice_lower": {
+        "E0": 0.9265,
+        "E1": 0.8,
+        "E2": 1.0075,
+        "E3_geo": 0.9714,
+        "E3_min": 1.0,
+        "E3_max01": 0.9265,
+        "E4": 0.871,
+        "E5_renorm": 0.9561,
+        "E5_within": 0.9542,
+        "E6_pooled": 0.9957,
+        "E7_split": 0.9514
+      },
+      "held_out": {
+        "E0": 0.9479,
+        "E1": 0.87,
+        "E2": 1.0078,
+        "E3_geo": 0.9774,
+        "E3_min": 1.0,
+        "E3_max01": 0.9479,
+        "E4": 0.9159,
+        "E5_renorm": 0.9771,
+        "E5_within": 0.9717,
+        "E6_pooled": 1.0016,
+        "E7_split": 0.9705
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 0,
+      "k": 80,
+      "measured_held_out": 0.9934,
+      "measured_held_out_se": 0.0105,
+      "measured_all_550": 0.9927,
+      "accuracy_held_out": 0.9036,
+      "reference_accuracy_held_out": 0.9096,
+      "fit_slice": {
+        "E0": 0.9605,
+        "E1": 0.88,
+        "E2": 1.0047,
+        "E3_geo": 0.9823,
+        "E3_min": 1.0,
+        "E3_max01": 0.9605,
+        "E4": 0.9307,
+        "E5_renorm": 0.9803,
+        "E5_within": 0.9783,
+        "E6_pooled": 1.0022,
+        "E7_split": 0.9802
+      },
+      "fit_slice_lower": {
+        "E0": 0.9421,
+        "E1": 0.8333,
+        "E2": 0.9894,
+        "E3_geo": 0.9682,
+        "E3_min": 0.9894,
+        "E3_max01": 0.9421,
+        "E4": 0.9026,
+        "E5_renorm": 0.9623,
+        "E5_within": 0.9642,
+        "E6_pooled": 0.9953,
+        "E7_split": 0.9648
+      },
+      "held_out": {
+        "E0": 0.97,
+        "E1": 0.9025,
+        "E2": 1.0041,
+        "E3_geo": 0.9869,
+        "E3_min": 1.0,
+        "E3_max01": 0.97,
+        "E4": 0.9456,
+        "E5_renorm": 0.9858,
+        "E5_within": 0.9818,
+        "E6_pooled": 1.0046,
+        "E7_split": 0.9883
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 1,
+      "k": 5,
+      "measured_held_out": 0.9231,
+      "measured_held_out_se": 0.0196,
+      "measured_all_550": 0.9148,
+      "accuracy_held_out": 0.844,
+      "reference_accuracy_held_out": 0.9144,
+      "fit_slice": {
+        "E0": 0.8349,
+        "E1": 0.7467,
+        "E2": 1.0487,
+        "E3_geo": 0.9357,
+        "E3_min": 1.0,
+        "E3_max01": 0.8349,
+        "E4": 0.7864,
+        "E5_renorm": 0.952,
+        "E5_within": 0.9889,
+        "E6_pooled": 1.0205,
+        "E7_split": 0.8442
+      },
+      "fit_slice_lower": {
+        "E0": 0.7906,
+        "E1": 0.6933,
+        "E2": 1.0192,
+        "E3_geo": 0.906,
+        "E3_min": 1.0,
+        "E3_max01": 0.7906,
+        "E4": 0.7389,
+        "E5_renorm": 0.9062,
+        "E5_within": 0.9802,
+        "E6_pooled": 1.0052,
+        "E7_split": 0.8006
+      },
+      "held_out": {
+        "E0": 0.8701,
+        "E1": 0.77,
+        "E2": 1.0502,
+        "E3_geo": 0.9559,
+        "E3_min": 1.0,
+        "E3_max01": 0.8701,
+        "E4": 0.8212,
+        "E5_renorm": 0.9667,
+        "E5_within": 0.9703,
+        "E6_pooled": 1.0168,
+        "E7_split": 0.8965
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 1,
+      "k": 10,
+      "measured_held_out": 0.9565,
+      "measured_held_out_se": 0.0176,
+      "measured_all_550": 0.9489,
+      "accuracy_held_out": 0.8746,
+      "reference_accuracy_held_out": 0.9144,
+      "fit_slice": {
+        "E0": 0.8851,
+        "E1": 0.8133,
+        "E2": 1.0248,
+        "E3_geo": 0.9524,
+        "E3_min": 1.0,
+        "E3_max01": 0.8851,
+        "E4": 0.8391,
+        "E5_renorm": 0.9653,
+        "E5_within": 0.9845,
+        "E6_pooled": 1.0066,
+        "E7_split": 0.897
+      },
+      "fit_slice_lower": {
+        "E0": 0.8443,
+        "E1": 0.76,
+        "E2": 1.001,
+        "E3_geo": 0.9226,
+        "E3_min": 1.0,
+        "E3_max01": 0.8443,
+        "E4": 0.7898,
+        "E5_renorm": 0.9235,
+        "E5_within": 0.9712,
+        "E6_pooled": 0.9949,
+        "E7_split": 0.8571
+      },
+      "held_out": {
+        "E0": 0.9001,
+        "E1": 0.8025,
+        "E2": 1.0327,
+        "E3_geo": 0.9642,
+        "E3_min": 1.0,
+        "E3_max01": 0.9001,
+        "E4": 0.861,
+        "E5_renorm": 0.976,
+        "E5_within": 0.9724,
+        "E6_pooled": 1.0102,
+        "E7_split": 0.9241
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 1,
+      "k": 20,
+      "measured_held_out": 0.9699,
+      "measured_held_out_se": 0.0178,
+      "measured_all_550": 0.9684,
+      "accuracy_held_out": 0.8869,
+      "reference_accuracy_held_out": 0.9144,
+      "fit_slice": {
+        "E0": 0.907,
+        "E1": 0.8267,
+        "E2": 1.0198,
+        "E3_geo": 0.9618,
+        "E3_min": 1.0,
+        "E3_max01": 0.907,
+        "E4": 0.8619,
+        "E5_renorm": 0.9675,
+        "E5_within": 0.9833,
+        "E6_pooled": 1.005,
+        "E7_split": 0.9201
+      },
+      "fit_slice_lower": {
+        "E0": 0.873,
+        "E1": 0.7733,
+        "E2": 0.9967,
+        "E3_geo": 0.9386,
+        "E3_min": 0.9967,
+        "E3_max01": 0.873,
+        "E4": 0.8194,
+        "E5_renorm": 0.9359,
+        "E5_within": 0.9718,
+        "E6_pooled": 0.9946,
+        "E7_split": 0.8868
+      },
+      "held_out": {
+        "E0": 0.9166,
+        "E1": 0.8225,
+        "E2": 1.018,
+        "E3_geo": 0.966,
+        "E3_min": 1.0,
+        "E3_max01": 0.9166,
+        "E4": 0.8778,
+        "E5_renorm": 0.9646,
+        "E5_within": 0.9685,
+        "E6_pooled": 1.0059,
+        "E7_split": 0.9456
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 1,
+      "k": 40,
+      "measured_held_out": 0.9766,
+      "measured_held_out_se": 0.0159,
+      "measured_all_550": 0.9732,
+      "accuracy_held_out": 0.893,
+      "reference_accuracy_held_out": 0.9144,
+      "fit_slice": {
+        "E0": 0.9338,
+        "E1": 0.8533,
+        "E2": 1.0225,
+        "E3_geo": 0.9771,
+        "E3_min": 1.0,
+        "E3_max01": 0.9338,
+        "E4": 0.9011,
+        "E5_renorm": 0.9768,
+        "E5_within": 0.9859,
+        "E6_pooled": 1.0072,
+        "E7_split": 0.9477
+      },
+      "fit_slice_lower": {
+        "E0": 0.9054,
+        "E1": 0.8067,
+        "E2": 1.0037,
+        "E3_geo": 0.9558,
+        "E3_min": 1.0,
+        "E3_max01": 0.9054,
+        "E4": 0.864,
+        "E5_renorm": 0.9514,
+        "E5_within": 0.9767,
+        "E6_pooled": 0.9974,
+        "E7_split": 0.9171
+      },
+      "held_out": {
+        "E0": 0.9347,
+        "E1": 0.845,
+        "E2": 1.01,
+        "E3_geo": 0.9716,
+        "E3_min": 1.0,
+        "E3_max01": 0.9347,
+        "E4": 0.9048,
+        "E5_renorm": 0.9765,
+        "E5_within": 0.9726,
+        "E6_pooled": 1.0004,
+        "E7_split": 0.9582
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 1,
+      "k": 80,
+      "measured_held_out": 1.01,
+      "measured_held_out_se": 0.013,
+      "measured_all_550": 1.0049,
+      "accuracy_held_out": 0.9235,
+      "reference_accuracy_held_out": 0.9144,
+      "fit_slice": {
+        "E0": 0.9482,
+        "E1": 0.8733,
+        "E2": 1.0223,
+        "E3_geo": 0.9845,
+        "E3_min": 1.0,
+        "E3_max01": 0.9482,
+        "E4": 0.9106,
+        "E5_renorm": 0.9674,
+        "E5_within": 0.9726,
+        "E6_pooled": 1.0025,
+        "E7_split": 0.9715
+      },
+      "fit_slice_lower": {
+        "E0": 0.9237,
+        "E1": 0.8267,
+        "E2": 1.0073,
+        "E3_geo": 0.9684,
+        "E3_min": 1.0,
+        "E3_max01": 0.9237,
+        "E4": 0.8734,
+        "E5_renorm": 0.9448,
+        "E5_within": 0.9566,
+        "E6_pooled": 0.9943,
+        "E7_split": 0.9497
+      },
+      "held_out": {
+        "E0": 0.968,
+        "E1": 0.89,
+        "E2": 1.0145,
+        "E3_geo": 0.991,
+        "E3_min": 1.0,
+        "E3_max01": 0.968,
+        "E4": 0.9447,
+        "E5_renorm": 0.9896,
+        "E5_within": 0.9813,
+        "E6_pooled": 1.0056,
+        "E7_split": 0.9872
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 2,
+      "k": 5,
+      "measured_held_out": 0.9514,
+      "measured_held_out_se": 0.0186,
+      "measured_all_550": 0.9325,
+      "accuracy_held_out": 0.8536,
+      "reference_accuracy_held_out": 0.8972,
+      "fit_slice": {
+        "E0": 0.8428,
+        "E1": 0.7533,
+        "E2": 1.0513,
+        "E3_geo": 0.9413,
+        "E3_min": 1.0,
+        "E3_max01": 0.8428,
+        "E4": 0.7955,
+        "E5_renorm": 0.9796,
+        "E5_within": 0.9775,
+        "E6_pooled": 1.0197,
+        "E7_split": 0.8568
+      },
+      "fit_slice_lower": {
+        "E0": 0.7947,
+        "E1": 0.6867,
+        "E2": 1.0219,
+        "E3_geo": 0.9094,
+        "E3_min": 1.0,
+        "E3_max01": 0.7947,
+        "E4": 0.7443,
+        "E5_renorm": 0.9332,
+        "E5_within": 0.9624,
+        "E6_pooled": 1.0042,
+        "E7_split": 0.8105
+      },
+      "held_out": {
+        "E0": 0.8865,
+        "E1": 0.7925,
+        "E2": 1.0605,
+        "E3_geo": 0.9696,
+        "E3_min": 1.0,
+        "E3_max01": 0.8865,
+        "E4": 0.8474,
+        "E5_renorm": 0.9925,
+        "E5_within": 0.9758,
+        "E6_pooled": 1.0193,
+        "E7_split": 0.9094
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 2,
+      "k": 10,
+      "measured_held_out": 0.9792,
+      "measured_held_out_se": 0.0154,
+      "measured_all_550": 0.9775,
+      "accuracy_held_out": 0.8785,
+      "reference_accuracy_held_out": 0.8972,
+      "fit_slice": {
+        "E0": 0.9155,
+        "E1": 0.8267,
+        "E2": 1.0412,
+        "E3_geo": 0.9763,
+        "E3_min": 1.0,
+        "E3_max01": 0.9155,
+        "E4": 0.8743,
+        "E5_renorm": 0.9918,
+        "E5_within": 0.9813,
+        "E6_pooled": 1.0176,
+        "E7_split": 0.9294
+      },
+      "fit_slice_lower": {
+        "E0": 0.8822,
+        "E1": 0.7733,
+        "E2": 1.0197,
+        "E3_geo": 0.9543,
+        "E3_min": 1.0,
+        "E3_max01": 0.8822,
+        "E4": 0.8326,
+        "E5_renorm": 0.9602,
+        "E5_within": 0.9683,
+        "E6_pooled": 1.0055,
+        "E7_split": 0.8971
+      },
+      "held_out": {
+        "E0": 0.9198,
+        "E1": 0.84,
+        "E2": 1.0414,
+        "E3_geo": 0.9787,
+        "E3_min": 1.0,
+        "E3_max01": 0.9198,
+        "E4": 0.8865,
+        "E5_renorm": 0.997,
+        "E5_within": 0.9803,
+        "E6_pooled": 1.013,
+        "E7_split": 0.9389
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 2,
+      "k": 20,
+      "measured_held_out": 0.9896,
+      "measured_held_out_se": 0.0125,
+      "measured_all_550": 0.985,
+      "accuracy_held_out": 0.8879,
+      "reference_accuracy_held_out": 0.8972,
+      "fit_slice": {
+        "E0": 0.9303,
+        "E1": 0.84,
+        "E2": 1.0234,
+        "E3_geo": 0.9758,
+        "E3_min": 1.0,
+        "E3_max01": 0.9303,
+        "E4": 0.8906,
+        "E5_renorm": 0.9813,
+        "E5_within": 0.9872,
+        "E6_pooled": 1.0168,
+        "E7_split": 0.9406
+      },
+      "fit_slice_lower": {
+        "E0": 0.8987,
+        "E1": 0.7933,
+        "E2": 1.0029,
+        "E3_geo": 0.9561,
+        "E3_min": 1.0,
+        "E3_max01": 0.8987,
+        "E4": 0.8528,
+        "E5_renorm": 0.9536,
+        "E5_within": 0.9794,
+        "E6_pooled": 1.0072,
+        "E7_split": 0.9092
+      },
+      "held_out": {
+        "E0": 0.9397,
+        "E1": 0.8575,
+        "E2": 1.0268,
+        "E3_geo": 0.9823,
+        "E3_min": 1.0,
+        "E3_max01": 0.9397,
+        "E4": 0.9068,
+        "E5_renorm": 0.9929,
+        "E5_within": 0.9783,
+        "E6_pooled": 1.0086,
+        "E7_split": 0.9609
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 2,
+      "k": 40,
+      "measured_held_out": 1.0069,
+      "measured_held_out_se": 0.0121,
+      "measured_all_550": 1.0025,
+      "accuracy_held_out": 0.9034,
+      "reference_accuracy_held_out": 0.8972,
+      "fit_slice": {
+        "E0": 0.9492,
+        "E1": 0.8533,
+        "E2": 1.0157,
+        "E3_geo": 0.9819,
+        "E3_min": 1.0,
+        "E3_max01": 0.9492,
+        "E4": 0.9155,
+        "E5_renorm": 0.9899,
+        "E5_within": 0.9881,
+        "E6_pooled": 1.0116,
+        "E7_split": 0.9592
+      },
+      "fit_slice_lower": {
+        "E0": 0.9254,
+        "E1": 0.8,
+        "E2": 1.0001,
+        "E3_geo": 0.9654,
+        "E3_min": 1.0,
+        "E3_max01": 0.9254,
+        "E4": 0.883,
+        "E5_renorm": 0.9683,
+        "E5_within": 0.9799,
+        "E6_pooled": 1.004,
+        "E7_split": 0.937
+      },
+      "held_out": {
+        "E0": 0.958,
+        "E1": 0.88,
+        "E2": 1.022,
+        "E3_geo": 0.9895,
+        "E3_min": 1.0,
+        "E3_max01": 0.958,
+        "E4": 0.9279,
+        "E5_renorm": 0.9961,
+        "E5_within": 0.9799,
+        "E6_pooled": 1.0073,
+        "E7_split": 0.9763
+      }
+    },
+    {
+      "dataset": "clinc150",
+      "seed": 2,
+      "k": 80,
+      "measured_held_out": 1.0243,
+      "measured_held_out_se": 0.0117,
+      "measured_all_550": 1.0175,
+      "accuracy_held_out": 0.919,
+      "reference_accuracy_held_out": 0.8972,
+      "fit_slice": {
+        "E0": 0.9617,
+        "E1": 0.88,
+        "E2": 1.0156,
+        "E3_geo": 0.9882,
+        "E3_min": 1.0,
+        "E3_max01": 0.9617,
+        "E4": 0.9324,
+        "E5_renorm": 0.9928,
+        "E5_within": 0.99,
+        "E6_pooled": 1.0092,
+        "E7_split": 0.9687
+      },
+      "fit_slice_lower": {
+        "E0": 0.9397,
+        "E1": 0.8333,
+        "E2": 1.0026,
+        "E3_geo": 0.9748,
+        "E3_min": 1.0,
+        "E3_max01": 0.9397,
+        "E4": 0.9021,
+        "E5_renorm": 0.9795,
+        "E5_within": 0.9834,
+        "E6_pooled": 1.003,
+        "E7_split": 0.9488
+      },
+      "held_out": {
+        "E0": 0.9674,
+        "E1": 0.8875,
+        "E2": 1.0133,
+        "E3_geo": 0.9901,
+        "E3_min": 1.0,
+        "E3_max01": 0.9674,
+        "E4": 0.9392,
+        "E5_renorm": 0.9836,
+        "E5_within": 0.9759,
+        "E6_pooled": 1.0019,
+        "E7_split": 0.9869
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 0,
+      "k": 5,
+      "measured_held_out": 0.9708,
+      "measured_held_out_se": 0.016,
+      "measured_all_550": 0.9744,
+      "accuracy_held_out": 0.7475,
+      "reference_accuracy_held_out": 0.77,
+      "fit_slice": {
+        "E0": 0.9463,
+        "E1": 0.8867,
+        "E2": 1.0149,
+        "E3_geo": 0.98,
+        "E3_min": 1.0,
+        "E3_max01": 0.9463,
+        "E4": 0.9346,
+        "E5_renorm": 1.0208,
+        "E5_within": 0.9875,
+        "E6_pooled": 1.0086,
+        "E7_split": 0.9562
+      },
+      "fit_slice_lower": {
+        "E0": 0.9184,
+        "E1": 0.8467,
+        "E2": 0.9971,
+        "E3_geo": 0.963,
+        "E3_min": 0.9971,
+        "E3_max01": 0.9184,
+        "E4": 0.9044,
+        "E5_renorm": 1.0051,
+        "E5_within": 0.9774,
+        "E6_pooled": 1.0002,
+        "E7_split": 0.93
+      },
+      "held_out": {
+        "E0": 0.94,
+        "E1": 0.89,
+        "E2": 1.0247,
+        "E3_geo": 0.9814,
+        "E3_min": 1.0,
+        "E3_max01": 0.94,
+        "E4": 0.9281,
+        "E5_renorm": 1.0049,
+        "E5_within": 0.9748,
+        "E6_pooled": 1.0029,
+        "E7_split": 0.9603
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 0,
+      "k": 10,
+      "measured_held_out": 0.9935,
+      "measured_held_out_se": 0.013,
+      "measured_all_550": 0.993,
+      "accuracy_held_out": 0.765,
+      "reference_accuracy_held_out": 0.77,
+      "fit_slice": {
+        "E0": 0.9652,
+        "E1": 0.9267,
+        "E2": 0.9983,
+        "E3_geo": 0.9816,
+        "E3_min": 0.9983,
+        "E3_max01": 0.9652,
+        "E4": 0.9571,
+        "E5_renorm": 1.0047,
+        "E5_within": 0.9894,
+        "E6_pooled": 1.0024,
+        "E7_split": 0.9772
+      },
+      "fit_slice_lower": {
+        "E0": 0.9434,
+        "E1": 0.8867,
+        "E2": 0.9821,
+        "E3_geo": 0.965,
+        "E3_min": 0.9821,
+        "E3_max01": 0.9434,
+        "E4": 0.933,
+        "E5_renorm": 0.9935,
+        "E5_within": 0.9792,
+        "E6_pooled": 0.9956,
+        "E7_split": 0.9555
+      },
+      "held_out": {
+        "E0": 0.9653,
+        "E1": 0.9125,
+        "E2": 1.0073,
+        "E3_geo": 0.9861,
+        "E3_min": 1.0,
+        "E3_max01": 0.9653,
+        "E4": 0.9519,
+        "E5_renorm": 1.0007,
+        "E5_within": 0.9765,
+        "E6_pooled": 0.9997,
+        "E7_split": 0.9855
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 0,
+      "k": 20,
+      "measured_held_out": 1.0,
+      "measured_held_out_se": 0.013,
+      "measured_all_550": 1.0,
+      "accuracy_held_out": 0.77,
+      "reference_accuracy_held_out": 0.77,
+      "fit_slice": {
+        "E0": 0.9885,
+        "E1": 0.9467,
+        "E2": 0.9887,
+        "E3_geo": 0.9886,
+        "E3_min": 0.9887,
+        "E3_max01": 0.9885,
+        "E4": 0.9802,
+        "E5_renorm": 0.9968,
+        "E5_within": 0.9891,
+        "E6_pooled": 1.0015,
+        "E7_split": 0.999
+      },
+      "fit_slice_lower": {
+        "E0": 0.9795,
+        "E1": 0.9133,
+        "E2": 0.9777,
+        "E3_geo": 0.9815,
+        "E3_min": 0.9777,
+        "E3_max01": 0.9795,
+        "E4": 0.9669,
+        "E5_renorm": 0.9864,
+        "E5_within": 0.9799,
+        "E6_pooled": 0.9978,
+        "E7_split": 0.9962
+      },
+      "held_out": {
+        "E0": 0.9778,
+        "E1": 0.93,
+        "E2": 0.9893,
+        "E3_geo": 0.9836,
+        "E3_min": 0.9893,
+        "E3_max01": 0.9778,
+        "E4": 0.9678,
+        "E5_renorm": 0.9899,
+        "E5_within": 0.9828,
+        "E6_pooled": 0.9977,
+        "E7_split": 0.9908
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 0,
+      "k": 40,
+      "measured_held_out": 1.0,
+      "measured_held_out_se": 0.0122,
+      "measured_all_550": 1.0,
+      "accuracy_held_out": 0.77,
+      "reference_accuracy_held_out": 0.77,
+      "fit_slice": {
+        "E0": 0.9871,
+        "E1": 0.9467,
+        "E2": 1.0015,
+        "E3_geo": 0.9943,
+        "E3_min": 1.0,
+        "E3_max01": 0.9871,
+        "E4": 0.9785,
+        "E5_renorm": 0.99,
+        "E5_within": 0.9871,
+        "E6_pooled": 0.9982,
+        "E7_split": 0.9982
+      },
+      "fit_slice_lower": {
+        "E0": 0.9763,
+        "E1": 0.9133,
+        "E2": 0.9917,
+        "E3_geo": 0.9865,
+        "E3_min": 0.9917,
+        "E3_max01": 0.9763,
+        "E4": 0.9621,
+        "E5_renorm": 0.9787,
+        "E5_within": 0.9763,
+        "E6_pooled": 0.9941,
+        "E7_split": 0.9941
+      },
+      "held_out": {
+        "E0": 0.9831,
+        "E1": 0.94,
+        "E2": 0.9933,
+        "E3_geo": 0.9882,
+        "E3_min": 0.9933,
+        "E3_max01": 0.9831,
+        "E4": 0.9746,
+        "E5_renorm": 0.987,
+        "E5_within": 0.9834,
+        "E6_pooled": 0.9984,
+        "E7_split": 0.9965
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 1,
+      "k": 5,
+      "measured_held_out": 0.9392,
+      "measured_held_out_se": 0.0167,
+      "measured_all_550": 0.947,
+      "accuracy_held_out": 0.7725,
+      "reference_accuracy_held_out": 0.8225,
+      "fit_slice": {
+        "E0": 0.9224,
+        "E1": 0.8867,
+        "E2": 1.0056,
+        "E3_geo": 0.9631,
+        "E3_min": 1.0,
+        "E3_max01": 0.9224,
+        "E4": 0.9098,
+        "E5_renorm": 0.9903,
+        "E5_within": 0.9946,
+        "E6_pooled": 1.0042,
+        "E7_split": 0.9268
+      },
+      "fit_slice_lower": {
+        "E0": 0.8885,
+        "E1": 0.8467,
+        "E2": 0.9867,
+        "E3_geo": 0.9419,
+        "E3_min": 0.9867,
+        "E3_max01": 0.8885,
+        "E4": 0.8739,
+        "E5_renorm": 0.9599,
+        "E5_within": 0.9894,
+        "E6_pooled": 0.9963,
+        "E7_split": 0.8928
+      },
+      "held_out": {
+        "E0": 0.9327,
+        "E1": 0.89,
+        "E2": 1.0131,
+        "E3_geo": 0.9721,
+        "E3_min": 1.0,
+        "E3_max01": 0.9327,
+        "E4": 0.9211,
+        "E5_renorm": 0.9962,
+        "E5_within": 0.9836,
+        "E6_pooled": 1.0032,
+        "E7_split": 0.9443
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 1,
+      "k": 10,
+      "measured_held_out": 0.9696,
+      "measured_held_out_se": 0.0141,
+      "measured_all_550": 0.9757,
+      "accuracy_held_out": 0.7975,
+      "reference_accuracy_held_out": 0.8225,
+      "fit_slice": {
+        "E0": 0.9486,
+        "E1": 0.9067,
+        "E2": 0.9938,
+        "E3_geo": 0.9709,
+        "E3_min": 0.9938,
+        "E3_max01": 0.9486,
+        "E4": 0.9356,
+        "E5_renorm": 0.9951,
+        "E5_within": 0.9894,
+        "E6_pooled": 1.0025,
+        "E7_split": 0.9567
+      },
+      "fit_slice_lower": {
+        "E0": 0.9206,
+        "E1": 0.86,
+        "E2": 0.9778,
+        "E3_geo": 0.9521,
+        "E3_min": 0.9778,
+        "E3_max01": 0.9206,
+        "E4": 0.9053,
+        "E5_renorm": 0.9738,
+        "E5_within": 0.9793,
+        "E6_pooled": 0.9953,
+        "E7_split": 0.9295
+      },
+      "held_out": {
+        "E0": 0.961,
+        "E1": 0.92,
+        "E2": 0.9971,
+        "E3_geo": 0.9789,
+        "E3_min": 0.9971,
+        "E3_max01": 0.961,
+        "E4": 0.9498,
+        "E5_renorm": 0.9893,
+        "E5_within": 0.9823,
+        "E6_pooled": 0.9987,
+        "E7_split": 0.9747
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 1,
+      "k": 20,
+      "measured_held_out": 0.9726,
+      "measured_held_out_se": 0.0116,
+      "measured_all_550": 0.9845,
+      "accuracy_held_out": 0.8,
+      "reference_accuracy_held_out": 0.8225,
+      "fit_slice": {
+        "E0": 0.985,
+        "E1": 0.96,
+        "E2": 0.991,
+        "E3_geo": 0.988,
+        "E3_min": 0.991,
+        "E3_max01": 0.985,
+        "E4": 0.9787,
+        "E5_renorm": 1.0007,
+        "E5_within": 0.9941,
+        "E6_pooled": 1.0021,
+        "E7_split": 0.9914
+      },
+      "fit_slice_lower": {
+        "E0": 0.9707,
+        "E1": 0.9333,
+        "E2": 0.9786,
+        "E3_geo": 0.9763,
+        "E3_min": 0.9786,
+        "E3_max01": 0.9707,
+        "E4": 0.9623,
+        "E5_renorm": 0.9923,
+        "E5_within": 0.9873,
+        "E6_pooled": 0.9978,
+        "E7_split": 0.9783
+      },
+      "held_out": {
+        "E0": 0.9838,
+        "E1": 0.9475,
+        "E2": 0.9858,
+        "E3_geo": 0.9848,
+        "E3_min": 0.9858,
+        "E3_max01": 0.9838,
+        "E4": 0.9765,
+        "E5_renorm": 0.9924,
+        "E5_within": 0.9878,
+        "E6_pooled": 0.9989,
+        "E7_split": 0.9943
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 1,
+      "k": 40,
+      "measured_held_out": 0.9939,
+      "measured_held_out_se": 0.0105,
+      "measured_all_550": 0.989,
+      "accuracy_held_out": 0.8175,
+      "reference_accuracy_held_out": 0.8225,
+      "fit_slice": {
+        "E0": 0.9913,
+        "E1": 0.9733,
+        "E2": 0.9875,
+        "E3_geo": 0.9894,
+        "E3_min": 0.9875,
+        "E3_max01": 0.9913,
+        "E4": 0.9872,
+        "E5_renorm": 0.9924,
+        "E5_within": 0.9913,
+        "E6_pooled": 0.9983,
+        "E7_split": 0.9983
+      },
+      "fit_slice_lower": {
+        "E0": 0.9826,
+        "E1": 0.9533,
+        "E2": 0.9775,
+        "E3_geo": 0.9822,
+        "E3_min": 0.9775,
+        "E3_max01": 0.9826,
+        "E4": 0.9748,
+        "E5_renorm": 0.9836,
+        "E5_within": 0.9826,
+        "E6_pooled": 0.9947,
+        "E7_split": 0.9947
+      },
+      "held_out": {
+        "E0": 0.9882,
+        "E1": 0.9575,
+        "E2": 0.9846,
+        "E3_geo": 0.9864,
+        "E3_min": 0.9846,
+        "E3_max01": 0.9882,
+        "E4": 0.9832,
+        "E5_renorm": 0.9892,
+        "E5_within": 0.9882,
+        "E6_pooled": 0.9991,
+        "E7_split": 0.9991
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 2,
+      "k": 5,
+      "measured_held_out": 0.9716,
+      "measured_held_out_se": 0.0173,
+      "measured_all_550": 0.9654,
+      "accuracy_held_out": 0.77,
+      "reference_accuracy_held_out": 0.7925,
+      "fit_slice": {
+        "E0": 0.9367,
+        "E1": 0.8667,
+        "E2": 1.0276,
+        "E3_geo": 0.9811,
+        "E3_min": 1.0,
+        "E3_max01": 0.9367,
+        "E4": 0.9171,
+        "E5_renorm": 1.0196,
+        "E5_within": 0.9847,
+        "E6_pooled": 1.018,
+        "E7_split": 0.9465
+      },
+      "fit_slice_lower": {
+        "E0": 0.9085,
+        "E1": 0.82,
+        "E2": 1.0073,
+        "E3_geo": 0.9632,
+        "E3_min": 1.0,
+        "E3_max01": 0.9085,
+        "E4": 0.8844,
+        "E5_renorm": 0.9935,
+        "E5_within": 0.9713,
+        "E6_pooled": 1.0063,
+        "E7_split": 0.9197
+      },
+      "held_out": {
+        "E0": 0.9446,
+        "E1": 0.8875,
+        "E2": 1.0128,
+        "E3_geo": 0.9781,
+        "E3_min": 1.0,
+        "E3_max01": 0.9446,
+        "E4": 0.9327,
+        "E5_renorm": 1.0038,
+        "E5_within": 0.9839,
+        "E6_pooled": 1.0091,
+        "E7_split": 0.9607
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 2,
+      "k": 10,
+      "measured_held_out": 0.9842,
+      "measured_held_out_se": 0.0144,
+      "measured_all_550": 0.9838,
+      "accuracy_held_out": 0.78,
+      "reference_accuracy_held_out": 0.7925,
+      "fit_slice": {
+        "E0": 0.9656,
+        "E1": 0.9133,
+        "E2": 1.0112,
+        "E3_geo": 0.9882,
+        "E3_min": 1.0,
+        "E3_max01": 0.9656,
+        "E4": 0.9512,
+        "E5_renorm": 1.0054,
+        "E5_within": 0.9917,
+        "E6_pooled": 1.0099,
+        "E7_split": 0.9734
+      },
+      "fit_slice_lower": {
+        "E0": 0.9447,
+        "E1": 0.8733,
+        "E2": 0.9944,
+        "E3_geo": 0.9745,
+        "E3_min": 0.9944,
+        "E3_max01": 0.9447,
+        "E4": 0.924,
+        "E5_renorm": 0.9911,
+        "E5_within": 0.9835,
+        "E6_pooled": 1.0035,
+        "E7_split": 0.952
+      },
+      "held_out": {
+        "E0": 0.9682,
+        "E1": 0.92,
+        "E2": 0.9944,
+        "E3_geo": 0.9812,
+        "E3_min": 0.9944,
+        "E3_max01": 0.9682,
+        "E4": 0.9578,
+        "E5_renorm": 1.0006,
+        "E5_within": 0.9864,
+        "E6_pooled": 1.0054,
+        "E7_split": 0.9821
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 2,
+      "k": 20,
+      "measured_held_out": 1.0,
+      "measured_held_out_se": 0.0134,
+      "measured_all_550": 0.9954,
+      "accuracy_held_out": 0.7925,
+      "reference_accuracy_held_out": 0.7925,
+      "fit_slice": {
+        "E0": 0.9839,
+        "E1": 0.9467,
+        "E2": 1.0017,
+        "E3_geo": 0.9927,
+        "E3_min": 1.0,
+        "E3_max01": 0.9839,
+        "E4": 0.9734,
+        "E5_renorm": 0.9966,
+        "E5_within": 0.9899,
+        "E6_pooled": 1.0034,
+        "E7_split": 0.9916
+      },
+      "fit_slice_lower": {
+        "E0": 0.9718,
+        "E1": 0.92,
+        "E2": 0.9893,
+        "E3_geo": 0.9831,
+        "E3_min": 0.9893,
+        "E3_max01": 0.9718,
+        "E4": 0.955,
+        "E5_renorm": 0.9846,
+        "E5_within": 0.9783,
+        "E6_pooled": 0.9975,
+        "E7_split": 0.9852
+      },
+      "held_out": {
+        "E0": 0.9804,
+        "E1": 0.93,
+        "E2": 0.9825,
+        "E3_geo": 0.9815,
+        "E3_min": 0.9825,
+        "E3_max01": 0.9804,
+        "E4": 0.9716,
+        "E5_renorm": 0.9908,
+        "E5_within": 0.9855,
+        "E6_pooled": 1.001,
+        "E7_split": 0.9947
+      }
+    },
+    {
+      "dataset": "banking77",
+      "seed": 2,
+      "k": 40,
+      "measured_held_out": 1.0158,
+      "measured_held_out_se": 0.0106,
+      "measured_all_550": 1.0046,
+      "accuracy_held_out": 0.805,
+      "reference_accuracy_held_out": 0.7925,
+      "fit_slice": {
+        "E0": 0.9842,
+        "E1": 0.9333,
+        "E2": 0.9959,
+        "E3_geo": 0.99,
+        "E3_min": 0.9959,
+        "E3_max01": 0.9842,
+        "E4": 0.9745,
+        "E5_renorm": 0.9865,
+        "E5_within": 0.9842,
+        "E6_pooled": 0.9991,
+        "E7_split": 0.9991
+      },
+      "fit_slice_lower": {
+        "E0": 0.973,
+        "E1": 0.9,
+        "E2": 0.9844,
+        "E3_geo": 0.9812,
+        "E3_min": 0.9844,
+        "E3_max01": 0.973,
+        "E4": 0.9587,
+        "E5_renorm": 0.9752,
+        "E5_within": 0.973,
+        "E6_pooled": 0.9946,
+        "E7_split": 0.9946
+      },
+      "held_out": {
+        "E0": 0.9877,
+        "E1": 0.9525,
+        "E2": 0.9876,
+        "E3_geo": 0.9877,
+        "E3_min": 0.9876,
+        "E3_max01": 0.9877,
+        "E4": 0.9811,
+        "E5_renorm": 0.9907,
+        "E5_within": 0.9881,
+        "E6_pooled": 1.0004,
+        "E7_split": 0.999
+      }
+    }
+  ],
+  "summary": {
+    "E0": {
+      "description": "mean p_ref(pick) / mean max p_ref (current)",
+      "fit_slice_vs_held_out": {
+        "bias": -0.0382,
+        "mean_abs_error": 0.0392,
+        "worst_overestimate": 0.0124,
+        "worst_overestimate_in_se": 1.07
+      },
+      "same_items": {
+        "bias": -0.0328,
+        "mean_abs_error": 0.0336,
+        "worst_overestimate": 0.0112,
+        "worst_overestimate_in_se": 0.96
+      },
+      "rank_correlation_across_k": 0.967,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 3,
+          "below_tolerance": 0,
+          "costlier_than_needed": 3
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 2,
+          "below_tolerance": 0,
+          "costlier_than_needed": 4
+        }
+      }
+    },
+    "E1": {
+      "description": "agreement with the reference's pick",
+      "fit_slice_vs_held_out": {
+        "bias": -0.1062,
+        "mean_abs_error": 0.1062,
+        "worst_overestimate": -0.0126,
+        "worst_overestimate_in_se": -1.09
+      },
+      "same_items": {
+        "bias": -0.099,
+        "mean_abs_error": 0.099,
+        "worst_overestimate": -0.0251,
+        "worst_overestimate_in_se": -2.16
+      },
+      "rank_correlation_across_k": 0.967,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        }
+      }
+    },
+    "E2": {
+      "description": "mean max q_reshape / mean max p_ref",
+      "fit_slice_vs_held_out": {
+        "bias": 0.0428,
+        "mean_abs_error": 0.0462,
+        "worst_overestimate": 0.1879,
+        "worst_overestimate_in_se": 8.8
+      },
+      "same_items": {
+        "bias": 0.0358,
+        "mean_abs_error": 0.0419,
+        "worst_overestimate": 0.1335,
+        "worst_overestimate_in_se": 6.49
+      },
+      "rank_correlation_across_k": -0.85,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      }
+    },
+    "E3_geo": {
+      "description": "geometric mean of E0 and E2",
+      "fit_slice_vs_held_out": {
+        "bias": 0.0009,
+        "mean_abs_error": 0.016,
+        "worst_overestimate": 0.0796,
+        "worst_overestimate_in_se": 3.73
+      },
+      "same_items": {
+        "bias": 0.0005,
+        "mean_abs_error": 0.0143,
+        "worst_overestimate": 0.0423,
+        "worst_overestimate_in_se": 1.98
+      },
+      "rank_correlation_across_k": 0.833,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 4,
+          "below_tolerance": 2,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 2,
+          "costlier_than_needed": 1
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 1,
+          "costlier_than_needed": 2
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      }
+    },
+    "E3_min": {
+      "description": "min(E2, 1): own confidence capped",
+      "fit_slice_vs_held_out": {
+        "bias": 0.0213,
+        "mean_abs_error": 0.0271,
+        "worst_overestimate": 0.0993,
+        "worst_overestimate_in_se": 4.65
+      },
+      "same_items": {
+        "bias": 0.0198,
+        "mean_abs_error": 0.0282,
+        "worst_overestimate": 0.0993,
+        "worst_overestimate_in_se": 4.65
+      },
+      "rank_correlation_across_k": NaN,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      }
+    },
+    "E3_max01": {
+      "description": "max(E0, E1)",
+      "fit_slice_vs_held_out": {
+        "bias": -0.0382,
+        "mean_abs_error": 0.0392,
+        "worst_overestimate": 0.0124,
+        "worst_overestimate_in_se": 1.07
+      },
+      "same_items": {
+        "bias": -0.0328,
+        "mean_abs_error": 0.0336,
+        "worst_overestimate": 0.0112,
+        "worst_overestimate_in_se": 0.96
+      },
+      "rank_correlation_across_k": 0.967,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 3,
+          "below_tolerance": 0,
+          "costlier_than_needed": 3
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 2,
+          "below_tolerance": 0,
+          "costlier_than_needed": 4
+        }
+      }
+    },
+    "E4": {
+      "description": "mean of per-item p_ref(pick) / max p_ref",
+      "fit_slice_vs_held_out": {
+        "bias": -0.0644,
+        "mean_abs_error": 0.0649,
+        "worst_overestimate": 0.0061,
+        "worst_overestimate_in_se": 0.52
+      },
+      "same_items": {
+        "bias": -0.0556,
+        "mean_abs_error": 0.0559,
+        "worst_overestimate": 0.0038,
+        "worst_overestimate_in_se": 0.33
+      },
+      "rank_correlation_across_k": 0.967,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 3,
+          "below_tolerance": 0,
+          "costlier_than_needed": 3
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        }
+      }
+    },
+    "E5_renorm": {
+      "description": "mean p_ref(pick)/p_ref(shortlist) / mean max p_ref",
+      "fit_slice_vs_held_out": {
+        "bias": 0.0148,
+        "mean_abs_error": 0.0268,
+        "worst_overestimate": 0.1253,
+        "worst_overestimate_in_se": 5.87
+      },
+      "same_items": {
+        "bias": 0.0102,
+        "mean_abs_error": 0.0211,
+        "worst_overestimate": 0.0592,
+        "worst_overestimate_in_se": 3.42
+      },
+      "rank_correlation_across_k": -0.183,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 2,
+          "costlier_than_needed": 2
+        },
+        "0.95": {
+          "same_as_measured": 2,
+          "below_tolerance": 2,
+          "costlier_than_needed": 2
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      }
+    },
+    "E5_within": {
+      "description": "mean p_ref(pick) / mean max over the shortlist of p_ref",
+      "fit_slice_vs_held_out": {
+        "bias": 0.0094,
+        "mean_abs_error": 0.0231,
+        "worst_overestimate": 0.096,
+        "worst_overestimate_in_se": 4.5
+      },
+      "same_items": {
+        "bias": 0.0015,
+        "mean_abs_error": 0.019,
+        "worst_overestimate": 0.0593,
+        "worst_overestimate_in_se": 2.78
+      },
+      "rank_correlation_across_k": -0.3,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 3,
+          "costlier_than_needed": 1
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      }
+    },
+    "E6_pooled": {
+      "description": "pooled posterior (p_ref + q_reshape)/2: mean pi(pick) / mean pi(reference pick)",
+      "fit_slice_vs_held_out": {
+        "bias": 0.0326,
+        "mean_abs_error": 0.0357,
+        "worst_overestimate": 0.1387,
+        "worst_overestimate_in_se": 6.5
+      },
+      "same_items": {
+        "bias": 0.0277,
+        "mean_abs_error": 0.0311,
+        "worst_overestimate": 0.105,
+        "worst_overestimate_in_se": 4.92
+      },
+      "rank_correlation_across_k": -0.95,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 2,
+          "below_tolerance": 4,
+          "costlier_than_needed": 0
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 3,
+          "costlier_than_needed": 0
+        },
+        "0.9": {
+          "same_as_measured": 6,
+          "below_tolerance": 0,
+          "costlier_than_needed": 0
+        }
+      }
+    },
+    "E7_split": {
+      "description": "pooled posterior where the reshape was shown the reference's pick, the reference's alone where it was not",
+      "fit_slice_vs_held_out": {
+        "bias": -0.0267,
+        "mean_abs_error": 0.0285,
+        "worst_overestimate": 0.0188,
+        "worst_overestimate_in_se": 1.62
+      },
+      "same_items": {
+        "bias": -0.0141,
+        "mean_abs_error": 0.0168,
+        "worst_overestimate": 0.0217,
+        "worst_overestimate_in_se": 1.87
+      },
+      "rank_correlation_across_k": 0.967,
+      "decisions_point": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 3,
+          "below_tolerance": 0,
+          "costlier_than_needed": 3
+        },
+        "0.9": {
+          "same_as_measured": 3,
+          "below_tolerance": 0,
+          "costlier_than_needed": 3
+        }
+      },
+      "decisions_lower_bound": {
+        "0.97": {
+          "same_as_measured": 1,
+          "below_tolerance": 0,
+          "costlier_than_needed": 5
+        },
+        "0.95": {
+          "same_as_measured": 0,
+          "below_tolerance": 0,
+          "costlier_than_needed": 6
+        },
+        "0.9": {
+          "same_as_measured": 2,
+          "below_tolerance": 0,
+          "costlier_than_needed": 4
+        }
+      }
+    }
+  },
+  "coverage": {
+    "E0": {
+      "50": {
+        "point_bias": -0.0333,
+        "point_sd": 0.032,
+        "lower_95": {
+          "at_or_below_truth": 0.965,
+          "same_decision_as_truth": {
+            "0.97": 0.049,
+            "0.95": 0.077,
+            "0.9": 0.218
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.003,
+            "0.95": 0.01,
+            "0.9": 0.0
+          }
+        },
+        "lower_80": {
+          "at_or_below_truth": 0.937,
+          "same_decision_as_truth": {
+            "0.97": 0.095,
+            "0.95": 0.146,
+            "0.9": 0.362
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.015,
+            "0.95": 0.03,
+            "0.9": 0.0
+          }
+        },
+        "point": {
+          "at_or_below_truth": 0.871,
+          "same_decision_as_truth": {
+            "0.97": 0.175,
+            "0.95": 0.291,
+            "0.9": 0.551
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.054,
+            "0.95": 0.077,
+            "0.9": 0.0
+          }
+        }
+      },
+      "100": {
+        "point_bias": -0.0326,
+        "point_sd": 0.0247,
+        "lower_95": {
+          "at_or_below_truth": 0.986,
+          "same_decision_as_truth": {
+            "0.97": 0.024,
+            "0.95": 0.052,
+            "0.9": 0.273
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.0,
+            "0.95": 0.001,
+            "0.9": 0.0
+          }
+        },
+        "lower_80": {
+          "at_or_below_truth": 0.968,
+          "same_decision_as_truth": {
+            "0.97": 0.057,
+            "0.95": 0.123,
+            "0.9": 0.417
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.003,
+            "0.95": 0.006,
+            "0.9": 0.0
+          }
+        },
+        "point": {
+          "at_or_below_truth": 0.926,
+          "same_decision_as_truth": {
+            "0.97": 0.117,
+            "0.95": 0.243,
+            "0.9": 0.539
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.015,
+            "0.95": 0.047,
+            "0.9": 0.0
+          }
+        }
+      },
+      "150": {
+        "point_bias": -0.0327,
+        "point_sd": 0.0218,
+        "lower_95": {
+          "at_or_below_truth": 0.991,
+          "same_decision_as_truth": {
+            "0.97": 0.007,
+            "0.95": 0.028,
+            "0.9": 0.328
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.0,
+            "0.95": 0.002,
+            "0.9": 0.0
+          }
+        },
+        "lower_80": {
+          "at_or_below_truth": 0.981,
+          "same_decision_as_truth": {
+            "0.97": 0.029,
+            "0.95": 0.106,
+            "0.9": 0.451
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.0,
+            "0.95": 0.002,
+            "0.9": 0.0
+          }
+        },
+        "point": {
+          "at_or_below_truth": 0.957,
+          "same_decision_as_truth": {
+            "0.97": 0.089,
+            "0.95": 0.244,
+            "0.9": 0.525
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.004,
+            "0.95": 0.008,
+            "0.9": 0.0
+          }
+        }
+      }
+    },
+    "E7_split": {
+      "50": {
+        "point_bias": -0.0154,
+        "point_sd": 0.0268,
+        "lower_95": {
+          "at_or_below_truth": 0.905,
+          "same_decision_as_truth": {
+            "0.97": 0.094,
+            "0.95": 0.152,
+            "0.9": 0.289
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.026,
+            "0.95": 0.02,
+            "0.9": 0.0
+          }
+        },
+        "lower_80": {
+          "at_or_below_truth": 0.842,
+          "same_decision_as_truth": {
+            "0.97": 0.158,
+            "0.95": 0.294,
+            "0.9": 0.483
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.05,
+            "0.95": 0.046,
+            "0.9": 0.0
+          }
+        },
+        "point": {
+          "at_or_below_truth": 0.708,
+          "same_decision_as_truth": {
+            "0.97": 0.294,
+            "0.95": 0.466,
+            "0.9": 0.672
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.113,
+            "0.95": 0.131,
+            "0.9": 0.0
+          }
+        }
+      },
+      "100": {
+        "point_bias": -0.0154,
+        "point_sd": 0.021,
+        "lower_95": {
+          "at_or_below_truth": 0.927,
+          "same_decision_as_truth": {
+            "0.97": 0.059,
+            "0.95": 0.129,
+            "0.9": 0.393
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.005,
+            "0.95": 0.011,
+            "0.9": 0.0
+          }
+        },
+        "lower_80": {
+          "at_or_below_truth": 0.883,
+          "same_decision_as_truth": {
+            "0.97": 0.136,
+            "0.95": 0.306,
+            "0.9": 0.528
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.018,
+            "0.95": 0.033,
+            "0.9": 0.0
+          }
+        },
+        "point": {
+          "at_or_below_truth": 0.772,
+          "same_decision_as_truth": {
+            "0.97": 0.296,
+            "0.95": 0.513,
+            "0.9": 0.672
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.067,
+            "0.95": 0.089,
+            "0.9": 0.0
+          }
+        }
+      },
+      "150": {
+        "point_bias": -0.0158,
+        "point_sd": 0.0187,
+        "lower_95": {
+          "at_or_below_truth": 0.937,
+          "same_decision_as_truth": {
+            "0.97": 0.067,
+            "0.95": 0.158,
+            "0.9": 0.436
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.0,
+            "0.95": 0.001,
+            "0.9": 0.0
+          }
+        },
+        "lower_80": {
+          "at_or_below_truth": 0.899,
+          "same_decision_as_truth": {
+            "0.97": 0.152,
+            "0.95": 0.339,
+            "0.9": 0.518
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.007,
+            "0.95": 0.016,
+            "0.9": 0.0
+          }
+        },
+        "point": {
+          "at_or_below_truth": 0.806,
+          "same_decision_as_truth": {
+            "0.97": 0.293,
+            "0.95": 0.542,
+            "0.9": 0.646
+          },
+          "picks_below_tolerance": {
+            "0.97": 0.032,
+            "0.95": 0.058,
+            "0.9": 0.0
+          }
+        }
+      }
+    }
+  }
+}

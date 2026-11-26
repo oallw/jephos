@@ -13,11 +13,16 @@ cannot cut any finer, where the reduction stops. Because the oracle is noisy, `c
 again, and the minimal input without each of its finest pieces. `confirmed` is true only when the first still passes and none
 of the others does (no single piece can be removed).
 
+One flipped verdict sends the search down a wrong branch it never returns from, so `votes` asks every judgment (reductions
+and confirmation alike) that many times as separate questions and compares the mean P(yes) of the answered votes with
+`accept_above`; an odd count avoids ties. Votes cost `votes` times the judgments in the same number of rounds. A resumed run
+asks voted rounds again rather than answering them from the journal, which would return the same answer for every vote.
+
 Naive approach: sequential delta debugging, one request per candidate reduction, waiting for each answer before trying the next.
 `Minimize` instead:
 
 - judges every candidate of a step together, packed into one round, so the run takes one round per step, not per candidate;
-- never asks the same reduction twice within a run (confirmation re-asks on purpose);
+- never asks the same reduction twice within a run (beyond its `votes`; confirmation re-asks on purpose);
 - isolates a failing judgment through split-on-failure and treats it as "does not misbehave" rather than losing the run.
 
 `candidates` and `step` are one step's transformations (current pieces to candidate reductions, answers to the next state), kept
@@ -35,7 +40,7 @@ from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async
 from jephos.orchestration.runner import Ask
 from jephos.primitives._common import run_blocking
 from jephos.results import Result
-from jephos.schema import NoulQ
+from jephos.schema import Answer, NoulQ
 
 T = TypeVar("T")
 
@@ -112,6 +117,10 @@ def _key(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _vote_key(key: str, vote: int) -> str:
+    return key if vote == 0 else f"{key}:vote{vote}"
+
+
 def finest(value: T, chunker: Chunker[T]) -> Sequence[T]:
     """The input cut as finely as the chunker allows."""
     n = 2
@@ -133,6 +142,7 @@ class Minimize(Generic[T]):
         *,
         accept_above: float = 0.5,
         confirm: bool = True,
+        votes: int = 1,
         max_rounds: int | None = None,
         pack_size: int = 25,
         render: Callable[[T], str] | None = None,
@@ -142,10 +152,13 @@ class Minimize(Generic[T]):
         """`max_rounds` caps the reduction rounds (the confirmation round is extra); the input reached by then is returned."""
         if not isinstance(question, NoulQ):
             raise TypeError("Minimize requires a Noul question")
+        if votes < 1:
+            raise ValueError(f"votes must be at least 1, not {votes}")
         self.question = question
         self.chunker = chunker
         self.accept_above = accept_above
         self.confirm = confirm
+        self.votes = votes
         self.max_rounds = max_rounds
         self.pack_size = pack_size
         self._render = render
@@ -161,6 +174,19 @@ class Minimize(Generic[T]):
     def _ask(self, key: str, text: str) -> Ask:
         payload = {"question": self.question.instructions, "item": text}
         return Ask(key=key, question=NoulQ(instructions=payload, criteria=self.question.criteria))
+
+    def _round(self, texts: Mapping[str, str], *, fresh: bool = False) -> Round:
+        """Every vote of every (key, text), vote by vote, so a round larger than a pack spreads one text's votes apart.
+
+        A round is fresh (never answered from a journal on resume) when it holds repeated votes, which a journal could not
+        tell apart, or when it re-asks a question on purpose, as the confirmation does."""
+        asks = [self._ask(_vote_key(key, v), text) for v in range(self.votes) for key, text in texts.items()]
+        return Round(asks, self.name, self.version, pack_size=self.pack_size, fresh=fresh or self.votes > 1)
+
+    def _mean(self, key: str, answers: Mapping[str, Answer]) -> float | None:
+        """Mean P(yes) over the answered votes; None when every vote failed."""
+        got = [a.noul for v in range(self.votes) if (a := answers.get(_vote_key(key, v))) is not None]
+        return sum(got) / len(got) if got else None
 
     def run_steps(self, source: T) -> Algorithm[MinimizeResult[T]]:
         """The algorithm with no I/O: one round per reduction step that has anything new to ask, then one to confirm."""
@@ -179,13 +205,13 @@ class Minimize(Generic[T]):
             options = candidates(pieces, self.chunker, render)
             new = list(dict.fromkeys(c.text for c in options if c.text not in p_yes))
             if new:
-                result = yield Round([self._ask(_key(t), t) for t in new], self.name, self.version, pack_size=self.pack_size)
+                result = yield self._round({_key(t): t for t in new})
                 rounds += 1
                 model, usage = model or result.model, usage + result.usage
                 for t in new:
-                    answer = result.answers.get(_key(t))
-                    if answer is not None:
-                        p_yes[t] = answer.noul
+                    mean = self._mean(_key(t), result.answers)
+                    if mean is not None:
+                        p_yes[t] = mean
             kept, gone, next_n = step(pieces, options, p_yes, self.accept_above)
             if kept is not None:
                 current, n = kept.value, next_n or 2
@@ -201,15 +227,15 @@ class Minimize(Generic[T]):
             texts = [render(current)]
             for n_atom in range(len(atoms)):
                 texts.append(render(self.chunker.join([a for m, a in enumerate(atoms) if m != n_atom])))
-            asks = [self._ask("minimal" if i == 0 else f"without:{i - 1}", t) for i, t in enumerate(texts)]
-            result = yield Round(asks, self.name, self.version, pack_size=self.pack_size)
+            keys = ["minimal"] + [f"without:{i}" for i in range(len(texts) - 1)]
+            result = yield self._round(dict(zip(keys, texts, strict=True)), fresh=True)
             rounds += 1
             model, usage = model or result.model, usage + result.usage
-            got = [result.answers.get(ask.key) for ask in asks]
+            got = [self._mean(key, result.answers) for key in keys]
             confirmed = (
-                all(a is not None for a in got)
-                and got[0].noul >= self.accept_above  # type: ignore[union-attr]
-                and all(a.noul < self.accept_above for a in got[1:])  # type: ignore[union-attr]
+                all(p is not None for p in got)
+                and got[0] >= self.accept_above  # type: ignore[operator]
+                and all(p < self.accept_above for p in got[1:])  # type: ignore[operator]
             )
         return MinimizeResult(
             items=[source],
@@ -232,6 +258,7 @@ def minimize(
     backend: ExecutorLike,
     accept_above: float = 0.5,
     confirm: bool = True,
+    votes: int = 1,
     max_rounds: int | None = None,
     pack_size: int = 25,
     render: Callable[[T], str] | None = None,
@@ -244,6 +271,7 @@ def minimize(
         chunker,
         accept_above=accept_above,
         confirm=confirm,
+        votes=votes,
         max_rounds=max_rounds,
         pack_size=pack_size,
         render=render,

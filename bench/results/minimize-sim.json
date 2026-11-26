@@ -1,87 +1,330 @@
 {
   "required_lines": 2,
-  "trials": 20,
+  "trials": 50,
   "results": {
-    "n=64,noise=0.0": {
-      "jephos_judgments": 44.6,
-      "jephos_steps": 10.7,
+    "n=64,noise=0.0,votes=1": {
+      "jephos_judgments": 47.48,
+      "jephos_steps": 11.06,
       "jephos_exact": 1,
       "jephos_confirmed": 1,
-      "sequential_judgments": 60.75,
-      "sequential_steps": 60.75,
+      "sequential_judgments": 66.38,
+      "sequential_steps": 66.38,
       "sequential_exact": 1
     },
-    "n=64,noise=0.02": {
-      "jephos_judgments": 50.85,
-      "jephos_steps": 9.55,
-      "jephos_exact": 0.5,
-      "jephos_confirmed": 0.5,
-      "sequential_judgments": 45.9,
-      "sequential_steps": 45.9,
-      "sequential_exact": 0.25
-    },
-    "n=64,noise=0.05": {
-      "jephos_judgments": 44.3,
-      "jephos_steps": 9,
-      "jephos_exact": 0.3,
-      "jephos_confirmed": 0.35,
-      "sequential_judgments": 34.65,
-      "sequential_steps": 34.65,
-      "sequential_exact": 0
-    },
-    "n=256,noise=0.0": {
-      "jephos_judgments": 64.6,
-      "jephos_steps": 14.7,
+    "n=64,noise=0.0,votes=3": {
+      "jephos_judgments": 142.44,
+      "jephos_steps": 11.06,
       "jephos_exact": 1,
       "jephos_confirmed": 1,
-      "sequential_judgments": 91,
-      "sequential_steps": 91,
+      "sequential_judgments": 66.38,
+      "sequential_steps": 66.38,
       "sequential_exact": 1
     },
-    "n=256,noise=0.02": {
-      "jephos_judgments": 83.3,
-      "jephos_steps": 12.5,
+    "n=64,noise=0.0,votes=5": {
+      "jephos_judgments": 237.4,
+      "jephos_steps": 11.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 66.38,
+      "sequential_steps": 66.38,
+      "sequential_exact": 1
+    },
+    "n=64,noise=0.0,votes=7": {
+      "jephos_judgments": 332.36,
+      "jephos_steps": 11.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 66.38,
+      "sequential_steps": 66.38,
+      "sequential_exact": 1
+    },
+    "n=64,noise=0.02,votes=1": {
+      "jephos_judgments": 54.9,
+      "jephos_steps": 10.06,
+      "jephos_exact": 0.6,
+      "jephos_confirmed": 0.56,
+      "sequential_judgments": 55.3,
+      "sequential_steps": 55.3,
+      "sequential_exact": 0.34
+    },
+    "n=64,noise=0.02,votes=3": {
+      "jephos_judgments": 142.44,
+      "jephos_steps": 11.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 55.3,
+      "sequential_steps": 55.3,
+      "sequential_exact": 0.34
+    },
+    "n=64,noise=0.02,votes=5": {
+      "jephos_judgments": 237.4,
+      "jephos_steps": 11.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 55.3,
+      "sequential_steps": 55.3,
+      "sequential_exact": 0.34
+    },
+    "n=64,noise=0.02,votes=7": {
+      "jephos_judgments": 332.36,
+      "jephos_steps": 11.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 55.3,
+      "sequential_steps": 55.3,
+      "sequential_exact": 0.34
+    },
+    "n=64,noise=0.05,votes=1": {
+      "jephos_judgments": 47.78,
+      "jephos_steps": 9.18,
+      "jephos_exact": 0.34,
+      "jephos_confirmed": 0.3,
+      "sequential_judgments": 39.56,
+      "sequential_steps": 39.56,
+      "sequential_exact": 0.04
+    },
+    "n=64,noise=0.05,votes=3": {
+      "jephos_judgments": 142.32,
+      "jephos_steps": 11.02,
+      "jephos_exact": 0.88,
+      "jephos_confirmed": 0.86,
+      "sequential_judgments": 39.56,
+      "sequential_steps": 39.56,
+      "sequential_exact": 0.04
+    },
+    "n=64,noise=0.05,votes=5": {
+      "jephos_judgments": 237.4,
+      "jephos_steps": 11.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 39.56,
+      "sequential_steps": 39.56,
+      "sequential_exact": 0.04
+    },
+    "n=64,noise=0.05,votes=7": {
+      "jephos_judgments": 331.24,
+      "jephos_steps": 11.02,
+      "jephos_exact": 0.98,
+      "jephos_confirmed": 0.98,
+      "sequential_judgments": 39.56,
+      "sequential_steps": 39.56,
+      "sequential_exact": 0.04
+    },
+    "n=256,noise=0.0,votes=1": {
+      "jephos_judgments": 67.48,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 96.42,
+      "sequential_steps": 96.42,
+      "sequential_exact": 1
+    },
+    "n=256,noise=0.0,votes=3": {
+      "jephos_judgments": 202.44,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 96.42,
+      "sequential_steps": 96.42,
+      "sequential_exact": 1
+    },
+    "n=256,noise=0.0,votes=5": {
+      "jephos_judgments": 337.4,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 96.42,
+      "sequential_steps": 96.42,
+      "sequential_exact": 1
+    },
+    "n=256,noise=0.0,votes=7": {
+      "jephos_judgments": 472.36,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 96.42,
+      "sequential_steps": 96.42,
+      "sequential_exact": 1
+    },
+    "n=256,noise=0.02,votes=1": {
+      "jephos_judgments": 85.24,
+      "jephos_steps": 13.16,
+      "jephos_exact": 0.48,
+      "jephos_confirmed": 0.46,
+      "sequential_judgments": 86,
+      "sequential_steps": 86,
+      "sequential_exact": 0.24
+    },
+    "n=256,noise=0.02,votes=3": {
+      "jephos_judgments": 202.44,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 86,
+      "sequential_steps": 86,
+      "sequential_exact": 0.24
+    },
+    "n=256,noise=0.02,votes=5": {
+      "jephos_judgments": 337.4,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 86,
+      "sequential_steps": 86,
+      "sequential_exact": 0.24
+    },
+    "n=256,noise=0.02,votes=7": {
+      "jephos_judgments": 472.36,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 86,
+      "sequential_steps": 86,
+      "sequential_exact": 0.24
+    },
+    "n=256,noise=0.05,votes=1": {
+      "jephos_judgments": 70.32,
+      "jephos_steps": 11.78,
+      "jephos_exact": 0.16,
+      "jephos_confirmed": 0.16,
+      "sequential_judgments": 58.28,
+      "sequential_steps": 58.28,
+      "sequential_exact": 0.02
+    },
+    "n=256,noise=0.05,votes=3": {
+      "jephos_judgments": 206.4,
+      "jephos_steps": 14.74,
+      "jephos_exact": 0.82,
+      "jephos_confirmed": 0.8,
+      "sequential_judgments": 58.28,
+      "sequential_steps": 58.28,
+      "sequential_exact": 0.02
+    },
+    "n=256,noise=0.05,votes=5": {
+      "jephos_judgments": 337.4,
+      "jephos_steps": 15.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 58.28,
+      "sequential_steps": 58.28,
+      "sequential_exact": 0.02
+    },
+    "n=256,noise=0.05,votes=7": {
+      "jephos_judgments": 476.84,
+      "jephos_steps": 14.98,
+      "jephos_exact": 0.98,
+      "jephos_confirmed": 0.98,
+      "sequential_judgments": 58.28,
+      "sequential_steps": 58.28,
+      "sequential_exact": 0.02
+    },
+    "n=1024,noise=0.0,votes=1": {
+      "jephos_judgments": 87.48,
+      "jephos_steps": 19.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 126.36,
+      "sequential_steps": 126.36,
+      "sequential_exact": 1
+    },
+    "n=1024,noise=0.0,votes=3": {
+      "jephos_judgments": 262.44,
+      "jephos_steps": 19.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 126.36,
+      "sequential_steps": 126.36,
+      "sequential_exact": 1
+    },
+    "n=1024,noise=0.0,votes=5": {
+      "jephos_judgments": 437.4,
+      "jephos_steps": 19.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 126.36,
+      "sequential_steps": 126.36,
+      "sequential_exact": 1
+    },
+    "n=1024,noise=0.0,votes=7": {
+      "jephos_judgments": 612.36,
+      "jephos_steps": 19.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 126.36,
+      "sequential_steps": 126.36,
+      "sequential_exact": 1
+    },
+    "n=1024,noise=0.02,votes=1": {
+      "jephos_judgments": 136.2,
+      "jephos_steps": 16.38,
       "jephos_exact": 0.4,
-      "jephos_confirmed": 0.4,
-      "sequential_judgments": 74.8,
-      "sequential_steps": 74.8,
-      "sequential_exact": 0.25
+      "jephos_confirmed": 0.38,
+      "sequential_judgments": 113.26,
+      "sequential_steps": 113.26,
+      "sequential_exact": 0.12
     },
-    "n=256,noise=0.05": {
-      "jephos_judgments": 65.65,
-      "jephos_steps": 11.45,
-      "jephos_exact": 0.1,
-      "jephos_confirmed": 0.15,
-      "sequential_judgments": 48.55,
-      "sequential_steps": 48.55,
-      "sequential_exact": 0
-    },
-    "n=1024,noise=0.0": {
-      "jephos_judgments": 84.6,
-      "jephos_steps": 18.7,
+    "n=1024,noise=0.02,votes=3": {
+      "jephos_judgments": 262.44,
+      "jephos_steps": 19.06,
       "jephos_exact": 1,
       "jephos_confirmed": 1,
-      "sequential_judgments": 120.7,
-      "sequential_steps": 120.7,
-      "sequential_exact": 1
+      "sequential_judgments": 113.26,
+      "sequential_steps": 113.26,
+      "sequential_exact": 0.12
     },
-    "n=1024,noise=0.02": {
-      "jephos_judgments": 144.85,
-      "jephos_steps": 15.6,
-      "jephos_exact": 0.3,
-      "jephos_confirmed": 0.35,
-      "sequential_judgments": 109,
-      "sequential_steps": 109,
-      "sequential_exact": 0.15
+    "n=1024,noise=0.02,votes=5": {
+      "jephos_judgments": 437.4,
+      "jephos_steps": 19.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 113.26,
+      "sequential_steps": 113.26,
+      "sequential_exact": 0.12
     },
-    "n=1024,noise=0.05": {
-      "jephos_judgments": 97.15,
-      "jephos_steps": 14,
-      "jephos_exact": 0.05,
-      "jephos_confirmed": 0.1,
-      "sequential_judgments": 73.45,
-      "sequential_steps": 73.45,
-      "sequential_exact": 0
+    "n=1024,noise=0.02,votes=7": {
+      "jephos_judgments": 612.36,
+      "jephos_steps": 19.06,
+      "jephos_exact": 1,
+      "jephos_confirmed": 1,
+      "sequential_judgments": 113.26,
+      "sequential_steps": 113.26,
+      "sequential_exact": 0.12
+    },
+    "n=1024,noise=0.05,votes=1": {
+      "jephos_judgments": 97.84,
+      "jephos_steps": 14.28,
+      "jephos_exact": 0.08,
+      "jephos_confirmed": 0.08,
+      "sequential_judgments": 78.74,
+      "sequential_steps": 78.74,
+      "sequential_exact": 0.02
+    },
+    "n=1024,noise=0.05,votes=3": {
+      "jephos_judgments": 310.68,
+      "jephos_steps": 18.38,
+      "jephos_exact": 0.78,
+      "jephos_confirmed": 0.74,
+      "sequential_judgments": 78.74,
+      "sequential_steps": 78.74,
+      "sequential_exact": 0.02
+    },
+    "n=1024,noise=0.05,votes=5": {
+      "jephos_judgments": 437.2,
+      "jephos_steps": 19.06,
+      "jephos_exact": 0.98,
+      "jephos_confirmed": 0.98,
+      "sequential_judgments": 78.74,
+      "sequential_steps": 78.74,
+      "sequential_exact": 0.02
+    },
+    "n=1024,noise=0.05,votes=7": {
+      "jephos_judgments": 647.64,
+      "jephos_steps": 18.94,
+      "jephos_exact": 0.98,
+      "jephos_confirmed": 0.98,
+      "sequential_judgments": 78.74,
+      "sequential_steps": 78.74,
+      "sequential_exact": 0.02
     }
   }
 }

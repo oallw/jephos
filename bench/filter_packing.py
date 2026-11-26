@@ -6,8 +6,10 @@ Reports, per pack size: requests and wall time, input tokens, flip rate at P(yes
 reference, the share of P(yes)-weighted decisions kept (the label-free quality estimate), and AUROC against gold relevance.
 
     uv run --group bench python bench/filter_packing.py [--claims 120] [--packs 5 25 100]
+        [--seed 1 --vendor openrouter --model liquid/d1.2-ultra --price-per-mtok 0.042]
 
-Needs TYPESAFE_API_KEY. Spend-capped.
+Needs TYPESAFE_API_KEY (or the vendor's key). Spend-capped. The default run (Jev, seed 0) writes results/filter-packing.json; any
+other model or seed writes results/runs/filter-packing.<model>.seed<k>.json, with failures recorded under `errors`.
 """
 
 from __future__ import annotations
@@ -17,14 +19,14 @@ import json
 import statistics
 
 import anyio
-from scifact_rank import HERE, load
+from runs import add_model_args, is_primary, make_backend, model_id, out_path, run_cost
+from scifact_rank import load
 from sklearn.metrics import roc_auc_score
 
-from jephos import BackendExecutor, CostCappedBackend, Filter
-from jephos.backend.direct_http import DirectHttpBackend
+from jephos import BackendExecutor, Filter
 from jephos.schema import NoulQ
 
-JEV_PRICE_PER_MTOK = 0.042
+DEFAULT_CLAIMS = 120
 QUESTION = "Does this abstract provide evidence that bears on the claim?"
 
 
@@ -38,7 +40,7 @@ def compare(reference: list[float], other: list[float]) -> dict:
     return {"flip_rate": round(flips, 4), "mean_abs_p_shift": round(shift, 4), "decision_credit_ratio": round(credit / best, 4)}
 
 
-async def main_async(args: argparse.Namespace) -> dict:
+async def main_async(args: argparse.Namespace, primary: bool) -> dict:
     docs, queries = load(args.claims, 10, args.seed)
     items, gold = [], []
     for q in queries:
@@ -46,45 +48,74 @@ async def main_async(args: argparse.Namespace) -> dict:
             items.append(f"Claim: {q['claim']}\nAbstract: {docs[d]}")
             gold.append(d in q["gold"])
     question = NoulQ(instructions=QUESTION)
-    backend = CostCappedBackend(DirectHttpBackend(), max_usd=args.max_usd, price_per_mtok=JEV_PRICE_PER_MTOK)
+    backend = make_backend(args)
     executor = BackendExecutor(backend)
 
     runs: dict[str, tuple[list[float], dict]] = {}
+    errors: dict[str, str] = {}
     for name, pack in [("pack_1_run_a", 1), ("pack_1_run_b", 1)] + [(f"pack_{p}", p) for p in args.packs]:
-        result = await Filter(question, pack_size=pack).run_async(items, executor)
-        assert not result.failed, f"{name}: {len(result.failed)} failed judgments"
+        try:
+            result = await Filter(question, pack_size=pack).run_async(items, executor)
+        except Exception as error:  # noqa: BLE001 - a vendor failure is a result of the run, recorded rather than hidden
+            errors[name] = f"{type(error).__name__}: {str(error)[:300]}"
+            continue
+        if result.failed:
+            errors[name] = f"{len(result.failed)} of {len(items)} judgments failed"
+            if primary:
+                raise AssertionError(f"{name}: {errors[name]}")
+            continue
         runs[name] = (
             [p for p in result.p_yes if p is not None],
             {
                 "requests": result.run.requests,
                 "input_tokens": result.run.input_tokens,
                 "wall_time_s": round(result.run.wall_time, 1),
+                **(
+                    {}
+                    if primary
+                    else {"cost_usd": round(run_cost(result.run.input_tokens, result.run.cost, args.price_per_mtok), 4)}
+                ),
             },
         )
-    reference = runs["pack_1_run_a"][0]
+    reference = runs.get("pack_1_run_a", ([], {}))[0]
     out = {}
     for name, (p_yes, usage) in runs.items():
         out[name] = {**usage, "auroc_vs_gold": round(roc_auc_score(gold, p_yes), 4)}
-        if name != "pack_1_run_a":
+        if name != "pack_1_run_a" and reference:
             out[name].update(compare(reference, p_yes))
-    return {
+    summary = {
         "dataset": "BeIR/scifact (BM25 top 10 per claim)",
         "n_pairs": len(items),
         "n_gold": sum(gold),
         "runs": out,
         "spent_usd_estimate": round(backend.spent, 4),
     }
+    if not primary:
+        summary = {
+            "model": model_id(args),
+            "vendor": args.vendor,
+            "seed": args.seed,
+            "n_claims": args.claims,
+            "price_per_mtok": args.price_per_mtok,
+            "max_in_flight": backend.limits.max_in_flight,
+            **summary,
+            "errors": errors,
+        }
+    return summary
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--claims", type=int, default=120)
+    parser.add_argument("--claims", type=int, default=DEFAULT_CLAIMS)
     parser.add_argument("--packs", type=int, nargs="+", default=[5, 25, 100])
-    parser.add_argument("--seed", type=int, default=0)
+    add_model_args(parser)
     parser.add_argument("--max-usd", type=float, default=0.2)
     args = parser.parse_args()
-    summary = anyio.run(main_async, args)
-    (HERE / "results" / "filter-packing.json").write_text(json.dumps(summary, indent=2) + "\n")
+    primary = is_primary(args, DEFAULT_CLAIMS, args.claims)
+    summary = anyio.run(main_async, args, primary)
+    path = out_path(args, "filter-packing", primary)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
 
 

@@ -1,0 +1,158 @@
+{
+  "vendor": "openrouter",
+  "seed": 1,
+  "price_per_mtok": 0.042,
+  "dataset": "clinc/clinc_oos/plus",
+  "model": "liquid/d1.2-ultra",
+  "max_in_flight": 8,
+  "pack_size": 25,
+  "fit_slice": 100,
+  "eval_items": 300,
+  "tolerance": 0.97,
+  "fit": {
+    "requests": 24,
+    "input_tokens": 154710,
+    "cost_usd": 0.0065,
+    "wall_time_s": 3.9
+  },
+  "plan": {
+    "knobs": {
+      "options_per_judgment": null
+    },
+    "quality_kept": 1.0,
+    "quality_lower": 1.0,
+    "cost_ratio": 1.0,
+    "candidates": [
+      {
+        "options_per_judgment": 5,
+        "estimate": 0.862,
+        "lower_bound": 0.804,
+        "estimated_cost_ratio": 0.108,
+        "note": ""
+      },
+      {
+        "options_per_judgment": 10,
+        "estimate": 0.904,
+        "lower_bound": 0.849,
+        "estimated_cost_ratio": 0.139,
+        "note": ""
+      },
+      {
+        "options_per_judgment": 20,
+        "estimate": 0.926,
+        "lower_bound": 0.877,
+        "estimated_cost_ratio": 0.201,
+        "note": ""
+      },
+      {
+        "options_per_judgment": 40,
+        "estimate": 0.952,
+        "lower_bound": 0.913,
+        "estimated_cost_ratio": 0.324,
+        "note": ""
+      },
+      {
+        "options_per_judgment": 80,
+        "estimate": 0.993,
+        "lower_bound": 0.97,
+        "estimated_cost_ratio": 0.572,
+        "note": ""
+      }
+    ]
+  },
+  "runs": {
+    "all_options": {
+      "accuracy_in_scope": 0.9756,
+      "agreement_with_all_options": 1.0,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 197848,
+      "cost_usd": 0.00831,
+      "wall_time_s": 2.1
+    },
+    "options_per_judgment_5": {
+      "accuracy_in_scope": 0.9106,
+      "agreement_with_all_options": 0.8333,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 21533,
+      "cost_usd": 0.0009,
+      "wall_time_s": 0.7
+    },
+    "options_per_judgment_10": {
+      "accuracy_in_scope": 0.9431,
+      "agreement_with_all_options": 0.8533,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 27870,
+      "cost_usd": 0.00117,
+      "wall_time_s": 0.8
+    },
+    "options_per_judgment_20": {
+      "accuracy_in_scope": 0.9472,
+      "agreement_with_all_options": 0.8867,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 40155,
+      "cost_usd": 0.00169,
+      "wall_time_s": 1.0
+    },
+    "options_per_judgment_40": {
+      "accuracy_in_scope": 0.9472,
+      "agreement_with_all_options": 0.9033,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 64621,
+      "cost_usd": 0.00271,
+      "wall_time_s": 1.3
+    },
+    "options_per_judgment_80": {
+      "accuracy_in_scope": 0.9675,
+      "agreement_with_all_options": 0.9267,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 113509,
+      "cost_usd": 0.00477,
+      "wall_time_s": 2.3
+    },
+    "with_fitted_plan": {
+      "accuracy_in_scope": 0.9715,
+      "agreement_with_all_options": 0.9667,
+      "failed": 0,
+      "requests": 13,
+      "input_tokens": 197854,
+      "cost_usd": 0.00831,
+      "wall_time_s": 2.2
+    }
+  },
+  "reference_accuracy_in_scope": 0.976,
+  "measured_on_held_out": {
+    "5": {
+      "accuracy_kept_vs_gold_in_scope": 0.933,
+      "agreement_with_reference": 0.8333,
+      "cost_ratio": 0.109
+    },
+    "10": {
+      "accuracy_kept_vs_gold_in_scope": 0.967,
+      "agreement_with_reference": 0.8533,
+      "cost_ratio": 0.141
+    },
+    "20": {
+      "accuracy_kept_vs_gold_in_scope": 0.971,
+      "agreement_with_reference": 0.8867,
+      "cost_ratio": 0.203
+    },
+    "40": {
+      "accuracy_kept_vs_gold_in_scope": 0.971,
+      "agreement_with_reference": 0.9033,
+      "cost_ratio": 0.327
+    },
+    "80": {
+      "accuracy_kept_vs_gold_in_scope": 0.992,
+      "agreement_with_reference": 0.9267,
+      "cost_ratio": 0.574
+    }
+  },
+  "spent_usd_estimate": 0.0344,
+  "errors": {}
+}

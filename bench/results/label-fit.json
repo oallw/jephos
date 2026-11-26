@@ -7,51 +7,51 @@
   "eval_items": 600,
   "tolerance": 0.97,
   "fit": {
-    "requests": 16,
-    "input_tokens": 366994,
-    "cost_usd": 0.01541,
-    "wall_time_s": 0.7
+    "requests": 48,
+    "input_tokens": 524386,
+    "cost_usd": 0.02202,
+    "wall_time_s": 1.6
   },
   "plan": {
     "knobs": {
       "options_per_judgment": 80
     },
-    "quality_kept": 0.984,
-    "quality_lower": 0.974,
+    "quality_kept": 0.996,
+    "quality_lower": 0.988,
     "cost_ratio": 0.557,
     "candidates": [
       {
         "options_per_judgment": 5,
-        "estimate": 0.91,
-        "lower_bound": null,
-        "estimated_cost_ratio": null,
-        "note": "screened out: cannot reach the tolerance"
+        "estimate": 0.909,
+        "lower_bound": 0.874,
+        "estimated_cost_ratio": 0.078,
+        "note": ""
       },
       {
         "options_per_judgment": 10,
-        "estimate": 0.918,
-        "lower_bound": null,
-        "estimated_cost_ratio": null,
-        "note": "screened out: cannot reach the tolerance"
+        "estimate": 0.915,
+        "lower_bound": 0.883,
+        "estimated_cost_ratio": 0.111,
+        "note": ""
       },
       {
         "options_per_judgment": 20,
-        "estimate": 0.938,
-        "lower_bound": null,
-        "estimated_cost_ratio": null,
-        "note": "screened out: cannot reach the tolerance"
+        "estimate": 0.937,
+        "lower_bound": 0.908,
+        "estimated_cost_ratio": 0.175,
+        "note": ""
       },
       {
         "options_per_judgment": 40,
         "estimate": 0.955,
-        "lower_bound": null,
-        "estimated_cost_ratio": null,
-        "note": "screened out: cannot reach the tolerance"
+        "lower_bound": 0.932,
+        "estimated_cost_ratio": 0.303,
+        "note": ""
       },
       {
         "options_per_judgment": 80,
-        "estimate": 0.984,
-        "lower_bound": 0.974,
+        "estimate": 0.996,
+        "lower_bound": 0.988,
         "estimated_cost_ratio": 0.557,
         "note": ""
       }
@@ -59,16 +59,16 @@
   },
   "runs": {
     "all_options": {
-      "accuracy_in_scope": 0.9185,
+      "accuracy_in_scope": 0.9145,
       "agreement_with_all_options": 1.0,
       "requests": 24,
       "input_tokens": 707161,
       "cost_usd": 0.0297,
-      "wall_time_s": 1.1
+      "wall_time_s": 1.2
     },
     "options_per_judgment_5": {
       "accuracy_in_scope": 0.8432,
-      "agreement_with_all_options": 0.7933,
+      "agreement_with_all_options": 0.7867,
       "failed": 0,
       "requests": 24,
       "input_tokens": 55416,
@@ -77,24 +77,24 @@
     },
     "options_per_judgment_10": {
       "accuracy_in_scope": 0.8758,
-      "agreement_with_all_options": 0.835,
+      "agreement_with_all_options": 0.8317,
       "failed": 0,
       "requests": 24,
       "input_tokens": 78529,
       "cost_usd": 0.0033,
-      "wall_time_s": 0.6
+      "wall_time_s": 0.7
     },
     "options_per_judgment_20": {
-      "accuracy_in_scope": 0.9002,
-      "agreement_with_all_options": 0.8633,
+      "accuracy_in_scope": 0.8982,
+      "agreement_with_all_options": 0.8567,
       "failed": 0,
       "requests": 24,
       "input_tokens": 124003,
       "cost_usd": 0.00521,
-      "wall_time_s": 0.6
+      "wall_time_s": 0.7
     },
     "options_per_judgment_40": {
-      "accuracy_in_scope": 0.9043,
+      "accuracy_in_scope": 0.9002,
       "agreement_with_all_options": 0.8717,
       "failed": 0,
       "requests": 24,
@@ -103,51 +103,51 @@
       "wall_time_s": 0.7
     },
     "options_per_judgment_80": {
-      "accuracy_in_scope": 0.9165,
-      "agreement_with_all_options": 0.9017,
+      "accuracy_in_scope": 0.9145,
+      "agreement_with_all_options": 0.8917,
       "failed": 0,
       "requests": 24,
       "input_tokens": 393711,
       "cost_usd": 0.01654,
-      "wall_time_s": 0.9
+      "wall_time_s": 1.0
     },
     "with_fitted_plan": {
-      "accuracy_in_scope": 0.9084,
-      "agreement_with_all_options": 0.8967,
+      "accuracy_in_scope": 0.9104,
+      "agreement_with_all_options": 0.8933,
       "failed": 0,
       "requests": 25,
       "input_tokens": 393970,
       "cost_usd": 0.01655,
-      "wall_time_s": 1.0
+      "wall_time_s": 1.1
     }
   },
-  "reference_accuracy_in_scope": 0.919,
+  "reference_accuracy_in_scope": 0.914,
   "measured_on_held_out": {
     "5": {
-      "accuracy_kept_vs_gold_in_scope": 0.918,
-      "agreement_with_reference": 0.7933,
+      "accuracy_kept_vs_gold_in_scope": 0.922,
+      "agreement_with_reference": 0.7867,
       "cost_ratio": 0.078
     },
     "10": {
-      "accuracy_kept_vs_gold_in_scope": 0.953,
-      "agreement_with_reference": 0.835,
+      "accuracy_kept_vs_gold_in_scope": 0.958,
+      "agreement_with_reference": 0.8317,
       "cost_ratio": 0.111
     },
     "20": {
-      "accuracy_kept_vs_gold_in_scope": 0.98,
-      "agreement_with_reference": 0.8633,
+      "accuracy_kept_vs_gold_in_scope": 0.982,
+      "agreement_with_reference": 0.8567,
       "cost_ratio": 0.175
     },
     "40": {
-      "accuracy_kept_vs_gold_in_scope": 0.985,
+      "accuracy_kept_vs_gold_in_scope": 0.984,
       "agreement_with_reference": 0.8717,
       "cost_ratio": 0.303
     },
     "80": {
-      "accuracy_kept_vs_gold_in_scope": 0.998,
-      "agreement_with_reference": 0.9017,
+      "accuracy_kept_vs_gold_in_scope": 1.0,
+      "agreement_with_reference": 0.8917,
       "cost_ratio": 0.557
     }
   },
-  "spent_usd_estimate": 0.098
+  "spent_usd_estimate": 0.1046
 }

@@ -1,0 +1,100 @@
+customer Hana wants to know when the next payment is taken
+customer Mo disputes a charge from last week
+customer Gus asks why the renewal price went up
+customer Eli wants to know when the next payment is taken
+customer Quin asks whether the service is available in Germany
+customer Hana asks for the invoice to be reissued to a new company name
+customer Mo says notifications are not showing on iOS
+customer Gus did not receive a receipt after paying
+customer Jun reports the dashboard is slow to load
+customer Ana says search returns no results for existing items
+customer Ivo cannot reset the password because the email never arrives
+customer Fay disputes a charge from last week
+customer Dara says the app crashes on login
+customer Chen reports the VAT number is missing on the invoice
+customer Tess wants dark mode
+customer Mo asks why the renewal price went up
+customer Kai says search returns no results for existing items
+customer Ivo says billing is broken
+customer Rae was charged twice this month
+customer Ana wants to switch from monthly to annual billing and get the prorated credit
+customer Rae wants to switch from monthly to annual billing and get the prorated credit
+customer Tess reports the dashboard is slow to load
+customer Ivo did not receive a receipt after paying
+customer Omar wants a refund for a duplicate charge
+customer Dara wants dark mode
+customer Nia asks how to delete their account
+customer Fay wants to switch from monthly to annual billing and get the prorated credit
+customer Quin says billing is broken
+customer Rae reports the dashboard is slow to load
+customer Nia wants dark mode
+customer Chen says search returns no results for existing items
+customer Dara asks how to delete their account
+customer Rae says notifications are not showing on iOS
+customer Ana cannot find where to change the display language
+customer Fay reports the VAT number is missing on the invoice
+customer Gus asks how to delete their account
+customer Lena cannot find where to change the display language
+customer Mo says billing is broken
+customer Jun wants dark mode
+customer Sol asks how to export data to CSV
+customer Fay found a typo on the pricing page
+customer Fay says billing is broken
+customer Gus wants dark mode
+customer Tess asks why the renewal price went up
+customer Kai found a typo on the pricing page
+customer Eli reports the VAT number is missing on the invoice
+customer Eli asks why the renewal price went up
+customer Eli reports the mobile layout is broken on small screens
+customer Mo cannot find where to change the display language
+customer Omar was charged twice this month
+customer Quin asks why the renewal price went up
+customer Nia was charged twice this month
+customer Tess reports the mobile layout is broken on small screens
+customer Quin cannot reset the password because the email never arrives
+customer Chen was billed after cancelling the subscription
+customer Quin was billed after cancelling the subscription
+customer Kai wants to know when the next payment is taken
+customer Gus says the payment failed but the bank shows the money gone
+customer Dara did not receive a receipt after paying
+customer Dara disputes a charge from last week
+customer Kai reports the mobile layout is broken on small screens
+customer Rae cannot update the card on file
+customer Nia asks for the invoice to be reissued to a new company name
+customer Chen says the coupon code was not applied at checkout
+customer Ben wants dark mode
+customer Mo asks for the invoice to be reissued to a new company name
+customer Kai did not receive a receipt after paying
+customer Dara asks for the invoice to be reissued to a new company name
+customer Omar reports a 500 error when uploading a file
+customer Kai says the app crashes on login
+customer Ana received an invoice with the wrong amount
+customer Fay asks whether the service is available in Germany
+customer Hana reports the mobile layout is broken on small screens
+customer Ben asks for the invoice to be reissued to a new company name
+customer Rae wants dark mode
+customer Pia reports a 500 error when uploading a file
+customer Omar wants an API example in Python
+customer Fay was billed after cancelling the subscription
+customer Gus found a typo on the pricing page
+customer Nia cannot reset the password because the email never arrives
+customer Eli asks how to export data to CSV
+customer Tess received an invoice with the wrong amount
+customer Jun did not receive a receipt after paying
+customer Nia wants an API example in Python
+customer Sol found a typo on the pricing page
+customer Jun disputes a charge from last week
+customer Jun says notifications are not showing on iOS
+customer Hana says the app crashes on login
+customer Quin says the payment failed but the bank shows the money gone
+customer Nia reports the VAT number is missing on the invoice
+customer Sol says the app crashes on login
+customer Fay says search returns no results for existing items
+customer Pia asks how to export data to CSV
+customer Chen received an invoice with the wrong amount
+customer Hana cannot find where to change the display language
+customer Fay reports the dashboard is slow to load
+customer Omar did not receive a receipt after paying
+customer Rae wants a refund for a duplicate charge
+customer Mo found a typo on the pricing page
+customer Dara says the payment failed but the bank shows the money gone

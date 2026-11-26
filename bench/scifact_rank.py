@@ -5,9 +5,11 @@ one Choice over all N abstracts (`Rank`), and windows of 10 whose top 3 go to a 
 nDCG@10 against SciFact's gold relevance, the BM25 order for reference, cost and request counts, and how much of the pointwise
 ordering each reshape keeps.
 
-    uv run --group bench python bench/scifact_rank.py [--queries 60] [--ns 10 50 100]
+    uv run --group bench python bench/scifact_rank.py [--queries 50] [--ns 10 50 100]
+        [--seed 1 --vendor openrouter --model liquid/d1.2-ultra --price-per-mtok 0.042]
 
-Needs TYPESAFE_API_KEY and the per-pair answers journaled by an earlier run. Spend-capped.
+Needs TYPESAFE_API_KEY (or the vendor's key). Spend-capped. The default run (Jev, seed 0) writes results/scifact-rank.json; any
+other model or seed writes results/runs/scifact-rank.<model>.seed<k>.json, with failures recorded under `errors`.
 """
 
 from __future__ import annotations
@@ -22,12 +24,11 @@ import time
 from pathlib import Path
 
 import anyio
-from common import JEV_PRICE_PER_MTOK
 from datasets import load_dataset
 from rank_bm25 import BM25Okapi
+from runs import add_model_args, is_primary, make_backend, model_id, out_path, run_cost
 
-from jephos import BackendExecutor, CostCappedBackend, Filter
-from jephos.backend.direct_http import DirectHttpBackend
+from jephos import BackendExecutor, Filter
 from jephos.primitives.rank import Rank
 from jephos.schema import ChoiceQ, NoulQ
 
@@ -37,6 +38,7 @@ BEIR_REVISION = "b3b5335604bf5ee3c4447671af975ea25143d4f5"
 QRELS = "BeIR/scifact-qrels"
 QRELS_REVISION = "2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029"
 DOC_CHARS = 1000
+DEFAULT_QUERIES = 50
 
 
 def tokens(text: str) -> list[str]:
@@ -69,6 +71,11 @@ def load(n_queries: int, n_max: int, seed: int) -> tuple[dict, list[dict]]:
         top = sorted(range(len(ids)), key=lambda i: -scores[i])[:n_max]
         out.append({"qid": qid, "claim": claims[qid], "gold": gold[qid], "bm25": [ids[i] for i in top]})
     return docs, out
+
+
+def cost_of(results, price_per_mtok: float) -> float:  # noqa: ANN001
+    """Reported cost where the service gives one, otherwise input tokens at the stated price."""
+    return sum(run_cost(r.run.input_tokens, r.run.cost, price_per_mtok) for r in results)
 
 
 def bootstrap_ci(values: list[float], seed: int = 0) -> tuple[float, float]:
@@ -105,21 +112,24 @@ async def timed_batch(queries: list[dict], work) -> tuple[dict[str, object], flo
     return results, time.monotonic() - started
 
 
-async def main_async(args: argparse.Namespace) -> dict:
+async def main_async(args: argparse.Namespace, primary: bool) -> dict:
     n_max = max(args.ns)
     docs, queries = load(args.queries, n_max, args.seed)
-    backend = CostCappedBackend(DirectHttpBackend(), max_usd=args.max_usd, price_per_mtok=JEV_PRICE_PER_MTOK)
+    backend = make_backend(args)
     executor = BackendExecutor(backend)
     pair_question = NoulQ(instructions="Does this abstract provide evidence that bears on the claim?")
 
     summary: dict = {
         "dataset": f"{BEIR}@{BEIR_REVISION}",
-        "model": "jev-1.14.0",
+        "model": model_id(args),
         "max_in_flight": backend.limits.max_in_flight,
         "n_queries": len(queries),
         "doc_chars": DOC_CHARS,
         "by_n": {},
     }
+    summary["errors"] = {}
+    if not primary:
+        summary = {"vendor": args.vendor, "seed": args.seed, "price_per_mtok": args.price_per_mtok, **summary}
     for n in args.ns:
         rows: dict[str, dict] = {}
         rankings: dict[str, dict[str, list[str]]] = {}
@@ -144,7 +154,16 @@ async def main_async(args: argparse.Namespace) -> dict:
             items = [f"Claim: {q['claim']}\nAbstract: {docs[d]}" for d in q["bm25"][:n]]
             return await Filter(pair_question, pack_size=args.pair_pack_size).run_async(items, executor)
 
-        results, wall = await timed_batch(queries, pointwise)
+        try:
+            results, wall = await timed_batch(queries, pointwise)
+        except Exception as error:  # noqa: BLE001 - recorded as a result of the run
+            summary["errors"][f"n{n}.one_judgment_per_pair"] = f"{type(error).__name__}: {str(error)[:300]}"
+            if primary:
+                raise
+            continue
+        failed_pairs = sum(len(r.failed) for r in results.values())
+        if failed_pairs:
+            summary["errors"][f"n{n}.one_judgment_per_pair"] = f"{failed_pairs} failed pair judgments (scored as P(yes)=0)"
         record(
             "one_judgment_per_pair",
             {
@@ -156,7 +175,7 @@ async def main_async(args: argparse.Namespace) -> dict:
             {
                 "requests": sum(r.run.requests for r in results.values()),
                 "input_tokens": sum(r.run.input_tokens for r in results.values()),
-                "cost_usd": round(sum(r.run.input_tokens for r in results.values()) * JEV_PRICE_PER_MTOK / 1e6, 4),
+                "cost_usd": round(cost_of(results.values(), args.price_per_mtok), 4),
             },
             wall,
         )
@@ -174,7 +193,17 @@ async def main_async(args: argparse.Namespace) -> dict:
                     q["bm25"][:n], executor
                 )
 
-            results, wall = await timed_batch(queries, choose)
+            variant_name = variant if cap is None else f"{variant}_cap_{cap}"
+            try:
+                results, wall = await timed_batch(queries, choose)
+            except Exception as error:  # noqa: BLE001 - recorded as a result of the run
+                summary["errors"][f"n{n}.{variant_name}"] = f"{type(error).__name__}: {str(error)[:300]}"
+                if primary:
+                    raise
+                continue
+            n_failed = sum(1 for r in results.values() if r.failed)
+            if n_failed:
+                summary["errors"][f"n{n}.{variant_name}"] = f"{n_failed} of {len(queries)} queries failed (left out of nDCG)"
             ranked = {}
             for q in queries:
                 r = results[q["qid"]]
@@ -182,17 +211,17 @@ async def main_async(args: argparse.Namespace) -> dict:
                     head = [q["bm25"][:n][i] for i in r.head]
                     ranked[q["qid"]] = head + [d for d in q["bm25"][:n] if d not in set(head)]
             record(
-                variant if cap is None else f"{variant}_cap_{cap}",
+                variant_name,
                 ranked,
                 {
                     "requests": sum(r.run.requests for r in results.values()),
                     "input_tokens": sum(r.run.input_tokens for r in results.values()),
-                    "cost_usd": round(sum(r.run.input_tokens for r in results.values()) * JEV_PRICE_PER_MTOK / 1e6, 4),
+                    "cost_usd": round(cost_of(results.values(), args.price_per_mtok), 4),
                 },
                 wall,
             )
         for name, row in rows.items():
-            if name != "one_judgment_per_pair":
+            if name != "one_judgment_per_pair" and "one_judgment_per_pair" in rows and row["_scores"]:
                 row["ndcg10_minus_per_pair_mean_ci95"] = paired_diff_ci(row["_scores"], rows["one_judgment_per_pair"]["_scores"])
         for row in rows.values():
             row.pop("_scores")
@@ -203,17 +232,22 @@ async def main_async(args: argparse.Namespace) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--queries", type=int, default=50)
+    parser.add_argument("--queries", type=int, default=DEFAULT_QUERIES)
     parser.add_argument("--ns", type=int, nargs="+", default=[10, 50, 100])
     parser.add_argument(
         "--window-cap", type=int, default=50, help="candidates per request above which Rank uses windows; 0 skips"
     )
     parser.add_argument("--pair-pack-size", type=int, default=25)
-    parser.add_argument("--seed", type=int, default=0)
+    add_model_args(parser)
     parser.add_argument("--max-usd", type=float, default=0.35)
     args = parser.parse_args()
-    summary = anyio.run(main_async, args)
-    (HERE / "results" / "scifact-rank.json").write_text(json.dumps(summary, indent=2) + "\n")
+    primary = is_primary(args, DEFAULT_QUERIES, args.queries)
+    summary = anyio.run(main_async, args, primary)
+    if primary:
+        summary.pop("errors", None)
+    path = out_path(args, "scifact-rank", primary)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
 
 

@@ -1,0 +1,62 @@
+{
+  "model": "liquid/d1.2-ultra",
+  "vendor": "openrouter",
+  "seed": 1,
+  "n_claims": 40,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_pairs": 400,
+  "n_gold": 29,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 400,
+      "input_tokens": 110801,
+      "wall_time_s": 15.4,
+      "cost_usd": 0.0047,
+      "auroc_vs_gold": 0.9659
+    },
+    "pack_1_run_b": {
+      "requests": 400,
+      "input_tokens": 110801,
+      "wall_time_s": 20.6,
+      "cost_usd": 0.0047,
+      "auroc_vs_gold": 0.9659,
+      "flip_rate": 0,
+      "mean_abs_p_shift": 0.0,
+      "decision_credit_ratio": 1.0
+    },
+    "pack_5": {
+      "requests": 80,
+      "input_tokens": 108881,
+      "wall_time_s": 3.3,
+      "cost_usd": 0.0046,
+      "auroc_vs_gold": 0.9573,
+      "flip_rate": 0.0075,
+      "mean_abs_p_shift": 0.0232,
+      "decision_credit_ratio": 0.998
+    },
+    "pack_25": {
+      "requests": 16,
+      "input_tokens": 108497,
+      "wall_time_s": 2.0,
+      "cost_usd": 0.0046,
+      "auroc_vs_gold": 0.9591,
+      "flip_rate": 0.0125,
+      "mean_abs_p_shift": 0.0247,
+      "decision_credit_ratio": 0.9981
+    },
+    "pack_100": {
+      "requests": 4,
+      "input_tokens": 108425,
+      "wall_time_s": 1.0,
+      "cost_usd": 0.0046,
+      "auroc_vs_gold": 0.958,
+      "flip_rate": 0.0125,
+      "mean_abs_p_shift": 0.0268,
+      "decision_credit_ratio": 0.9981
+    }
+  },
+  "spent_usd_estimate": 0.023,
+  "errors": {}
+}

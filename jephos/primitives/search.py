@@ -7,7 +7,13 @@ large for one Choice, placing a file in a nested category scheme. (A flat, close
 One form: at each level, one Choice per live node picks among that node's children (each option shows `tree.describe(child)`).
 A path's score is the product of the probabilities its picks got, and `beam` keeps that many best-scoring paths alive per item,
 so one wrong early pick need not lose the item. A path that reaches a leaf is carried unchanged; an item is done when every path
-in its beam ends in a leaf, and its answer is the best-scoring one. Fitting `beam` is not implemented yet.
+in its beam ends in a leaf, and its answer is the best-scoring one.
+
+`beam` is the knob `fit` tunes. It runs the slice at the widest beam (4, or the most children any node has when that is fewer)
+as the reference and at every narrower beam, and estimates the share of items whose leaf agrees with the reference's (items the
+reference failed are left out). That is agreement, not accuracy kept: the widest beam is the best reference available without
+labels, not ground truth, and a narrower beam that finds a better leaf counts against itself. The smallest beam whose bootstrap
+lower bound reaches the tolerance is chosen; when none does, the plan keeps the reference beam.
 
 Naive approach: a flat Choice over every leaf per item, which does not fit in one request once there are more leaves than
 options allowed, and costs accuracy as options grow; or walking each item down on its own, one request per level per item.
@@ -25,20 +31,23 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import random
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Generic, Literal, NamedTuple, Protocol, Self, TypeVar
 
-from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async, executor_for
+from jephos.algorithm import Algorithm, BackendExecutor, ExecutorLike, Round, Usage, drive_async, executor_for, gather
 from jephos.orchestration.runner import Ask
-from jephos.plan import DEFAULT_TOLERANCE, Plan
+from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
 from jephos.primitives._common import run_blocking
 from jephos.results import Result
 from jephos.schema import Answer, ChoiceA, ChoiceQ, Limits, digest
 
 T = TypeVar("T")
 Node = TypeVar("Node")
+REFERENCE_BEAM = 4
+BOOTSTRAPS = 1000
 
 
 class Tree(Protocol[Node]):
@@ -137,8 +146,21 @@ def route_answers(
     return out
 
 
+def _fresh(steps: Algorithm[T]) -> Algorithm[T]:
+    """`steps` with every round it yields marked `fresh`."""
+    try:
+        step = next(steps)
+        while True:
+            marked = replace(step, fresh=True) if isinstance(step, Round) else [replace(r, fresh=True) for r in step]
+            step = steps.send((yield marked))
+    except StopIteration as done:
+        return done.value
+    finally:
+        steps.close()
+
+
 class Search(Generic[T, Node]):
-    """Knobs a plan may set: `beam`. Fitting it is not implemented yet."""
+    """Knobs a plan may set: `beam`."""
 
     plan: Plan | None
 
@@ -177,10 +199,82 @@ class Search(Generic[T, Node]):
         return clone
 
     def fit(self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Self:
-        raise NotImplementedError("fitting search's beam is not implemented yet; pass beam explicitly")
+        return run_blocking(lambda: self.fit_async(sample, executor, tolerance=tolerance, seed=seed))
 
-    def fit_steps(self, sample: Sequence[T], *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Algorithm[Self]:
-        raise NotImplementedError("fitting search's beam is not implemented yet; pass beam explicitly")
+    async def fit_async(
+        self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Self:
+        limits = executor_for(executor).limits
+        return await drive_async(self.fit_steps(list(sample), limits, tolerance=tolerance, seed=seed), executor)
+
+    def _widest_fan_out(self) -> int:
+        """The most children any node has, stopping as soon as it reaches the reference beam."""
+        widest, stack, seen = 1, [self.tree.root()], set()
+        while stack and widest < REFERENCE_BEAM:
+            node = stack.pop()
+            if node in seen or self.tree.is_leaf(node):
+                continue
+            seen.add(node)
+            children = self.tree.children(node)
+            widest = max(widest, len(children))
+            stack.extend(children)
+        return min(widest, REFERENCE_BEAM)
+
+    def fit_steps(
+        self, sample: Sequence[T], limits: Limits | None = None, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0
+    ) -> Algorithm[Self]:
+        """Run the slice at the reference beam and every narrower one side by side, then keep the smallest that agrees.
+
+        Each beam is its own run, so the model's sampling noise on the questions they share also lowers agreement. Every round
+        is `fresh`, so a resumed journal cannot answer one beam's questions with another's answers.
+        """
+        sample = list(sample)
+        reference_beam = self._widest_fan_out()
+        beams = list(range(1, reference_beam + 1))
+        runs = [copy.copy(self) for _ in beams]
+        for run, b in zip(runs, beams, strict=True):
+            run.plan, run.beam = None, b
+        results: list[SearchResult[T, Node]] = yield from gather(*(_fresh(run.run_steps(sample, limits)) for run in runs))
+        *narrower, reference = results
+
+        usable = [i for i, leaf in enumerate(reference.leaves) if leaf is not None]
+        if len(usable) < 2:
+            raise ValueError("fit could not get reference answers for enough of the sample")
+        ref_cost = reference.run.input_tokens or reference.run.judgments or 1
+        rng = random.Random(seed)
+        evaluated: list[CandidateEstimate] = []
+        for b, result in zip(beams[:-1], narrower, strict=True):
+            agree = {i: 1.0 if result.leaves[i] == reference.leaves[i] else 0.0 for i in usable}
+            point = sum(agree.values()) / len(usable)
+            shares = sorted(sum(agree[i] for i in rng.choices(usable, k=len(usable))) / len(usable) for _ in range(BOOTSTRAPS))
+            cost = (result.run.input_tokens if reference.run.input_tokens else result.run.judgments) / ref_cost
+            evaluated.append(CandidateEstimate({"beam": b}, point, shares[int(0.05 * BOOTSTRAPS)], cost))
+
+        chosen = next((c for c in evaluated if c.quality_lower is not None and c.quality_lower >= tolerance), None)
+        if chosen is None:
+            knobs = {"beam": reference_beam}
+            quality, lower, cost = 1.0, 1.0, 1.0
+        else:
+            knobs = dict(chosen.knobs)
+            quality, lower, cost = chosen.quality_kept, chosen.quality_lower or 0.0, chosen.cost_ratio or 1.0
+        reference_estimate = CandidateEstimate({"beam": reference_beam}, 1.0, 1.0, 1.0, "reference: the widest beam")
+        plan = Plan(
+            primitive="search",
+            knobs=knobs,
+            tolerance=tolerance,
+            metric="agreement_with_widest_beam",
+            quality_kept=quality,
+            quality_lower=lower,
+            cost_ratio=cost,
+            model=reference.model or next((r.model for r in narrower if r.model is not None), None),
+            question_digest=digest(self.question),
+            shortlist_id=None,
+            sample_size=len(usable),
+            seed=seed,
+            candidates=(*evaluated, reference_estimate),
+            jephos_version=current_version(),
+        )
+        return self.with_plan(plan)
 
     def run(self, items: Iterable[T], executor: ExecutorLike) -> SearchResult[T, Node]:
         return run_blocking(lambda: self.run_async(items, executor))
@@ -232,20 +326,32 @@ def search(
     backend: ExecutorLike,
     beam: int = 1,
     plan: Plan | Literal["auto"] | None = None,
+    tolerance: float = DEFAULT_TOLERANCE,
+    fit_on: int = 200,
     pack_size: int = 25,
     render: Callable[[T], str] | None = None,
     name: str | None = None,
     version: int = 0,
     journal_path: str | Path | None = None,
 ) -> SearchResult[T, Node]:
-    """One-liner over `Search`. A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
-    if plan == "auto":
-        raise NotImplementedError("plan='auto' is not implemented for search yet")
+    """One-liner over `Search`. `plan="auto"` fits the beam on the first `fit_on` items first, then runs all of them.
+    A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
     runner = BackendExecutor(backend, pack_size=pack_size, journal_path=journal_path) if journal_path is not None else backend  # type: ignore[arg-type]
+    items = list(items)
     try:
-        return Search(tree, question, beam=beam, pack_size=pack_size, render=render, name=name, version=version, plan=plan).run(
-            items, runner
+        searcher = Search(
+            tree,
+            question,
+            beam=beam,
+            pack_size=pack_size,
+            render=render,
+            name=name,
+            version=version,
+            plan=plan if isinstance(plan, Plan) else None,
         )
+        if plan == "auto":
+            searcher = searcher.fit(items[:fit_on], runner, tolerance=tolerance)
+        return searcher.run(items, runner)
     finally:
         if journal_path is not None:
             runner.close()  # type: ignore[union-attr]

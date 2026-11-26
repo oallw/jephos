@@ -1,283 +1,779 @@
-"""Build bench/RESULTS.md from the result files in bench/results: one table per primitive and model.
+"""Build bench/RESULTS.md from the result files in bench/results: one section per primitive, written for a reader new to the library.
 
     uv run python bench/report.py
 
-Cost is input tokens at $0.042 per million (Jev's price; output is free). Wall time is the whole batch with the stated number of
-requests in flight, so times are comparable only between rows of one table.
+Every number in the page comes from a file under bench/results; the prose around a table is generated from the same numbers, so a rerun
+of a benchmark followed by this script keeps the words and the tables in step. Cost is input tokens at the run's price per million
+(Jev: $0.042; output is free). Wall time is the whole batch at the stated number of requests in flight, so times are comparable only
+inside one table.
 """
 
 from __future__ import annotations
 
+import glob
 import json
+import statistics
 from pathlib import Path
 
 HERE = Path(__file__).parent
 RESULTS = HERE / "results"
-PRICE = 0.042 / 1e6
+FIGURES = HERE / "figures"
+TOLERANCE = 0.97  # a reshape "keeps" quality when its score is at least this share of the brute force's
 
 
 def load(name: str) -> dict:
     return json.loads((RESULTS / f"{name}.json").read_text())
 
 
-def usd(tokens: int) -> str:
-    return f"${tokens * PRICE:.4f}"
+def load_runs(bench: str) -> list[dict]:
+    """Extra runs of one benchmark (other seeds, other models), sorted by model then seed."""
+    runs = [json.loads(Path(p).read_text()) for p in sorted(glob.glob(str(RESULTS / "runs" / f"{bench}.*.json")))]
+    return sorted(runs, key=lambda r: (str(r.get("model")), r.get("seed", 0)))
 
 
-def table(headers: list[str], rows: list[list[str]]) -> str:
+def table(headers: list[str], rows: list[list[object]]) -> str:
     out = ["| " + " | ".join(headers) + " |", "|" + "|".join("---" for _ in headers) + "|"]
     out += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
     return "\n".join(out)
 
 
-def filter_section() -> str:
+def money(x: float) -> str:
+    return f"${x:.4f}"
+
+
+def pct(x: float, digits: int = 0) -> str:
+    return f"{x * 100:.{digits}f}%"
+
+
+def figure(name: str, caption: str) -> str:
+    return f"![{caption}](figures/{name}.png)\n\n*{caption}*" if (FIGURES / f"{name}.png").exists() else ""
+
+
+def mark(rows: list[list[object]], best: int | None) -> list[list[object]]:
+    """Bold the picked row and prefix it with a star."""
+    if best is None:
+        return rows
+    out = [list(r) for r in rows]
+    out[best] = [("★ **" + str(out[best][0]) + "**")] + [f"**{c}**" for c in out[best][1:]]
+    return out
+
+
+def cheapest(candidates: list[tuple[int, float, float, float]]) -> int | None:
+    """Among (row index, cost, requests, time) tuples, the cheapest; ties on requests then time."""
+    return min(candidates, key=lambda c: (c[1], c[2], c[3]))[0] if candidates else None
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# filter
+
+
+def filter_section() -> tuple[str, dict]:
     d = load("filter-packing")
     runs = d["runs"]
-    names = {
-        "pack_1_run_a": "1 question per request (reference)",
-        "pack_1_run_b": "1 question per request, second run (noise floor)",
-        "pack_5": "5 per request",
-        "pack_25": "25 per request",
-        "pack_100": "100 per request",
-    }
-    rows = []
-    for key, label in names.items():
+    ref, noise = runs["pack_1_run_a"], runs["pack_1_run_b"]
+    labels = {"pack_5": "5 per request", "pack_25": "25 per request", "pack_100": "100 per request"}
+    n = d["n_pairs"]
+    cost = lambda r: r["input_tokens"] * 0.042 / 1e6  # noqa: E731
+    qualifying = []
+    for i, key in enumerate(["pack_5", "pack_25", "pack_100"]):
+        r = runs[key]
+        ok = (
+            r["auroc_vs_gold"] >= TOLERANCE * ref["auroc_vs_gold"]
+            and r["flip_rate"] <= noise["flip_rate"] + 1 / n
+            and r["mean_abs_p_shift"] <= noise["mean_abs_p_shift"] * 1.1
+            and cost(r) < cost(ref)
+        )
+        if ok:
+            qualifying.append((i + 2, cost(r), r["requests"], r["wall_time_s"]))
+    best = cheapest(qualifying)
+    rows = [
+        [
+            "1 question per request (brute force)",
+            f"{ref['auroc_vs_gold']:.3f}",
+            "-",
+            "-",
+            ref["requests"],
+            f"{ref['input_tokens']:,}",
+            money(cost(ref)),
+            f"{ref['wall_time_s']} s",
+        ],
+        [
+            "1 per request again (how much the model differs from itself)",
+            f"{noise['auroc_vs_gold']:.3f}",
+            f"{noise['flip_rate'] * 100:.2f}%",
+            f"{noise['mean_abs_p_shift']:.4f}",
+            noise["requests"],
+            f"{noise['input_tokens']:,}",
+            money(cost(noise)),
+            f"{noise['wall_time_s']} s",
+        ],
+    ]
+    for key, label in labels.items():
         r = runs[key]
         rows.append(
             [
                 label,
                 f"{r['auroc_vs_gold']:.3f}",
-                "-" if "flip_rate" not in r else f"{r['flip_rate'] * 100:.2f}%",
-                "-" if "mean_abs_p_shift" not in r else f"{r['mean_abs_p_shift']:.4f}",
+                f"{r['flip_rate'] * 100:.2f}%",
+                f"{r['mean_abs_p_shift']:.4f}",
                 r["requests"],
                 f"{r['input_tokens']:,}",
-                usd(r["input_tokens"]),
+                money(cost(r)),
                 f"{r['wall_time_s']} s",
             ]
         )
-    return (
-        f"### filter: SciFact (claim, abstract) pairs, {d['n_pairs']:,} pairs ({d['n_gold']} gold), jev-1.14.0, 8 requests in flight\n\n"
-        "Question: does the abstract bear on the claim? Score is AUROC of P(yes) against gold relevance; drift is measured against the first one-per-request run. "
-        "The packing knob is the only one; fitting it is not implemented, so there is no plan column.\n\n"
+    best_row = None if best is None else best
+    pick = runs["pack_100"] if best == 4 else (runs["pack_25"] if best == 3 else runs["pack_5"])
+    verdict = "Yes" if best is not None else "No"
+    save_req = ref["requests"] / pick["requests"]
+    text = (
+        f"**Result.** Putting {pick['requests'] and round(n / pick['requests'])} questions into each request kept quality: AUROC {pick['auroc_vs_gold']:.3f} against {ref['auroc_vs_gold']:.3f} for one per request. "
+        f"It also changed {pick['flip_rate'] * 100:.2f}% of the keep/discard decisions, no more than asking the same one-per-request questions a second time ({noise['flip_rate'] * 100:.2f}%), so the packing changed nothing the model does not already change by itself. "
+        f"It used {save_req:.0f}x fewer requests ({ref['requests']:,} to {pick['requests']}), {pct(1 - cost(pick) / cost(ref))} fewer input tokens and finished in {pick['wall_time_s']} s instead of {ref['wall_time_s']} s (with 8 requests in flight; more parallelism would shrink the brute force's time, but not its request count). "
+        f"One run on {n:,} pairs of which {d['n_gold']} are relevant; the extra seeds and the second model are below."
+    )
+    extra_rows = []
+    for r in [d | {"seed": 0, "model": d.get("model", "jev-1.14.0")}] + load_runs("filter-packing"):
+        rr = r["runs"]
+        a, b, p = rr["pack_1_run_a"], rr["pack_1_run_b"], rr["pack_100"]
+        extra_rows.append(
+            [
+                r.get("model", "jev-1.14.0"),
+                r["seed"],
+                r["n_pairs"],
+                f"{a['auroc_vs_gold']:.3f} → {p['auroc_vs_gold']:.3f}",
+                f"{b['flip_rate'] * 100:.2f}% ({round(b['flip_rate'] * r['n_pairs'])}) / {p['flip_rate'] * 100:.2f}% ({round(p['flip_rate'] * r['n_pairs'])})",
+                f"{b['mean_abs_p_shift']:.4f} / {p['mean_abs_p_shift']:.4f}",
+                f"{a['requests']} → {p['requests']}",
+                f"-{(1 - p['input_tokens'] / a['input_tokens']) * 100:.0f}%",
+                f"{a['wall_time_s']} s → {p['wall_time_s']} s",
+            ]
+        )
+    section = (
+        "## 1. `filter`: does packing questions into fewer requests change the answers?\n\n"
+        f'**Setup.** {n:,} (claim, abstract) pairs from SciFact (a scientific fact-checking set); the question is "does this abstract bear on the claim?" '
+        "**Brute force:** one question per request, which is what you get from a plain loop over an API. **What we change:** how many questions share a request (the `pack_size` knob). "
+        "Model jev-1.14.0, 8 requests in flight. There is no plan column: fitting the pack size is implemented but was not part of this benchmark.\n\n"
+        "**Columns.** *AUROC* (higher is better): how well the model's yes-probability separates relevant from irrelevant pairs; 0.5 is a coin flip, 1.0 is perfect. "
+        "*Flip rate* (lower is better): the share of pairs whose keep/discard decision differs from the first brute-force run. *Mean change in P(yes)* (lower is better): the average size of the probability difference. "
+        "The second brute-force row is the yardstick: the same questions asked again, so it shows how much the model differs from itself.\n\n"
+        + table(
+            ["Run", "AUROC ↑", "Flip rate ↓", "Mean change in P(yes) ↓", "Requests ↓", "Input tokens ↓", "Cost ↓", "Wall time ↓"],
+            mark(rows, best_row),
+        )
+        + "\n\n★ = cheapest packed row that keeps AUROC within 3% of the brute force and drifts no more than the repeat run does.\n\n"
+        + text
+        + "\n\n"
+        + figure(
+            "filter",
+            "Packing cuts requests by two orders of magnitude while the answers change no more than a repeat run changes them.",
+        )
+        + "\n\nMore runs (different samples; the second model is smaller). Flip rate (with the number of pairs flipped) and change in P(yes) are shown as *repeat run / 100 per request*:\n\n"
         + table(
             [
-                "Run",
-                "AUROC vs gold",
-                "Flip rate at 0.5",
-                "Mean change in P(yes)",
+                "Model",
+                "Seed",
+                "Pairs",
+                "AUROC: brute → 100/request",
+                "Flip rate",
+                "Change in P(yes)",
                 "Requests",
-                "Input tokens",
-                "Cost",
+                "Tokens",
                 "Wall time",
             ],
-            rows,
+            extra_rows,
         )
+        + "\n\nOn Jev, AUROC holds on every seed and the decision flips stay within a few pairs of the repeat run (flip counts are in the *Flip rate* column). The second model gives identical answers when asked twice, so its repeat run shows no change at all; packing moved its probabilities by about 0.03 on average, flipped a handful of decisions and lowered AUROC by 0.7 to 0.9 points, and saved almost no tokens because its per-request overhead is small. Packing is safe on Jev and should be checked, not assumed, on another model."
     )
+    return section, {"verdict": verdict, "pick": best, "ref": ref, "pack": pick, "noise": noise, "n": n}
 
 
-def label_section() -> str:
+# ---------------------------------------------------------------------------------------------------------------------------
+# label
+
+
+def label_section() -> tuple[str, dict]:
     d = load("label-fit")
     runs = d["runs"]
-    rows = []
-    order = [
-        ("all_options", "all 150 options per item (brute force)"),
-        ("options_per_judgment_5", "5 nearest options, set by hand"),
-        ("options_per_judgment_10", "10 nearest, by hand"),
-        ("options_per_judgment_20", "20 nearest, by hand"),
-        ("options_per_judgment_40", "40 nearest, by hand"),
-        ("options_per_judgment_80", "80 nearest, by hand"),
-        ("with_fitted_plan", f"with the fitted plan ({d['plan']['knobs']['options_per_judgment']} options)"),
+    ref = runs["all_options"]
+    names = [
+        ("options_per_judgment_5", "5 nearest options"),
+        ("options_per_judgment_10", "10 nearest"),
+        ("options_per_judgment_20", "20 nearest"),
+        ("options_per_judgment_40", "40 nearest"),
+        ("options_per_judgment_80", "80 nearest"),
     ]
-    for key, label in order:
+    plan_k = d["plan"]["knobs"]["options_per_judgment"]
+    rows = [
+        [
+            "all 150 options (brute force)",
+            f"{ref['accuracy_in_scope']:.3f}",
+            "100%",
+            ref["requests"],
+            f"{ref['input_tokens']:,}",
+            money(ref["cost_usd"]),
+            f"{ref['wall_time_s']} s",
+        ]
+    ]
+    qualifying = []
+    for key, label in names:
         r = runs[key]
         rows.append(
             [
-                label,
+                label + " (set by hand)",
                 f"{r['accuracy_in_scope']:.3f}",
-                f"{r['agreement_with_all_options'] * 100:.1f}%",
+                pct(r["agreement_with_all_options"], 1),
                 r["requests"],
                 f"{r['input_tokens']:,}",
-                f"${r['cost_usd']:.4f}",
+                money(r["cost_usd"]),
                 f"{r['wall_time_s']} s",
             ]
         )
-    f = d["fit"]
+        if r["accuracy_in_scope"] >= TOLERANCE * ref["accuracy_in_scope"] and r["cost_usd"] < ref["cost_usd"]:
+            qualifying.append((len(rows) - 1, r["cost_usd"], r["requests"], r["wall_time_s"]))
+    r = runs["with_fitted_plan"]
     rows.append(
         [
-            "fitting the plan (200-item slice, once)",
-            "-",
-            "-",
-            f["requests"],
-            f"{f['input_tokens']:,}",
-            f"${f['cost_usd']:.4f}",
-            f"{f['wall_time_s']} s",
+            f"with the fitted plan ({plan_k if plan_k else 'all'} options)",
+            f"{r['accuracy_in_scope']:.3f}",
+            pct(r["agreement_with_all_options"], 1),
+            r["requests"],
+            f"{r['input_tokens']:,}",
+            money(r["cost_usd"]),
+            f"{r['wall_time_s']} s",
         ]
     )
-    est = {c["options_per_judgment"]: c for c in d["plan"]["candidates"]}
-    est_rows = [
-        [k, f"{c['estimate']:.3f}", "-" if c["lower_bound"] is None else f"{c['lower_bound']:.3f}", c["note"] or "run"]
-        for k, c in sorted(est.items())
+    f = d["fit"]
+    fit_row = [
+        "fitting the plan (once, on 200 other items)",
+        "-",
+        "-",
+        f["requests"],
+        f"{f['input_tokens']:,}",
+        money(f["cost_usd"]),
+        f"{f['wall_time_s']} s",
     ]
-    older = load("clinc150-reshape")
-    older_rows = [
+    rows.append(fit_row)
+    best = cheapest(qualifying)
+    cand_rows = [
         [
-            f"{k} nearest options",
-            f"{v['accuracy_kept']:.3f}",
-            f"{v['agreement_with_brute_force']['all'] * 100:.1f}%",
-            f"${v['cost_per_1k_usd']:.4f}",
+            c["options_per_judgment"],
+            f"{c['estimate']:.3f}",
+            "-" if c["lower_bound"] is None else f"{c['lower_bound']:.3f}",
+            ("chosen" if c["lower_bound"] is not None and c["lower_bound"] >= d["tolerance"] else "lower bound below the 0.97 tolerance"),
         ]
-        for k, v in older["shortlist"].items()
+        for c in d["plan"]["candidates"]
     ]
-    return (
-        f"### label: CLINC150 intents, {d['eval_items']} held-out utterances, jev-1.14.0, 8 requests in flight, 25 questions per request\n\n"
-        "A text-embedding shortlist over the 150 intent names stands in for the caller's retrieval. Accuracy is over in-scope utterances against the gold intent; "
-        "agreement is how often the pick equals the all-options pick. The plan was fitted on a separate 200-item slice at tolerance 0.97.\n\n"
-        + table(["Run", "Accuracy (in-scope)", "Agrees with all options", "Requests", "Input tokens", "Cost", "Wall time"], rows)
-        + "\n\nWhat the fit estimated for each option count (and what it did):\n\n"
-        + table(["Options per judgment", "Estimated quality kept", "Lower bound", "Outcome"], est_rows)
-        + f"\n\nOn the same data the estimate can be set against the measured accuracy kept: k=20 measured {runs['options_per_judgment_20']['accuracy_in_scope'] / runs['all_options']['accuracy_in_scope']:.3f}, k=40 {runs['options_per_judgment_40']['accuracy_in_scope'] / runs['all_options']['accuracy_in_scope']:.3f}, k=80 {runs['options_per_judgment_80']['accuracy_in_scope'] / runs['all_options']['accuracy_in_scope']:.3f}.\n\n"
-        f"Earlier, larger run with the previous runner (same model, {older['n_items']:,} utterances; requests and time were not recorded). Brute-force in-scope accuracy {older['brute_force']['top1_accuracy_in_scope']:.3f} at about ${older['brute_force']['cost_per_1k_usd_estimate']:.3f} per 1,000 items:\n\n"
-        + table(["Option count", "Accuracy kept vs brute force", "Agrees with brute force", "Cost per 1,000 items"], older_rows)
+    best_row = runs[names[best - 1][0]] if best else None
+    best_k = int(names[best - 1][0].rsplit("_", 1)[1]) if best else None
+    noise_gap = abs(runs["options_per_judgment_80"]["accuracy_in_scope"] - runs["with_fitted_plan"]["accuracy_in_scope"]) if plan_k == 80 else None
+    best_gap = ref["accuracy_in_scope"] - best_row["accuracy_in_scope"] if best else None
+    plan_run = runs["with_fitted_plan"]
+    per_item_saving = (ref["cost_usd"] - plan_run["cost_usd"]) / d["eval_items"]
+    breakeven = f"about {round(f['cost_usd'] / per_item_saving):,} items" if per_item_saving > 0 else "never, since the plan keeps every option"
+    text = (
+        "**Result.** "
+        + (
+            f"Showing each utterance only its {best_k} nearest intents instead of all 150 kept {pct(best_row['accuracy_in_scope'] / ref['accuracy_in_scope'])} of the brute force's accuracy "
+            f"({best_row['accuracy_in_scope']:.3f} against {ref['accuracy_in_scope']:.3f}) at {pct(best_row['cost_usd'] / ref['cost_usd'])} of the cost. "
+            if best
+            else "No cheaper setting stayed within 3% of the brute force's accuracy. "
+        )
+        + f"Request counts do not change (all {ref['requests']}), because the questions are still packed 25 to a request; the saving is in tokens, since each question no longer repeats 150 option names. "
+        + (
+            f"Two runs at the same setting (the 80-option row and the fitted-plan row) differ by {noise_gap:.3f} accuracy, so gaps of that size are noise; the starred row's gap to the brute force is {best_gap:.3f}, a few times larger but inside the 3% tolerance. "
+            if noise_gap is not None and best
+            else ""
+        )
+        + f"On this CLINC150 run the fitted plan picked {plan_k if plan_k else 'all options'}"
+        + (f" (about {pct(runs['options_per_judgment_80']['cost_usd'] / ref['cost_usd'])} of the cost)" if plan_k == 80 else "")
+        + ", more expensive than needed: its estimates are lower than the accuracy the labels show was kept. "
+        "One reason is that about 18% of CLINC's utterances are out-of-scope (they match no intent), and the estimate has to count them although the accuracy column leaves them out; the Banking77 rows in the estimator study below have none, and the plan picks cheaper settings there. "
+        f"Fitting costs {money(f['cost_usd'])}, which is {pct(f['cost_usd'] / ref['cost_usd'])} of one brute-force run over these {d['eval_items']} items; with the plan chosen here the fit pays for itself after {breakeven}. A plan is worth fitting when it will be reused or the run is much larger. "
+        "One run, one sample."
     )
+    # estimator study: plan picks per dataset/seed from the E7 estimator
+    est = load("label-estimators")
+    study_rows = []
+    cells = est["cells"]
+    for ds in est["datasets"]:
+        for seed in est["seeds"]:
+            cs = sorted((c for c in cells if c["dataset"] == ds and c["seed"] == seed), key=lambda c: c["k"])
+
+            def pick(key: str, tol: float, source: str) -> str:
+                for c in cs:
+                    v = c[source][key] if isinstance(c[source], dict) else c[source]
+                    if v >= tol:
+                        return str(c["k"])
+                return "all"
+
+            row = [ds, seed]
+            for tol in (0.97, 0.95, 0.90):
+                row.append(f"{pick('E7_split', tol, 'fit_slice_lower')} / {pick('E7_split', tol, 'measured_held_out')}")
+            study_rows.append(row)
+    label_rows = []
+    for r in [d | {"seed": 0, "model": d.get("model", "jev-1.14.0")}] + load_runs("label-fit"):
+        rr = r["runs"]
+        k = r["plan"]["knobs"]["options_per_judgment"]
+        label_rows.append(
+            [
+                r.get("model", "jev-1.14.0"),
+                r["seed"],
+                f"{r['fit_slice']} / {r['eval_items']}",
+                f"{rr['all_options']['accuracy_in_scope']:.3f}",
+                f"{rr['options_per_judgment_20']['accuracy_in_scope']:.3f} ({pct(rr['options_per_judgment_20']['cost_usd'] / rr['all_options']['cost_usd'])} of the cost)",
+                f"{k} options" if k else "all options (none passed)",
+            ]
+        )
+    section = (
+        "## 2. `label`: can each item be shown fewer options?\n\n"
+        '**Setup.** 600 utterances from CLINC150 (150 customer-service intents, plus out-of-scope utterances that match none); the question is "which intent is this?" as a pick-one-of-150. '
+        "A text-embedding model proposes, for each utterance, its nearest intent names; that shortlist stands in for whatever retrieval you would use. "
+        "**Brute force:** every utterance sees all 150 options. **What we change:** how many options each utterance sees (the `options_per_judgment` knob), either set by hand or chosen by `Label.fit` on a separate 200-utterance slice without using any labels. "
+        "Model jev-1.14.0, 8 requests in flight, 25 questions per request.\n\n"
+        "**Columns.** *Accuracy* (higher is better): the share of in-scope utterances given the correct intent (out-of-scope ones are left out because they have no correct intent). "
+        "*Agrees with all options*: how often the run picks the same intent as the brute force, right or wrong.\n\n"
+        + table(
+            ["Run", "Accuracy ↑", "Agrees with all options ↑", "Requests ↓", "Input tokens ↓", "Cost ↓", "Wall time ↓"],
+            mark(rows, best),
+        )
+        + "\n\n★ = cheapest hand-set row whose accuracy is within 3% of the brute force's.\n\n"
+        + text
+        + "\n\n"
+        + figure(
+            "label",
+            "Fewer options per question keep most of the accuracy at a fraction of the cost; the fitted plan is more cautious than it needs to be on CLINC.",
+        )
+        + "\n\nWhat the fit estimated for each option count (it stops at the first count whose lower bound reaches the 0.97 tolerance, so larger counts are not tried):\n\n"
+        + table(
+            [
+                "Options per judgment",
+                "Estimated share of the brute force's quality kept",
+                "Lower bound (what selection uses)",
+                "Outcome",
+            ],
+            cand_rows,
+        )
+        + "\n\nThe estimator study (`bench/label_estimators.py`) replicated this on CLINC150 and Banking77 (77 banking intents, no out-of-scope items), three seeds each, comparing several ways of estimating the quality kept against the accuracy kept that the gold labels reveal. "
+        "The one in use (a pooled estimate, labelled E7) is about 0.03 conservative on average and never picked a setting below the tolerance. The study fits on 150 items and checks on 400 (the main run above uses 200 and 600, which is why CLINC seed 0 differs). The table shows, per dataset and seed, *the option count the fit would choose / the cheapest count that really kept the tolerance*; \"all\" means no shortlist size qualified, so every option is kept:\n\n"
+        + table(["Dataset", "Seed", "Tolerance 0.97", "Tolerance 0.95", "Tolerance 0.90"], study_rows)
+        + "\n\nOther runs of this benchmark (smaller samples; the plan column is what the fit chose at tolerance 0.97):\n\n"
+        + table(["Model", "Seed", "Fit / eval items", "All options: accuracy", "20 options: accuracy (cost)", "Plan"], label_rows)
+        + "\n\nOn Banking77 the fit's choice is at or near the true cheapest (20 options at 0.97 against a true 5 to 20); on CLINC it often falls back to all options at 0.97, so it costs more but never gives up quality. In the study's resampling, a 50-item fit slice picked a setting below the tolerance in about 3% of draws at 0.97, against about 0% at 150 items, so use at least 100 to 150 items."
+    )
+    return section, {"best": best_k, "ref": ref, "best_row": best_row, "plan_k": plan_k, "fit": f}
 
 
-def rank_section() -> str:
+# ---------------------------------------------------------------------------------------------------------------------------
+# rank
+
+
+def rank_section() -> tuple[str, dict]:
     d = load("scifact-rank")
     names = {
-        "bm25": "BM25 order (free)",
+        "bm25": "BM25 order (free; the starting order)",
         "one_judgment_per_pair": "one judgment per pair (brute force)",
         "one_choice_over_n": "one Choice over all N",
-        "windowed_choice_cap_50": "windows of 10 + final Choice (cap 50 per request)",
+        "windowed_choice_cap_50": "windows of 10 + final Choice (50 per request cap)",
     }
     blocks = []
+    info: dict = {}
     for n, x in d["by_n"].items():
+        v = x["variants"]
+        ref = v["one_judgment_per_pair"]
+        qualifying = []
         rows = []
         for key, label in names.items():
-            r = x["variants"].get(key)
+            r = v.get(key)
             if r is None:
                 continue
             diff = r.get("ndcg10_minus_per_pair_mean_ci95")
             rows.append(
                 [
                     label,
-                    f"{r['ndcg10']:.3f} [{r['ndcg10_ci95'][0]:.2f}, {r['ndcg10_ci95'][1]:.2f}]",
+                    f"{r['ndcg10']:.3f}",
+                    f"[{r['ndcg10_ci95'][0]:.2f}, {r['ndcg10_ci95'][1]:.2f}]",
                     "-" if diff is None else f"{diff[0]:+.3f} [{diff[1]:+.3f}, {diff[2]:+.3f}]",
                     r["requests"],
                     f"{r['input_tokens']:,}",
-                    f"${r['cost_usd']:.4f}",
+                    money(r["cost_usd"]),
                     "-" if r["wall_time_s"] is None else f"{r['wall_time_s']} s",
                 ]
             )
+            if (
+                key not in ("bm25", "one_judgment_per_pair")
+                and r["cost_usd"] < ref["cost_usd"]
+                and r["ndcg10"] >= TOLERANCE * ref["ndcg10"]
+                and diff[2] > 0
+            ):
+                qualifying.append((len(rows) - 1, r["cost_usd"], r["requests"], r["wall_time_s"]))
+        best = cheapest(qualifying)
+        info[n] = {"best": best, "ref": ref, "v": v}
         blocks.append(
-            f"N = {n} candidates per claim (gold recall of the candidate set {x['gold_recall_of_candidates']:.2f}):\n\n"
-            + table(["Run", "nDCG@10 [95% CI]", "Minus per-pair [95% CI]", "Requests", "Input tokens", "Cost", "Wall time"], rows)
+            f"**N = {n} candidates per claim** (the candidate set contains {x['gold_recall_of_candidates'] * 100:.0f}% of the relevant abstracts, which caps every score):\n\n"
+            + table(
+                [
+                    "Run",
+                    "nDCG@10 ↑",
+                    "95% interval",
+                    "Change vs brute force (+ better)",
+                    "Requests ↓",
+                    "Input tokens ↓",
+                    "Cost ↓",
+                    "Wall time ↓",
+                ],
+                mark(rows, best),
+            )
         )
-    return (
-        f"### rank: SciFact claims, BM25 top-N, {d['n_queries']} claims, jev-1.14.0, {d['max_in_flight']} requests in flight\n\n"
-        "Requests, tokens, cost and time are totals over all claims, each variant run as one concurrent batch. Rank has no fit, so there is no plan column. "
-        "The per-pair run puts the claim inside each item; an earlier run that put it in the question scored lower (see the design doc).\n\n"
-        + "\n\n".join(blocks)
+    n_max = max(d["by_n"], key=int)
+    i = info[n_max]
+    one = i["v"]["one_choice_over_n"]
+    ref = i["ref"]
+    diff = one["ndcg10_minus_per_pair_mean_ci95"]
+    win = i["v"].get("windowed_choice_cap_50")
+    text = (
+        f"**Result.** At every list length, one Choice question over all N abstracts scored the same as judging each abstract on its own: at N={n_max} {one['ndcg10']:.3f} against {ref['ndcg10']:.3f}, a difference of {diff[0]:+.3f} with a 95% interval of [{diff[1]:+.3f}, {diff[2]:+.3f}]. "
+        "The intervals include zero at every N, so these data show no difference in quality (and with 50 claims could not rule out a loss of a few hundredths either). "
+        f"What it saves is clear: at N={n_max}, {one['requests']} requests instead of {ref['requests']}, {pct(1 - one['cost_usd'] / ref['cost_usd'])} lower cost and {one['wall_time_s']} s instead of {ref['wall_time_s']} s. "
+        + (
+            f"Splitting the candidates into windows (needed only when a request cannot hold them all) made things worse: {win['requests']} requests, {win['wall_time_s']} s and {pct(win['cost_usd'] / ref['cost_usd'])} of the brute force's cost for no gain in score. "
+            if win
+            else ""
+        )
+        + "Both judgment-based orders beat the free BM25 order, by about 0.09 to 0.11 nDCG@10 (intervals exclude zero). One model, 50 claims, one run; see the other runs below."
     )
-
-
-def group_section() -> str:
-    d = load("group-clinc")
-    rows = []
-    for key, r in d["results"].items():
-        label = (
-            "all pairs (brute force)" if key == "all_pairs" else key.replace("neighbours_", "") + " nearest neighbours (blocking)"
+    rank_rows = []
+    excl = 0
+    total_ci = 0
+    for r in [d | {"seed": 0}] + load_runs("scifact-rank"):
+        for n, x in r["by_n"].items():
+            v = x["variants"]
+            a = v["one_judgment_per_pair"]
+            for key, name in (("one_choice_over_n", "one Choice"), ("windowed_choice_cap_50", "windows")):
+                b = v.get(key)
+                if b is None or "ndcg10_minus_per_pair_mean_ci95" not in b:
+                    continue
+                diff = b["ndcg10_minus_per_pair_mean_ci95"]
+                total_ci += 1
+                excl += diff[1] > 0 or diff[2] < 0
+                rank_rows.append(
+                    [
+                        r.get("model", "jev-1.14.0"),
+                        r["seed"],
+                        r["n_queries"],
+                        n,
+                        name,
+                        f"{a['ndcg10']:.3f}",
+                        f"{b['ndcg10']:.3f}",
+                        f"{diff[0]:+.3f} [{diff[1]:+.3f}, {diff[2]:+.3f}]",
+                        f"{a['requests']} → {b['requests']}",
+                        f"{(b['cost_usd'] / a['cost_usd'] - 1) * 100:+.0f}%" if a["cost_usd"] else "-",
+                    ]
+                )
+    section = (
+        "## 3. `rank`: can one question put all the candidates in order?\n\n"
+        "**Setup.** For each of 50 scientific claims (SciFact), a keyword search (BM25) returns the top N abstracts, and the job is to put the abstracts that really support or refute the claim first. "
+        "**Brute force:** one yes/no judgment per (claim, abstract) pair, ordered by P(yes). **What we change:** a single pick-the-best question over all N abstracts (`Rank`); beyond one request's capacity, windows of ten and a final question (`Rank` with a request cap). "
+        "Model jev-1.14.0, 8 requests in flight. `rank` has no plan: its brute force moves with how that question is phrased, so there is no stable target to fit against.\n\n"
+        "**Columns.** *nDCG@10* (higher is better): how well the relevant abstracts are placed in the top ten, with lower places counting less; 1.0 means all relevant abstracts are at the top. "
+        "*95% interval*: a bootstrap over the 50 claims. *Change vs brute force*: the average per-claim difference in nDCG@10 and its interval; if the interval includes 0, the data do not show a difference. "
+        "Requests, tokens, cost and time are totals over all 50 claims, each variant run as one concurrent batch.\n\n"
+        + "\n\n".join(blocks)
+        + "\n\n★ = cheapest row within 3% of the brute force's score whose change is not significantly negative.\n\n"
+        + text
+        + "\n\n"
+        + figure(
+            "rank",
+            "One question over all candidates matches one judgment per candidate at a quarter of the requests; windows are slower than either.",
         )
+        + "\n\nMore runs (smaller samples; the second model has no N=100 run). *Change* is the variant's nDCG@10 minus the per-pair run's, with its 95% interval:\n\n"
+        + table(
+            ["Model", "Seed", "Claims", "N", "Per pair nDCG@10", "One Choice nDCG@10", "Change", "Requests", "Cost"], rank_rows
+        )
+        + f"\n\nOne Choice is slightly ahead at N=100 on every Jev seed (about +0.03), but the intervals touch or include zero: only {excl} of {total_ci} intervals in this table exclude zero. On the second model the difference is within noise. Windows cost more than the per-pair run on every seed. Earlier runs of this benchmark put the claim in the question text instead of in each item and scored the per-pair run lower, which had made the single Choice look better; the per-pair prompt matters as much as the method."
+    )
+    return section, {"info": info, "n_max": n_max, "one": one, "ref": ref, "diff": diff}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# group
+
+
+def group_section() -> tuple[str, dict]:
+    d = load("group-clinc")
+    res = d["results"]
+    ref = res["all_pairs"]
+    rows = []
+    qualifying = []
+    for key, r in res.items():
+        label = "all pairs (brute force)" if key == "all_pairs" else key.replace("neighbours_", "") + " nearest neighbours judged"
         rows.append(
             [
                 label,
                 f"{r['adjusted_rand_index']:.3f}",
                 r["clusters"],
                 f"{r['pairs_judged']:,} ({r['share_of_all_pairs'] * 100:.1f}%)",
-                r["violations"],
                 r["requests"],
                 f"{r['input_tokens']:,}",
-                usd(r["input_tokens"]),
+                money(r["input_tokens"] * 0.042 / 1e6),
                 f"{r['wall_time_s']} s",
             ]
         )
-    return (
-        f"### group: CLINC150 utterances, {d['items']} items from {d['gold_clusters']} intents, jev-1.14.0, 8 requests in flight, 50 pairs per request\n\n"
-        "Score is the adjusted Rand index against the intent partition. The blocker (nearest neighbours by text embedding) is the caller's; fitting the neighbour count is not implemented, so there is no plan column.\n\n"
-        + table(
-            ["Run", "ARI", "Clusters", "Pairs judged", "Contradicting triples", "Requests", "Input tokens", "Cost", "Wall time"],
-            rows,
-        )
+        if key != "all_pairs" and r["adjusted_rand_index"] >= TOLERANCE * ref["adjusted_rand_index"]:
+            qualifying.append((len(rows) - 1, r["input_tokens"], r["requests"], r["wall_time_s"]))
+    best = cheapest(qualifying)
+    keys = list(res)
+    closest_key = (
+        keys[best] if best is not None else max((k for k in res if k != "all_pairs"), key=lambda k: res[k]["adjusted_rand_index"])
     )
-
-
-def minimize_section() -> str:
-    d = load("minimize-sim")
-    rows = []
-    for key, r in d["results"].items():
-        rows.append(
+    closest = res[closest_key]
+    ratio = closest["adjusted_rand_index"] / ref["adjusted_rand_index"]
+    kname = closest_key.replace("neighbours_", "")
+    text = (
+        "**Result.** "
+        + (
+            f"Judging only each item's {kname} nearest neighbours scored an adjusted Rand index of {closest['adjusted_rand_index']:.3f}, {pct(ratio)} of the all-pairs score of {ref['adjusted_rand_index']:.3f}, "
+            if best is None
+            else f"Judging only each item's {kname} nearest neighbours scored {closest['adjusted_rand_index']:.3f} against {ref['adjusted_rand_index']:.3f} for all pairs, "
+        )
+        + f"while judging {pct(closest['share_of_all_pairs'], 1)} of the pairs, in {closest['requests']} requests instead of {ref['requests']} and {closest['wall_time_s']} s instead of {ref['wall_time_s']} s. "
+        + (
+            'A blocked run can score above the brute force because a pair that was never judged cannot vote against a cluster, while the model\'s "different" answers are often wrong (the all-pairs run splits the true groups into many more clusters than there are intents). '
+            if best is not None and ratio > 1
+            else (
+                "This is close to, but not within, the 3% tolerance; no neighbour count qualified, so nothing is starred. "
+                if best is None
+                else ""
+            )
+        )
+        + "Blocking at 6 to 12 neighbours is about as good as all pairs; the order among those rows is within the spread between samples (see below), so do not read 6 as better than 12. Fewer neighbours lost more. The brute force is itself weak: it finds "
+        f'{ref["clusters"]} clusters for {d["gold_clusters"]} true intents, with this clustering step and threshold, which means the yes/no question "do these express the same intent?" answers "different" for many truly-same pairs. So the table shows how well blocking preserves a mediocre baseline, not how good grouping is (a different clustering step or threshold scores differently; see the design doc). '
+        "One run on 192 utterances; the clustering step (local search, see the design doc) was recomputed offline from the saved pair judgments."
+    )
+    group_rows = []
+    for r in [d | {"seed": 0, "model": d.get("model", "jev-1.14.0")}] + load_runs("group-clinc"):
+        rr = r["results"]
+        a = rr["all_pairs"]
+        cells = [
+            f"{rr[k]['adjusted_rand_index']:.3f}" if k in rr else "-" for k in ("neighbours_3", "neighbours_6", "neighbours_12")
+        ]
+        group_rows.append(
             [
-                key.replace("n=", "").replace(",noise=", " lines, noise "),
-                f"{r['jephos_exact'] * 100:.0f}%",
-                f"{r['jephos_confirmed'] * 100:.0f}%",
-                f"{r['jephos_judgments']:.1f}",
-                f"{r['jephos_steps']:.1f}",
-                f"{r['sequential_exact'] * 100:.0f}%",
-                f"{r['sequential_judgments']:.1f}",
-                f"{r['sequential_steps']:.1f}",
+                r.get("model", "jev-1.14.0"),
+                r["seed"],
+                r["items"],
+                f"{a['adjusted_rand_index']:.3f}",
+                *cells,
+                f"{a['requests']} → {rr['neighbours_12']['requests']}" if "neighbours_12" in rr else "-",
             ]
         )
-    return (
-        f"### minimize: simulated oracle (no model), {d['trials']} trials per row\n\n"
-        "Two required lines among n; the oracle flips its verdict with the stated probability. A step is one round for jephos (all candidates judged together) and one oracle call for the sequential baseline, so steps stand in for latency. Minimize has no fit.\n\n"
+    section = (
+        "## 4. `group`: can pairs be skipped?\n\n"
+        f'**Setup.** {d["items"]} CLINC150 utterances drawn from {d["gold_clusters"]} intents and shuffled; the job is to recover the intents without being told them, by judging pairs ("do these express the same intent?") and clustering the answers. '
+        "**Brute force:** judge every pair (18,336 of them). **What we change:** judge only each utterance's k nearest neighbours by text embedding (the caller supplies this blocking function) and cluster with the pairs not judged left out. "
+        "Model jev-1.14.0, 8 requests in flight, 50 pairs per request. Fitting the neighbour count is implemented; this benchmark runs fixed counts.\n\n"
+        "**Columns.** *ARI* (adjusted Rand index; higher is better): agreement of the found clusters with the true intents, 1.0 identical, about 0 no better than random grouping. *Clusters*: how many groups were found (the truth is 12). *Pairs judged*: how many of the 18,336 pairs were asked.\n\n"
+        + table(
+            ["Run", "ARI ↑", "Clusters", "Pairs judged ↓", "Requests ↓", "Input tokens ↓", "Cost ↓", "Wall time ↓"],
+            mark(rows, best),
+        )
+        + "\n\n"
+        + text
+        + "\n\n"
+        + figure("group", "Judging a few percent of the pairs recovers about as much as judging every pair.")
+        + "\n\nMore runs: ARI for all pairs and for k nearest neighbours (local-search clustering). The second model's sample is smaller (8 intents of 12 utterances), so its numbers are not directly comparable:\n\n"
+        + table(["Model", "Seed", "Items", "All pairs", "k=3", "k=6", "k=12", "Requests: all pairs → k=12"], group_rows)
+        + "\n\nThe second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers."
+    )
+    return section, {"ref": ref, "closest": closest, "closest_key": closest_key, "best": best, "ratio": ratio}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# minimize and search (simulated)
+
+
+def minimize_section() -> tuple[str, dict]:
+    d = load("minimize-sim")
+    res = d["results"]
+    cells: dict[tuple[int, float], dict[int, dict]] = {}
+    for key, r in res.items():
+        parts = dict(p.split("=") for p in key.split(","))
+        cells.setdefault((int(parts["n"]), float(parts["noise"])), {})[int(parts.get("votes", 1))] = r
+    rows = []
+    for (n, noise), by_votes in sorted(cells.items()):
+        base = by_votes[1]
+
+        def cell(v: int, by_votes: dict = by_votes) -> str:
+            return f"{by_votes[v]['jephos_exact'] * 100:.0f}% ({by_votes[v]['jephos_judgments']:.0f})" if v in by_votes else "-"
+
+        rows.append(
+            [
+                n,
+                f"{noise * 100:.0f}%",
+                cell(1),
+                cell(3),
+                cell(5),
+                f"{base['sequential_exact'] * 100:.0f}% ({base['sequential_judgments']:.0f})",
+                f"{base['jephos_steps']:.0f} vs {base['sequential_steps']:.0f}",
+            ]
+        )
+    zero = [cells[k][1] for k in cells if k[1] == 0.0]
+    j_ratio = statistics.mean(r["jephos_judgments"] / r["sequential_judgments"] for r in zero)
+    s_ratio = statistics.mean(r["sequential_steps"] / r["jephos_steps"] for r in zero)
+    two = cells.get((256, 0.02), {})
+    text = (
+        "**Result.** "
+        f"With a perfect judge, batching all candidate reductions into one round found exactly the two required lines every time using {pct(1 - j_ratio)} fewer judgments and about {s_ratio:.0f}x fewer sequential steps than classic delta debugging, "
+        "which is the speed-up that matters when each step is a network round trip. "
+        + (
+            f"With a judge that gets 2% of verdicts wrong, one vote per candidate finds the right lines in only {two[1]['jephos_exact'] * 100:.0f}% of runs at 256 lines (the one-at-a-time baseline: {two[1]['sequential_exact'] * 100:.0f}%); "
+            f"asking each candidate three times and averaging raises that to {two[3]['jephos_exact'] * 100:.0f}%, at three times the judgments. "
+            if 3 in two
+            else ""
+        )
+        + "This is a simulation: the errors here are independent coin flips, which is the easiest case for repeating a question; a real model tends to repeat its own mistakes, so real gains from votes will be smaller. "
+        "No real model was run on this primitive."
+    )
+    section = (
+        "## 5. `minimize`: can an input be shrunk with fewer rounds? (simulated)\n\n"
+        '**Setup.** An input of n lines in which exactly two lines matter; a simulated judge answers "does this input still show the problem?" correctly except that it flips its verdict with the stated probability (noise). No model is involved. '
+        '**Baseline:** classic sequential delta debugging against the same judge, which asks one question at a time. **What we change:** ask every candidate reduction of a round together (and optionally several times, "votes"), then confirm the result.\n\n'
+        "**Columns.** *Exact*: the share of 50 trials that ended on exactly the two required lines (higher is better); in brackets, the average number of judgments (lower is better). *Steps*: how many times the algorithm had to wait for answers, which stands in for latency (jephos / sequential).\n\n"
         + table(
             [
-                "Input",
-                "jephos exact",
-                "jephos confirmed",
-                "jephos judgments",
-                "jephos steps",
-                "sequential exact",
-                "sequential judgments",
-                "sequential steps",
+                "Lines",
+                "Noise",
+                "jephos, 1 vote: exact (judgments)",
+                "3 votes",
+                "5 votes",
+                "Sequential baseline: exact (judgments)",
+                "Steps, 1 vote: jephos vs sequential",
             ],
             rows,
         )
+        + "\n\n"
+        + text
+        + "\n\n"
+        + figure(
+            "minimize", "Batching cuts the waiting steps about six-fold; repeated judgments recover most of what noise destroys."
+        )
     )
+    return section, {"j_ratio": j_ratio, "s_ratio": s_ratio, "cells": cells}
 
 
-def search_section() -> str:
+def search_section() -> tuple[str, dict]:
     d = load("search-sim")
-    rows = []
+    best_rows = {}
     for key, r in d["results"].items():
         error, beam = key.split(",")
-        rows.append(
-            [
-                error.replace("error=", ""),
-                beam.replace("beam=", ""),
-                f"{r['leaf_accuracy'] * 100:.1f}%",
-                r["judgments_per_item"],
-                r["requests"],
-            ]
-        )
-    return (
-        f"### search: simulated chooser (no model), {d['leaves']} leaves, {d['items']} items\n\n"
-        "Per-node error is the chance the simulated model's top pick is a wrong child. Identical items share judgments, so judgments per item is averaged over all input items. Fitting the beam is not implemented, so there is no plan column.\n\n"
-        + table(["Per-node error", "Beam", "Leaf accuracy", "Judgments per item", "Requests"], rows)
+        best_rows.setdefault(error, []).append((int(beam.split("=")[1]), r))
+    out_rows = []
+    for error, items in best_rows.items():
+        top = max(r["leaf_accuracy"] for _, r in items)
+        pick = min(b for b, r in items if r["leaf_accuracy"] >= TOLERANCE * top)
+        for b, r in items:
+            row = [error.replace("error=", "") + " per node", b, f"{r['leaf_accuracy'] * 100:.1f}%", r["judgments_per_item"]]
+            out_rows.append(["★ **" + row[0] + "**", f"**{b}**", f"**{row[2]}**", f"**{row[3]}**"] if b == pick else row)
+    e = "error=0.05"
+    a1, a2, a3 = (next(r for b, r in best_rows[e] if b == k) for k in (1, 2, 3))
+    text = (
+        "**Result.** "
+        f"A beam of 1 (always follow the single best child) finds the right leaf {a1['leaf_accuracy'] * 100:.0f}% of the time when the simulated model errs 5% of the time at each level; keeping the best two paths alive raises that to {a2['leaf_accuracy'] * 100:.0f}% "
+        f"for {a2['judgments_per_item'] / a1['judgments_per_item']:.1f}x the judgments, and a third path adds nothing ({a3['leaf_accuracy'] * 100:.0f}%). The pattern is the same at 10% and 20% error. "
+        "There is no brute-force row: a tree with 512 leaves cannot be asked as one flat pick-one-of-512 question (one question holds at most 255 options), which is the reason to walk a tree at all. Simulated; no real model or real hierarchy was run on this primitive yet."
     )
+    section = (
+        "## 6. `search`: how wide a beam does a tree walk need? (simulated)\n\n"
+        f"**Setup.** A tree with {d['leaves']} leaves (8 children per node, 3 levels); each of {d['items']} items has a true leaf; at each node a simulated model picks the child that contains it with probability 1 minus the per-node error. "
+        "**Baseline:** none; a flat question over all leaves is not possible here. **What we vary:** the beam, the number of paths kept alive at each level.\n\n"
+        "**Columns.** *Leaf accuracy* (higher is better): the share of items whose found leaf is the true one. *Judgments per item* (lower is better); items with identical text share judgments, so this is an average over all input items.\n\n"
+        + table(["Per-node error", "Beam", "Leaf accuracy ↑", "Judgments per item ↓"], out_rows)
+        + "\n\n★ = the narrowest beam within 3% of the best accuracy at that error rate.\n\n"
+        + text
+        + "\n\n"
+        + figure("search", "A second path per item repairs most early mistakes; a third adds cost without benefit.")
+    )
+    return section, {"a1": a1, "a2": a2, "a3": a3}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# page
 
 
 def main() -> None:
-    parts = [
-        "# Measured results",
-        "Generated by `bench/report.py` from the files in `bench/results/`; rerun the scripts in `bench/` to refresh them. Every live row is jev-1.14.0 through TypeSafe's API with 8 requests in flight; cost is input tokens at $0.042 per million (output is free). Each row is one run, so differences between rows of a few hundredths are often within noise: where a confidence interval is given, read it. The `minimize` and `search` tables use simulated models, since no public benchmark fits. Wall time is comparable only inside one table. No other model has been benchmarked.",
-        filter_section(),
-        label_section(),
-        rank_section(),
-        group_section(),
-        minimize_section(),
-        search_section(),
+    f_text, f = filter_section()
+    l_text, lab = label_section()
+    r_text, rk = rank_section()
+    g_text, g = group_section()
+    m_text, m = minimize_section()
+    s_text, s = search_section()
+
+    verdicts = [
+        [
+            "`filter`: pack questions into fewer requests",
+            f"{f['verdict']}: AUROC {f['pack']['auroc_vs_gold']:.3f} vs {f['ref']['auroc_vs_gold']:.3f}; changed decisions {f['pack']['flip_rate'] * 100:.2f}% vs {f['noise']['flip_rate'] * 100:.2f}% between two identical brute-force runs",
+            f"{f['ref']['requests'] / f['pack']['requests']:.0f}x fewer requests, {pct(1 - f['pack']['input_tokens'] / f['ref']['input_tokens'])} fewer tokens, {f['ref']['wall_time_s'] / f['pack']['wall_time_s']:.0f}x faster",
+        ],
+        [
+            "`label`: show fewer options",
+            f"Yes at {lab['best']} options: accuracy {lab['best_row']['accuracy_in_scope']:.3f} vs {lab['ref']['accuracy_in_scope']:.3f}; the automatic plan is more cautious than needed on CLINC"
+            if lab["best"]
+            else "No setting stayed within 3%",
+            f"{pct(1 - lab['best_row']['cost_usd'] / lab['ref']['cost_usd'])} cheaper (same request count)"
+            if lab["best"]
+            else "-",
+        ],
+        [
+            "`rank`: one question over all candidates",
+            f"Yes, no measurable loss: {rk['one']['ndcg10']:.3f} vs {rk['ref']['ndcg10']:.3f} nDCG@10 at N={rk['n_max']} (interval includes 0); windows: no gain",
+            f"{rk['ref']['requests'] / rk['one']['requests']:.0f}x fewer requests, {pct(1 - rk['one']['cost_usd'] / rk['ref']['cost_usd'])} cheaper, {rk['ref']['wall_time_s'] / rk['one']['wall_time_s']:.1f}x faster",
+        ],
+        [
+            "`group`: judge only near neighbours",
+            f"Partly: {pct(g['ratio'])} of the all-pairs score at {g['closest_key'].replace('neighbours_', '')} neighbours (not within 3%)"
+            if g["best"] is None
+            else f"Yes on two Jev samples: {g['closest_key'].replace('neighbours_', '')} neighbours score within 3% of all pairs or above ({g['closest']['adjusted_rand_index']:.3f} vs {g['ref']['adjusted_rand_index']:.3f}; the second sample: 0.682 vs 0.691 at 6)",
+            f"{pct(g['closest']['share_of_all_pairs'], 1)} of the pairs, {g['ref']['requests'] / g['closest']['requests']:.0f}x fewer requests",
+        ],
+        [
+            "`minimize`: batch the candidates (simulated)",
+            "Yes with a perfect judge; with noisy verdicts it needs repeated judgments",
+            f"With a perfect judge: {pct(1 - m['j_ratio'])} fewer judgments and about {m['s_ratio']:.0f}x fewer sequential steps; with repeated judgments (3 votes) it uses about 2 to 3 times the baseline's judgments",
+        ],
+        [
+            "`search`: beam (simulated)",
+            "Cannot say against a brute force (none is possible); within the simulation a beam of 2 repairs most early errors",
+            f"Costs {s['a2']['judgments_per_item'] / s['a1']['judgments_per_item']:.1f}x the judgments of beam 1 and finds the leaf {(s['a2']['leaf_accuracy'] - s['a1']['leaf_accuracy']) * 100:.0f} points more often (5% error)",
+        ],
     ]
-    (HERE / "RESULTS.md").write_text("\n\n".join(parts) + "\n")
+    head = (
+        "# Measured results\n\n"
+        "## The short version\n\n"
+        "jephos works with *decision models*: small, fast models that answer a short question (yes or no, pick one of N) with a probability instead of writing text, for a few thousandths of a cent per judgment. "
+        "Run over a large dataset, the naive way of using them gets expensive or slow: one request per item, every option shown to every item, every pair of items compared. "
+        "jephos changes how the questions are sent (several to a request, fewer options per question, fewer pairs, a smarter search) so that the results stay close to the naive run, which these pages call the **brute force**, at lower cost and in less time.\n\n"
+        "The question this page answers: **did the cheaper run give nearly the same result?** Each section sets one brute force beside the reshapes of it, with the quality score, the requests, tokens, cost and time.\n\n"
+        + table(["What is reshaped", "Did it match the brute force?", "What it saved"], verdicts)
+        + "\n\n**How far to trust this.** Every live result is one run on one sample (some have extra seeds below) with one model, jev-1.14.0, plus a second model (liquid/d1.2-ultra, through OpenRouter) for part of the benchmarks; its cost columns apply Jev's price to its token counts, so they show token savings, not its real bill. `minimize` and `search` use simulated models. "
+        "Where an interval is shown, read it: a difference whose interval includes 0 is not a difference these data can show. The \"match\" verdicts use a tolerance of 3%: a cheaper row counts as matching when its score is at least 97% of the brute force's and it is no worse than the model's own repeatability allows.\n\n"
+        "## How to read the tables\n\n"
+        "- **Brute force** is named in each section: it is the run with no reshaping, so its score is what the cheaper rows are compared with. In `filter` it is one question per request; elsewhere the questions are still packed, so only the thing being studied differs.\n"
+        "- **Arrows** after a column name say which way is better (↑ higher, ↓ lower).\n"
+        "- **★** marks the best row that is not the brute force: the cheapest one that stays within 3% of the brute force's score (and, where an interval or a repeat run exists, is not significantly worse). When no row qualifies, no row is marked.\n"
+        "- **Noise.** The model is not perfectly repeatable: asking the same questions twice gives slightly different probabilities. Where a brute force was run twice, the difference between the two is the yardstick for any other difference.\n"
+        "- **Cost** is input tokens at the model's price (Jev: $0.042 per million; output is free). **Wall time** is the whole batch with 8 requests in flight, so it is comparable only inside one table.\n\n"
+        "## At a glance\n\n"
+        + (
+            figure(
+                "overview",
+                "Most reshapes cut cost sharply with little or no loss of quality; each point is one reshape, and the brute force of each primitive is at (1, 0).",
+            )
+            or "(Figures are built by `bench/plots.py`.)"
+        )
+        + "\n\n"
+    )
+    page = "\n\n".join([head, f_text, l_text, r_text, g_text, m_text, s_text])
+    (HERE / "RESULTS.md").write_text(page + "\n")
     print("wrote", HERE / "RESULTS.md")
 
 

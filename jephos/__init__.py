@@ -14,6 +14,7 @@ from jephos.algorithm import (
     BackendExecutor,
     Executor,
     ExecutorLike,
+    Request,
     Round,
     RoundResult,
     Usage,
@@ -23,6 +24,8 @@ from jephos.algorithm import (
     drive_with_async,
     executor_for,
     gather,
+    pack,
+    unpack,
 )
 from jephos.backend.base import AskResult, Backend, BackendError, FatalBackendError, RetryableError
 from jephos.backend.budget import CostCappedBackend
@@ -73,6 +76,7 @@ __all__ = [
     "Plan",
     "PlanMismatchError",
     "Rank",
+    "Request",
     "Result",
     "Round",
     "RoundResult",
@@ -85,6 +89,8 @@ __all__ = [
     "drive_with_async",
     "executor_for",
     "gather",
+    "pack",
+    "unpack",
     "BackendError",
     "CostCappedBackend",
     "ChoiceA",

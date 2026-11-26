@@ -1,4 +1,4 @@
-"""Run judgments over text from a shell pipeline: `jephos filter`, `jephos label`."""
+"""Run judgments over text from a shell pipeline: filter, label, rank, group, search, minimize."""
 
 from __future__ import annotations
 
@@ -8,21 +8,27 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import anyio
 import click
 
 import jephos
-from jephos.algorithm import BackendExecutor, Usage
+from jephos.algorithm import BackendExecutor, Round, Usage
 from jephos.backend.base import Backend
 from jephos.backend.vendors import VENDORS
 from jephos.cli.io import Line, content_key, read_lines, write_result
+from jephos.cli.tree import load_tree
 from jephos.primitives._common import keyed
 from jephos.primitives.filter import Filter
+from jephos.primitives.group import Group
 from jephos.primitives.label import Label
+from jephos.primitives.minimize import LineChunker, Minimize
 from jephos.primitives.rank import Rank, RankResult
+from jephos.primitives.search import Search, SearchPath
+from jephos.primitives.search import build_asks as search_build_asks
 from jephos.probe_io import load_probe, probe_outcomes
 from jephos.schema import ChoiceQ, Limits, NoulQ, Question, ScoreQ, to_wire
 
@@ -570,6 +576,298 @@ def label_command(**opts: Any) -> None:
 @_rank_options
 def rank_command(**opts: Any) -> None:
     _invoke_rank(**opts)
+
+
+def _structure_options(f: Callable[..., Any]) -> Callable[..., Any]:
+    """Arguments and flags shared by `group`, `search` and `minimize`: QUESTION [INPUT_PATH], --pack-size, --dry-run,
+    --strict and the backend selection `_common_options` also carries. These commands take no `--probe` file.
+    """
+    options = [
+        click.argument("question"),
+        click.argument("input_path", required=False, default="-", type=click.Path(exists=True, dir_okay=False, allow_dash=True)),
+        click.option("--pack-size", default=25, show_default=True, help="Judgments per request."),
+        click.option("--dry-run", is_flag=True, help="Print the compiled questions; make no requests."),
+        click.option("--strict", is_flag=True, help="Exit nonzero if the run did not fully succeed."),
+        click.option("--model", default=None, help="Model name (default: the vendor's pinned default)."),
+        click.option(
+            "--vendor",
+            type=click.Choice(sorted(VENDORS)),
+            default="typesafe",
+            show_default=True,
+            help="Which service's preset (URL, route, key variable) the direct-http backend uses.",
+        ),
+        click.option("--base-url", default=None, help="Override the vendor preset's base URL."),
+        click.option("--api-key-env", default=None, help="Environment variable holding the API key."),
+        click.option("--max-usd", default=None, type=float, help="Stop before spending more than this many dollars."),
+        click.option("--max-in-flight", default=8, show_default=True, help="Concurrent in-flight requests."),
+        click.option("--journal", "journal_path", default=None, type=click.Path(), help="Append a JSONL journal here."),
+        click.option(
+            "--backend",
+            type=click.Choice(["typesafe", "direct-http", "replay"]),
+            default="direct-http",
+            show_default=True,
+            metavar="[typesafe|direct-http]",
+            help="Which service to send requests to.",
+        ),
+        click.option("--replay-fixture", default=None, type=click.Path(exists=True), hidden=True),
+        click.option("-v", "--verbose", is_flag=True, help="Debug logging."),
+    ]
+    for option in reversed(options):
+        f = option(f)
+    return f
+
+
+def _item_options(f: Callable[..., Any]) -> Callable[..., Any]:
+    """Input and output flags for the commands that read one item per line (`group`, `search`)."""
+    options = [
+        click.option("--json", "ndjson", is_flag=True, help="Read one JSON value per line instead of plain text."),
+        click.option(
+            "--format",
+            "output_format",
+            type=click.Choice(["ndjson", "text", "tsv"]),
+            default="ndjson",
+            show_default=True,
+            help="Output line format.",
+        ),
+    ]
+    for option in reversed(options):
+        f = option(f)
+    return f
+
+
+def _item_text(line: Line) -> str:
+    """The text a pair or choice question shows for one item: the line itself, or its parsed JSON in a stable form."""
+    return line.parsed if isinstance(line.parsed, str) else json.dumps(line.parsed, sort_keys=True)
+
+
+def _print_asks(asks: Any) -> None:
+    for ask in asks:
+        print(json.dumps({"key": ask.key, "question": to_wire(ask.question)}, sort_keys=True), flush=True)
+
+
+async def _read_items(opts: dict[str, Any]) -> list[Line]:
+    input_path = None if opts["input_path"] == "-" else opts["input_path"]
+    return [line async for line in read_lines(input_path, ndjson=opts["ndjson"], key_field=None)]
+
+
+def _write_group_summary(violations: int, unjudged_pairs: int, output_format: str) -> None:
+    if output_format == "text":
+        print(f"violations={violations}, unjudged_pairs={unjudged_pairs}", flush=True)
+    elif output_format == "tsv":
+        print(f"{violations}\t{unjudged_pairs}", flush=True)
+    else:
+        print(json.dumps({"unjudged_pairs": unjudged_pairs, "violations": violations}, sort_keys=True), flush=True)
+
+
+async def _run_group(opts: dict[str, Any]) -> bool:
+    from jephos.primitives.group import build_asks as group_build_asks
+    from jephos.primitives.group import candidate_pairs
+    from jephos.schema import noul
+
+    question = noul(opts["question"])
+    lines = await _read_items(opts)
+    pairs = len(lines) * (len(lines) - 1) // 2
+    if pairs > opts["max_pairs"]:
+        raise click.ClickException(
+            f"{len(lines)} items make {pairs} pairs to judge, more than --max-pairs {opts['max_pairs']}; "
+            "raise --max-pairs to run them all, or cluster a smaller input"
+        )
+    logger.info("%s item(s), %s pair(s) to judge", len(lines), pairs)
+
+    if opts["dry_run"]:
+        asks, _ = group_build_asks([_item_text(line) for line in lines], candidate_pairs(len(lines)), question)
+        _print_asks(asks)
+        return True
+
+    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    try:
+        grouping: Group[Line] = Group(question, same_above=opts["same_above"], pack_size=opts["pack_size"], render=_item_text)
+        result = await grouping.run_async(lines, executor)
+    finally:
+        executor.close()
+
+    output_format = opts["output_format"]
+    blocks = []
+    for index, cluster in enumerate(result.clusters):
+        raws = [lines[i].raw for i in cluster]
+        if output_format == "ndjson":
+            print(json.dumps({"cluster": index, "size": len(raws), "items": raws}, sort_keys=True), flush=True)
+        elif output_format == "tsv":
+            print("\t".join([str(index), str(len(raws)), *raws]), flush=True)
+        else:
+            blocks.append("\n".join(raws))
+    if output_format == "text":
+        print("\n\n".join(blocks) + ("\n" if blocks else ""), flush=True)
+    _write_group_summary(result.violations, result.unjudged_pairs, output_format)
+
+    if result.unjudged_pairs:
+        logger.warning("%s pair(s) unjudged, counted as not the same (use --strict to exit nonzero)", result.unjudged_pairs)
+    _log_summary(executor.totals())
+    return result.unjudged_pairs == 0
+
+
+async def _run_search(opts: dict[str, Any]) -> bool:
+    from jephos.schema import choice
+
+    tree = load_tree(opts["tree_path"])
+    question = choice(opts["question"], {})
+    lines = await _read_items(opts)
+
+    if opts["dry_run"]:
+        # Only the first level: each later level's questions depend on the answers before it.
+        texts = [_item_text(line) for line in lines]
+        beams = [[SearchPath((tree.root(),), 1.0, ())] for _ in lines]
+        _print_asks(search_build_asks(texts, beams, tree, question, {}, Limits().max_options))
+        return True
+
+    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    try:
+        searching: Search[Line, tuple[str, ...]] = Search(
+            tree, question, beam=opts["beam"], pack_size=opts["pack_size"], render=_item_text
+        )
+        result = await searching.run_async(lines, executor)
+    finally:
+        executor.close()
+
+    for position, line in enumerate(lines):
+        leaf = result.leaves[position]
+        confidences = result.level_confidences[position]
+        fields = {
+            "item": line.raw,
+            "leaf": "/".join(leaf) if leaf is not None else None,
+            "path": list(leaf) if leaf is not None else None,
+            "confidences": list(confidences) if confidences is not None else None,
+        }
+        write_result(line, fields, format=opts["output_format"])
+
+    if result.failed:
+        logger.warning("%s of %s item(s) reached no leaf (use --strict to exit nonzero)", len(result.failed), len(lines))
+    _log_summary(executor.totals())
+    return not result.failed
+
+
+def _read_document(path: str) -> str:
+    return sys.stdin.read() if path == "-" else Path(path).read_text()
+
+
+async def _run_minimize(opts: dict[str, Any]) -> bool:
+    from jephos.schema import noul
+
+    question = noul(opts["question"])
+    source = _read_document(opts["input_path"])
+    if not source.strip():
+        raise click.ClickException("the input is empty: there is nothing to minimize")
+    minimizing: Minimize[str] = Minimize(
+        question,
+        LineChunker(),
+        accept_above=opts["accept_above"],
+        confirm=not opts["no_confirm"],
+        max_rounds=opts["max_rounds"],
+        pack_size=opts["pack_size"],
+    )
+
+    if opts["dry_run"]:
+        # Only the first round: each later round's candidates depend on the answers before it.
+        steps = minimizing.run_steps(source)
+        try:
+            first = next(steps)
+        except StopIteration:
+            return True
+        finally:
+            steps.close()
+        assert isinstance(first, Round)
+        _print_asks(first.asks)
+        return True
+
+    executor = BackendExecutor(_build_backend(opts), pack_size=opts["pack_size"], journal_path=opts["journal_path"])
+    try:
+        result = await minimizing.run_async(source, executor)
+    finally:
+        executor.close()
+
+    sys.stdout.write(result.minimal if result.minimal.endswith("\n") or not result.minimal else result.minimal + "\n")
+    sys.stdout.flush()
+    summary = {
+        "rounds": result.rounds,
+        "confirmed": result.confirmed,
+        "removed": len(source.split("\n")) - len(result.minimal.split("\n")),
+        "judgments": executor.totals().judgments,
+    }
+    click.echo(json.dumps(summary, sort_keys=True), err=True)
+
+    if result.run.failed:
+        logger.warning("%s judgment(s) failed after split-on-failure, counted as not misbehaving", result.run.failed)
+    if not result.confirmed:
+        logger.warning("the minimal input was not confirmed (use --strict to exit nonzero)")
+    _log_summary(executor.totals())
+    return result.confirmed
+
+
+async def _run_clean(run: Callable[[dict[str, Any]], Awaitable[bool]], opts: dict[str, Any]) -> bool:
+    """Turns bad input (a malformed line or tree, a wrong option value) into a one-line ClickException, as `_run_rank` does."""
+    try:
+        return await run(opts)
+    except (ValueError, TypeError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _invoke_structure(run: Callable[[dict[str, Any]], Awaitable[bool]], **opts: Any) -> None:
+    logging.basicConfig(level=logging.DEBUG if opts.get("verbose") else logging.INFO, format="%(message)s")
+    ok = anyio.run(_run_clean, run, opts)
+    sys.exit(0 if (ok or not opts["strict"]) else 1)
+
+
+@cli.command("group", help="Semantic dedupe: cluster items that the question says are the same thing.")
+@click.option("--same-above", type=float, default=0.5, show_default=True, help="Minimum P(same) for two items to be linked.")
+@click.option(
+    "--max-pairs",
+    type=int,
+    default=5000,
+    show_default=True,
+    help="Refuse inputs that make more pairs than this: every pair is judged (n*(n-1)/2), "
+    "since blocking needs your own nearest-neighbour function and is available only from Python.",
+)
+@_item_options
+@_structure_options
+def group_command(**opts: Any) -> None:
+    _invoke_structure(_run_group, **opts)
+
+
+@cli.command("search", help="Semantic routing: walk each item down a tree of categories to a leaf.")
+@click.option(
+    "--tree",
+    "tree_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help='JSON file: {"name": ..., "description": ..., "children": [...]}; description is optional, leaves have no children.',
+)
+@click.option("--beam", type=int, default=1, show_default=True, help="Paths kept alive per item at each level.")
+@_item_options
+@_structure_options
+def search_command(**opts: Any) -> None:
+    _invoke_structure(_run_search, **opts)
+
+
+@cli.command("minimize", help="Semantic reduce: cut one input down to the lines that still answer yes.")
+@click.option("--accept-above", type=float, default=0.5, show_default=True, help="Minimum P(yes) for a reduction to pass.")
+@click.option("--no-confirm", is_flag=True, help="Skip the confirmation round that re-checks the minimal input.")
+@click.option("--max-rounds", type=int, default=None, help="Stop reducing after this many rounds.")
+@click.option(
+    "--chunk",
+    type=click.Choice(["lines"]),
+    default="lines",
+    show_default=True,
+    help="How the input is cut into pieces.",
+)
+@_structure_options
+def minimize_command(**opts: Any) -> None:
+    """QUESTION is a yes/no question where yes means the input still misbehaves ("does this log still show the failure?").
+    The whole input (INPUT_PATH or stdin) is one document. The minimal text goes to stdout; a JSON summary goes to stderr.
+    """
+    if opts["strict"] and opts["no_confirm"]:
+        raise click.UsageError("--strict needs the confirmation round; drop --no-confirm")
+    opts.pop("chunk")
+    _invoke_structure(_run_minimize, **opts)
 
 
 def run() -> None:

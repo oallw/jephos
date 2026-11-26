@@ -163,6 +163,94 @@ def test_a_single_line_has_nothing_to_remove():
     assert [len(questions) for questions in backend.received] == [1]
 
 
+def test_one_flipped_verdict_misleads_a_single_vote_and_is_outvoted_by_three():
+    def flips_once(text, before):
+        if text == "line-a\nline-b\nline-c\nline-d" and before == 0:
+            return 0.9  # a false "still crashes" on the first judgment of this half only
+        return crashes(text)
+
+    single = minimize(SOURCE, QUESTION, LineChunker(), backend=OracleBackend(flips_once))
+    voted = minimize(SOURCE, QUESTION, LineChunker(), backend=OracleBackend(flips_once), votes=3)
+
+    assert single.minimal == "line-a\nline-b\nline-c\nline-d"
+    assert single.confirmed is False
+    assert voted.minimal == "line-c\nline-f"
+    assert voted.confirmed is True
+
+
+def test_votes_are_averaged_before_the_accept_test():
+    def by_vote(table):
+        return lambda text, before: table[before] if text == "line-c" else 0.1
+
+    passes = minimize("line-c\nline-f", QUESTION, LineChunker(), backend=OracleBackend(by_vote([0.9, 0.1, 0.9])), votes=3)
+    fails = minimize("line-c\nline-f", QUESTION, LineChunker(), backend=OracleBackend(by_vote([0.9, 0.1, 0.1])), votes=3)
+
+    assert passes.minimal == "line-c"
+    assert fails.minimal == "line-c\nline-f"
+
+
+def test_a_failed_vote_is_left_out_of_the_mean():
+    def one_vote_fails(text, before):
+        if text == "line-c":
+            return [0.9, None, 0.2][before]  # mean of the answered votes is 0.55
+        return 0.1
+
+    result = minimize("line-c\nline-f", QUESTION, LineChunker(), backend=OracleBackend(one_vote_fails), votes=3)
+
+    assert result.minimal == "line-c"
+
+
+def test_every_vote_is_its_own_judgment_and_confirmation_votes_too():
+    rounds = []
+
+    def send(round_):
+        rounds.append(round_)
+        answers = {ask.key: NoulA(noul=crashes(ask.question.instructions["item"])) for ask in round_.asks}
+        return RoundResult(answers=answers, failed=(), usage=Usage(judgments=len(round_.asks)), model="m")
+
+    result = drive_with(Minimize(QUESTION, LineChunker(), votes=3).run_steps(SOURCE), send)
+
+    assert result.minimal == "line-c\nline-f"
+    assert result.rounds == 6
+    assert result.run.judgments == 75
+    assert [len(r.asks) for r in rounds] == [6, 24, 6, 24, 6, 9]
+    assert [r.fresh for r in rounds] == [True, True, True, True, True, True]
+    confirm = rounds[-1].asks
+    assert [ask.key for ask in confirm] == [
+        "minimal",
+        "without:0",
+        "without:1",
+        "minimal:vote1",
+        "without:0:vote1",
+        "without:1:vote1",
+        "minimal:vote2",
+        "without:0:vote2",
+        "without:1:vote2",
+    ]
+    assert [ask.question.instructions["item"] for ask in confirm] == ["line-c\nline-f", "line-f", "line-c"] * 3
+    first = [ask.question.instructions["item"] for ask in rounds[0].asks]
+    assert first == ["line-a\nline-b\nline-c\nline-d", "line-e\nline-f\nline-g\nline-h"] * 3
+    assert len({ask.key for r in rounds for ask in r.asks}) == 75
+
+
+def test_a_single_vote_reduction_round_may_be_answered_from_a_resumed_journal():
+    rounds = []
+
+    def send(round_):
+        rounds.append(round_)
+        answers = {ask.key: NoulA(noul=crashes(ask.question.instructions["item"])) for ask in round_.asks}
+        return RoundResult(answers=answers, failed=(), usage=Usage(), model="m")
+
+    drive_with(Minimize(QUESTION, LineChunker()).run_steps(SOURCE), send)
+
+    assert {r.fresh for r in rounds[:-1]} == {False}  # the last round is the confirmation, which is always fresh
+
+
+def test_votes_below_one_are_rejected():
+    with pytest.raises(ValueError, match="votes must be at least 1"):
+        Minimize(QUESTION, LineChunker(), votes=0)
+
+
 def test_line_chunker_cuts_contiguous_runs_and_joins_them_back():
     chunker = LineChunker()
 
@@ -177,3 +265,17 @@ def test_line_chunker_cuts_contiguous_runs_and_joins_them_back():
 def test_a_non_noul_question_is_rejected():
     with pytest.raises(TypeError, match="Noul question"):
         Minimize(choice("which?", {"a": None}), LineChunker())
+
+
+def test_the_confirmation_round_is_always_fresh():
+    rounds = []
+
+    def send(round_):
+        rounds.append(round_)
+        answers = {ask.key: NoulA(noul=crashes(ask.question.instructions["item"])) for ask in round_.asks}
+        return RoundResult(answers=answers, failed=(), usage=Usage(), model="m")
+
+    drive_with(Minimize(QUESTION, LineChunker()).run_steps(SOURCE), send)
+
+    assert rounds[-1].fresh is True
+    assert {r.fresh for r in rounds[:-1]} == {False}

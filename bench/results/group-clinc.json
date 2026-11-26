@@ -2,50 +2,57 @@
   "dataset": "clinc/clinc_oos/plus (test split)",
   "items": 192,
   "gold_clusters": 12,
+  "clustering": "local_search",
+  "same_above": 0.5,
+  "offline_from_saved_pairs": true,
   "results": {
     "all_pairs": {
-      "adjusted_rand_index": 0.4772,
-      "clusters": 85,
+      "adjusted_rand_index": 0.5711,
+      "clusters": 79,
       "pairs_judged": 18336,
       "share_of_all_pairs": 1.0,
       "unjudged_pairs": 0,
-      "violations": 1149,
+      "violations": 1168,
       "input_tokens": 1136767,
       "requests": 367,
-      "wall_time_s": 7.9
+      "wall_time_s": 8.5,
+      "clustering_time_s": 0.153
     },
     "neighbours_3": {
-      "adjusted_rand_index": 0.2032,
-      "clusters": 103,
+      "adjusted_rand_index": 0.5214,
+      "clusters": 78,
       "pairs_judged": 418,
       "share_of_all_pairs": 0.023,
       "unjudged_pairs": 17918,
-      "violations": 23,
+      "violations": 22,
       "input_tokens": 25915,
       "requests": 9,
-      "wall_time_s": 0.3
+      "wall_time_s": 0.3,
+      "clustering_time_s": 0.002
     },
     "neighbours_6": {
-      "adjusted_rand_index": 0.2926,
-      "clusters": 93,
+      "adjusted_rand_index": 0.6355,
+      "clusters": 75,
       "pairs_judged": 775,
       "share_of_all_pairs": 0.042,
       "unjudged_pairs": 17561,
-      "violations": 204,
+      "violations": 184,
       "input_tokens": 47924,
       "requests": 16,
-      "wall_time_s": 0.4
+      "wall_time_s": 0.4,
+      "clustering_time_s": 0.002
     },
     "neighbours_12": {
-      "adjusted_rand_index": 0.4413,
-      "clusters": 82,
+      "adjusted_rand_index": 0.5959,
+      "clusters": 80,
       "pairs_judged": 1367,
       "share_of_all_pairs": 0.075,
       "unjudged_pairs": 16969,
-      "violations": 750,
+      "violations": 745,
       "input_tokens": 84635,
       "requests": 28,
-      "wall_time_s": 0.7
+      "wall_time_s": 0.7,
+      "clustering_time_s": 0.003
     }
   },
   "spent_usd_estimate": 0.0544

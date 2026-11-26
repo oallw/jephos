@@ -127,6 +127,20 @@ def digest(question: Question) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _plain(value: object) -> object:
+    if isinstance(value, Mapping):
+        return dict(value)
+    if isinstance(value, (tuple, list)):
+        return list(value)
+    raise TypeError(f"state content of type {type(value).__name__} is not JSON")
+
+
+def state_digest(state: JSONContent) -> str:
+    """A stable content hash over a round's shared state, the same way `digest` hashes a question."""
+    payload = json.dumps(state, sort_keys=True, separators=(",", ":"), default=_plain)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def answer_to_wire(answer: Answer) -> dict[str, object]:
     """The answer as a plain dict — what runner.py's journal writes and ReplayBackend reads back."""
     if isinstance(answer, NoulA):

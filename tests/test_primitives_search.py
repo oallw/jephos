@@ -193,14 +193,3 @@ def test_question_must_be_a_choice_with_empty_criteria():
         Search(DictTree(TAXONOMY), noul("is it?"))
     with pytest.raises(ValueError, match="empty criteria"):
         Search(DictTree(TAXONOMY), choice("which?", {"x": None}))
-
-
-def test_fitting_is_not_implemented():
-    backend = TreeBackend()
-
-    with pytest.raises(NotImplementedError, match="not implemented"):
-        Search(DictTree(TAXONOMY), QUESTION).fit(["acorn tree"], backend)
-    with pytest.raises(NotImplementedError, match="not implemented"):
-        Search(DictTree(TAXONOMY), QUESTION).fit_steps(["acorn tree"])
-    with pytest.raises(NotImplementedError, match="not implemented"):
-        search(["acorn tree"], DictTree(TAXONOMY), QUESTION, backend=backend, plan="auto")
