@@ -185,9 +185,9 @@ def group_fit_block() -> str:
             ]
         )
     return (
-        '\n\n**With a fitted plan.** `Group.fit` runs the blocker on all items, judges a sample of anchor items against their neighbours up to rank 50 (30 for the smaller sample), and keeps the smallest neighbour count that captures enough of the pairs judged "same":\n\n'
+        "\n\n**With a fitted plan.** `Group.fit` runs the blocker on all items, judges a sample of anchor items against their neighbours up to the largest count it may ask for (50, or 30 for the smaller sample), clusters the anchors with only the nearest k neighbours and with all of them, and keeps the smallest k whose clustering agrees with the larger one (adjusted Rand index at least 0.9, by a conservative lower bound over resampled anchors):\n\n"
         + table(["Model", "Run", "ARI ↑", "Pairs judged ↓", "Requests ↓", "Input tokens ↓", "Cost ↓", "Wall time ↓"], rows)
-        + '\n\nThe fit is cautious. It asked for 50 neighbours on Jev (the most it was allowed) and 25 on the second model, so the fitted runs judged about a third of all pairs and scored about the same as all pairs, whereas fixed 6 neighbours scored as well or better on a twelfth of the pairs. The fit measures how many of the pairs judged "same" fall within rank k, but clustering reaches the same clusters long before every same-pair is judged, because a few edges inside a cluster link the rest: pair recall is a conservative proxy for cluster quality. A fit that scored the clustering itself would pick smaller counts; this one is safe but pays for about three times the pairs it needs.'
+        + "\n\nOn Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples)."
     )
 
 
@@ -720,7 +720,7 @@ def group_section() -> tuple[str, dict]:
         + figure("group", "Judging a few percent of the pairs recovers about as much as judging every pair.")
         + "\n\nMore runs: ARI for all pairs and for k nearest neighbours (local-search clustering). The second model's sample is smaller (8 intents of 12 utterances), so its numbers are not directly comparable:\n\n"
         + table(["Model", "Seed", "Items", "All pairs", "k=3", "k=6", "k=12", "Requests: all pairs → k=12"], group_rows)
-        + "\n\nThe second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers."
+        + "\n\nJev's low ARI here comes from the wording of the question, not from the reshaping: with a description of what \"same\" means it matches the second model (section 8.5). The second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers."
     )
     section += group_fit_block()
     return section, {"ref": ref, "closest": closest, "closest_key": closest_key, "best": best, "ratio": ratio}
@@ -935,7 +935,7 @@ def more_datasets_section() -> str | None:
     parts = [
         (
             "## 8. More datasets\n\n"
-            "Four further benchmarks, chosen to test the findings above on data from outside the first ones. Each is one run on a small sample with a small cost, and the second model's samples are the smallest because its budget was nearly spent, so read the second model's numbers as a warning sign, not a measurement."
+            "Five further experiments, chosen to test the findings above on data from outside the first ones. Each is one run on a small sample with a small cost, and the second model's samples are the smallest because its budget was nearly spent, so read the second model's numbers as a warning sign, not a measurement."
         )
     ]
 
@@ -1102,6 +1102,43 @@ def more_datasets_section() -> str | None:
             + "\n\n**Result.** This is harder than Abt-Buy: F1 plateaus at 0.92 where Abt-Buy reached 0.96, because the model declines some true pairs even when the partner is in the shortlist (the partner is among the 3 nearest for 99% of records, so blocking is not the limit). Judging 3 nearest neighbours reaches the same F1 as 10 at a third of the cost. The fit asked for the maximum it was allowed, 20, which scored 0.933 (one more match found) but judged twice as many pairs as 10, so on this data it is again the cautious choice. 100 of 1,100 right records are partners; the rest are distractors."
         )
 
+    # Amazon-Google with the brute force (smaller right side)
+    ags = [(str(r.get("model")), r) for r in load_runs("match-amazon-google-small")]
+    if ags and ag:
+        rows = []
+        for model, d in ags:
+            r = d["runs"]
+            kfit = d["plan"]["knobs"]["neighbours"]
+            for key, label in [
+                ("all_pairs", f"all pairs ({d['left'] * d['right']:,})"),
+                ("neighbours_1", "1 nearest"),
+                ("neighbours_3", "3 nearest"),
+                ("neighbours_5", "5 nearest"),
+                ("neighbours_10", "10 nearest"),
+                ("with_fitted_plan", f"fitted plan ({kfit} nearest)"),
+            ]:
+                x = r[key]
+                rows.append(
+                    [
+                        model,
+                        f"{d['left']} x {d['right']}",
+                        label,
+                        f"{x['precision']:.3f}",
+                        f"{x['recall']:.3f}",
+                        f"{x['f1']:.3f}",
+                        f"{x['pairs_judged']:,}",
+                        f"{x['input_tokens']:,}",
+                        money(x["cost_usd"]),
+                    ]
+                )
+        parts[-1] += (
+            "\n\n**With the brute force.** The same data with a smaller right side, so that all pairs could be judged (Jev: 100 x 300; the second model: 60 x 200):\n\n"
+            + table(
+                ["Model", "Sample", "Run", "Precision ↑", "Recall ↑", "F1 ↑", "Pairs judged ↓", "Input tokens ↓", "Cost ↓"], rows
+            )
+            + "\n\nOn Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, at 1.7% of the tokens, and the fit chose 6 neighbours at the brute force's score. The second model matched the brute force at every neighbour count, including one. With 300 right records F1 is 0.96, with 1,100 it was 0.92: the extra distractors cost precision (0.957 against 1.000), which blocking does not remove, since the distractors that fool the model are also the nearest ones. One run per sample; see section 9 for how much such numbers move."
+        )
+
     # Search newsgroups
     ng = load_optional("search-newsgroups")
     if ng:
@@ -1157,14 +1194,172 @@ def more_datasets_section() -> str | None:
             )
             + "\n\n**Result.** A tree walk is not worth it here: the flat Choice was more accurate (0.825 against 0.750 at beam 1) at about the same cost, since 19 options are cheap. Widening the beam did not help, and the fit asked for its maximum beam of 4 (the 3% tolerance could not be met by a narrower beam on 40 posts), which costs more than the flat answer. The tree walk exists for trees whose leaves do not fit in one question (more than 255 options); this benchmark does not test that case, which is why the earlier simulated tree is the only evidence for it."
         )
+    gp = [(str(r.get("model")), r) for r in load_runs("group-prompts")]
+    if gp:
+        names = [
+            ("plain", 'plain: "Do these two utterances express the same intent?"'),
+            ("with_criteria", "plain, with criteria"),
+            ("same_action", '"Would a virtual assistant handle these two utterances with the same action?"'),
+            ("same_action_with_criteria", "same-action question, with criteria"),
+        ]
+        rows = []
+        for model, d in gp:
+            for key, label in names:
+                x = d["runs"][key]
+                rows.append(
+                    [
+                        model,
+                        label,
+                        f"{x['adjusted_rand_index']:.3f}",
+                        f"{x['clusters']} (gold: {d['gold_clusters']})",
+                        pct(x["share_judged_same"], 0),
+                        f"{x['input_tokens']:,}",
+                    ]
+                )
+        crit = next(iter(gp))[1]["wordings"]["with_criteria"]["criteria"]
+        parts.append(
+            "### 8.5 Does the wording of the question matter? (group)\n\n"
+            "**Setup.** Jev's score on `group` is far below the second model's (ARI 0.57 and 0.69 on 192 utterances against 0.94 on 96). The question is our own: CLINC150 provides utterances and intent names, no prompts. To separate the model from the wording, four wordings were asked on the same 96 utterances (8 intents), each utterance against its 12 nearest neighbours (659 pairs), on both models. The criteria are Noul criteria: \"true: "
+            + crit["true"]
+            + '" and "false: '
+            + crit["false"]
+            + '"\n\n'
+            + table(["Model", "Question", "ARI ↑", "Clusters found", "Pairs judged same", "Input tokens ↓"], rows)
+            + "\n\n**Result.** Jev is very sensitive to the wording and the second model is not. With the plain question Jev judges only 32% of neighbouring pairs the same and splits the 8 intents into 45 clusters (ARI 0.52); with criteria it reaches 0.90 and with the same-action question plus criteria 0.95, matching the second model, which scores between 0.95 and 0.98 on every wording. So the low Jev numbers in the `group` section are a property of that prompt, not of the reshaping (the all-pairs brute force is equally low) and not of the sample. Criteria cost tokens, since the descriptions travel with every question: about 1.9 times the input tokens for Jev. Caveats: one sample, four wordings tried and picked by their score against the gold intents, so the best wording's 0.95 is optimistic; the `group` section and the overview chart still use the plain question, so they show the weaker setting."
+        )
+    wc = [(str(r.get("model")), r) for r in load_runs("wording-checks")]
+    if wc:
+        rows = []
+        for model, d in wc:
+            for key, label in [("plain", "plain"), ("with_criteria", "plain, with criteria"), ("reworded", "reworded")]:
+                f = d["filter"]["runs"][key]
+                m = d["match"]["runs"][key]
+                rows.append(
+                    [
+                        model,
+                        label,
+                        f"{f['auroc_vs_gold']:.3f}",
+                        pct(f["share_yes"], 1),
+                        f"{m['f1']:.3f}",
+                        f"{m['precision']:.3f} / {m['recall']:.3f}",
+                    ]
+                )
+        w0 = wc[0][1]["wordings"]
+        parts.append(
+            "### 8.6 Does the wording matter for `filter` and `match`?\n\n"
+            f'**Setup.** The `group` result above suggests checking the other Noul-based primitives. Three wordings each, on {wc[0][1]["filter"]["claims"]} SciFact claims ({wc[0][1]["filter"]["pairs"]} pairs, pack size 25, AUROC against gold) and on Abt-Buy ({wc[0][1]["match"]["left"]} x {wc[0][1]["match"]["right"]}, 5 nearest candidates, F1 against gold). Plain `filter`: "{w0["filter"]["plain"]["instructions"]}"; reworded: "{w0["filter"]["reworded"]["instructions"]}"; plain `match`: "{w0["match"]["plain"]["instructions"]}"; reworded: "{w0["match"]["reworded"]["instructions"]}". The criteria describe what yes and no mean.\n\n'
+            + table(
+                ["Model", "Question", "filter AUROC ↑", "filter: share judged yes", "match F1 ↑", "match precision / recall"],
+                rows,
+            )
+            + "\n\n**Result.** Neither primitive shows the large swing `group` did. `filter` AUROC stays within 0.005 of the plain question for both models except the second model's reworded question (0.915 against 0.957). `match` F1 moves by 0.01 to 0.035, which is one or two pairs of 60, and the sign differs by model (criteria help Jev, slightly hurt the second model), so it is within noise on this sample size. So the sensitivity is specific to `group`'s task (deciding whether two short utterances are the same intent, with no definition of the intent), not a general property of the model. Criteria add 12% to 55% more input tokens (the descriptions travel with every question)."
+        )
     parts.append(
-        "### 8.5 Not run\n\n"
+        "### 8.7 Not run\n\n"
         "- **Hard knowledge and reasoning sets (HLE multiple choice, AA-Omniscience):** one question per item, about 500 items, answers need reasoning, so there is nothing to pack, sort, group or match. Not a fit.\n"
-        "- **TREC-DL for `rank`:** needs the MS MARCO passage collection and its relevance judgments, and a rank run of 100 passages per query costs about $0.05 on Jev; the budget was spent on the benchmarks above.\n"
+        "- **TREC-DL for `rank`:** needs the MS MARCO passage collection and its relevance judgments, and a rank run of 100 passages per query costs about $0.05 on Jev; not set up.\n"
         "- **A real failing log or diff for `minimize`:** public corpora with a known minimal failing input are large (bug databases) and were not set up; the simulated study remains the only evidence.\n"
-        "- **Second-model runs of the Amazon-Google and newsgroups benchmarks:** the OpenRouter budget was spent."
+        "- **Newsgroups search on the second model, and a larger O*NET sample for it:** not run.\n"
+        "- **Label wording:** the options of a `label` question are the dataset's own class names, so there is no wording to vary beyond the instruction; not tested."
     )
     return "\n\n".join(parts)
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    p = k / n
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return centre - half, centre + half
+
+
+def robustness_section() -> str | None:
+    base = load_optional("group-criteria")
+    reps = [(str(r.get("model")), r) for r in load_runs("group-criteria-repeat")]
+    if base is None or not reps:
+        return None
+    sec = [
+        (
+            "## 9. How much do these numbers move?\n\n"
+            "Most results here are one run of one sample, so two questions matter: how much would a repeat of the same run differ (the model's own noise and the fit's sample), and how far could the true value be from what a sample of this size shows (sampling error). Both are small samples, so the answer is: more than the 3% tolerance the tables use. Neither was measured for every number; what was measured is below."
+        )
+    ]
+    rows = []
+    models = {
+        "jev-1.14.0": (base, [r for m, r in reps if "jev" in m]),
+        "liquid/d1.2-ultra": (
+            next((r for r in load_runs("group-criteria") if "liquid" in str(r.get("model"))), None),
+            [r for m, r in reps if "liquid" in m],
+        ),
+    }
+    for model, (first, rs) in models.items():
+        if first is None:
+            continue
+        allr = [first] + rs
+        for key, label in [
+            ("neighbours_3", "3 neighbours"),
+            ("neighbours_6", "6 neighbours"),
+            ("neighbours_12", "12 neighbours"),
+            ("with_fitted_plan", "the fitted plan's run"),
+        ]:
+            vals = [r["runs"][key]["adjusted_rand_index"] for r in allr if key in r["runs"]]
+            rows.append([model, label, len(vals), f"{min(vals):.3f} to {max(vals):.3f}", f"{sum(vals) / len(vals):.3f}"])
+        ks = [r["plan"]["knobs"]["neighbours"] for r in allr if "plan" in r]
+        rows.append([model, "neighbours the fit chose", len(ks), ", ".join(str(k) for k in ks), "-"])
+    sec.append(
+        "### 9.1 Repeating the `group` runs\n\n"
+        "The blocked `group` runs and the fit were repeated with the improved question on the same utterances, with a different anchor sample for the fit each time (Jev: 5 runs; the second model: 4). The all-pairs run was not repeated.\n\n"
+        + table(["Model", "Run", "Repeats", "ARI range", "ARI mean"], rows)
+        + "\n\nOn Jev the same setting scores anywhere from 0.887 to 0.971 (6 neighbours) between repeats, and the fit picked 6, 25, 12 and 12 neighbours depending on its anchor sample, so a single fit or a single run can be off by 0.08 ARI, more than the 3% tolerance. The second model was nearly deterministic on fixed settings (0.976 every time at 6 and 12 neighbours) but its fit picked 30 in two repeats and 6 in the other two; the 30-neighbour run scored 0.849 both times it ran, below the 6-neighbour run, which shows that judging more pairs does not always cluster better."
+    )
+    cis = []
+
+    def add(label: str, k: int, n: int) -> None:
+        lo, hi = wilson(k, n)
+        cis.append([label, f"{k}/{n}", pct(k / n, 1), f"{pct(lo, 1)} to {pct(hi, 1)}"])
+
+    onet = load_optional("onet-questions")
+    if onet:
+        r = onet["runs"]
+        n = r["pack_50"]["questions"]
+        add("O*NET, Jev: answers changed by 50 questions per request", round(r["pack_50"]["flip_rate"] * n), n)
+        nb = r["pack_1_run_b"]["questions"]
+        add("O*NET, Jev: answers changed by a repeat of the brute force", round(r["pack_1_run_b"]["flip_rate"] * nb), nb)
+    for rr in load_runs("onet-questions"):
+        if "liquid" in str(rr.get("model")):
+            n = rr["runs"]["pack_50"]["questions"]
+            add("O*NET, second model: answers changed by 50 per request", round(rr["runs"]["pack_50"]["flip_rate"] * n), n)
+    w = load_optional("when2call-pack")
+    if w:
+        add("When2Call, Jev: brute-force accuracy", round(w["runs"]["pack_1_run_a"]["accuracy_vs_gold"] * w["tasks"]), w["tasks"])
+    ng = load_optional("search-newsgroups")
+    if ng:
+        add(
+            "Newsgroups, Jev: flat Choice group accuracy",
+            round(ng["runs"]["flat_choice_over_19_groups"]["leaf_accuracy"] * ng["posts"]),
+            ng["posts"],
+        )
+        add(
+            "Newsgroups, Jev: tree walk (beam 1) group accuracy",
+            round(ng["runs"]["beam_1"]["leaf_accuracy"] * ng["posts"]),
+            ng["posts"],
+        )
+    ab = load_optional("match-abtbuy")
+    if ab:
+        add("Abt-Buy, Jev: recall of all pairs", round(ab["runs"]["all_pairs"]["recall"] * 100), 100)
+    sec.append(
+        "### 9.2 Sampling error of the proportions\n\n"
+        "Accuracies, recalls and flip rates are proportions of a known number of items, so a 95% Wilson interval can be computed from the counts alone:\n\n"
+        + table(["Quantity", "Count", "Value", "95% interval"], cis)
+        + "\n\nWith 100 to 300 items the intervals are 5 to 15 points wide. The 3% tolerance that picks the starred rows is smaller than that, so a starred row is a reasonable choice from the data, not a statistically established tie with the brute force. Two settings are clearly different only when their intervals do not overlap: the flat Choice and the tree walk on newsgroups (74.7% to 88.3% against 66.6% to 81.9%) overlap, so that comparison is suggestive, not established."
+    )
+    sec.append(
+        "### 9.3 What would tighten this\n\n"
+        "- Save every item's answer in the result files, so differences between two settings on the same items can be tested as paired differences (a paired bootstrap), which is much sharper than comparing two intervals. The result files keep only aggregates, so this was not possible for the existing runs.\n"
+        "- Repeat the headline comparisons three to five times (the cost of a repeat is the cost of the run; most headline runs cost a few cents) and report the range, as in 9.1.\n"
+        "- Run on more samples per dataset rather than more repeats of one sample, since sample choice moved results more than model noise did (the two Jev `group` samples scored 0.57 and 0.69 under the plain question)."
+    )
+    return "\n\n".join(sec)
 
 
 def search_section() -> tuple[str, dict]:
@@ -1213,6 +1408,7 @@ def main() -> None:
     g_text, g = group_section()
     mt = match_section()
     more = more_datasets_section()
+    rob_text = robustness_section()
     m_text, m = minimize_section()
     s_text, s = search_section()
 
@@ -1288,15 +1484,33 @@ def main() -> None:
         "## At a glance\n\n"
         + (
             figure(
-                "pareto",
-                "Every primitive and both models: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.",
+                "pareto_jev",
+                "Jev (jev-1.14.0). "
+                "Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.",
+            )
+            + "\n\n"
+            + figure(
+                "pareto_d12",
+                "d1.2-ultra (Liquid AI, through OpenRouter), on smaller samples. "
+                "Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.",
             )
             or "(Figures are built by `bench/plots.py`.)"
         )
         + "\n\n"
     )
     page = "\n\n".join(
-        [head, f_text, l_text, r_text, g_text, *([mt[0]] if mt else []), m_text, s_text, *([more] if more else [])]
+        [
+            head,
+            f_text,
+            l_text,
+            r_text,
+            g_text,
+            *([mt[0]] if mt else []),
+            m_text,
+            s_text,
+            *([more] if more else []),
+            *([rob_text] if rob_text else []),
+        ]
     )
     (HERE / "RESULTS.md").write_text(page + "\n")
     print("wrote", HERE / "RESULTS.md")

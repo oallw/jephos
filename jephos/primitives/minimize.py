@@ -21,7 +21,9 @@ asks voted rounds again rather than answering them from the journal, which would
 Naive approach: sequential delta debugging, one request per candidate reduction, waiting for each answer before trying the next.
 `Minimize` instead:
 
-- judges every candidate of a step together, packed into one round, so the run takes one round per step, not per candidate;
+- judges every candidate of a step together, packed into one round, so the run takes one round per step, not per candidate
+  (steps grow with the input: about log2(n) when one small part decides it, up to O(n) when many pieces matter, and because every
+  candidate is asked the judgments can then exceed sequential delta debugging's);
 - never asks the same reduction twice within a run (beyond its `votes`; confirmation re-asks on purpose);
 - isolates a failing judgment through split-on-failure and treats it as "does not misbehave" rather than losing the run.
 

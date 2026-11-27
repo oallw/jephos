@@ -1,6 +1,6 @@
 [project]
 name = "jephos"
-version = "0.1.0"
+version = "0.2.0"
 description = "Patterns for building with TypeSafe's Jev decision model."
 readme = "README.md"
 requires-python = ">=3.11"

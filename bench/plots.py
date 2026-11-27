@@ -699,7 +699,31 @@ def search_fig() -> None:
 
 SECOND = "d1.2-ultra"
 JEV = "jev-1.14.0"
-PRIMS = {"filter": BLUE, "label": VERMILLION, "rank": GREEN, "group": "#CC79A7", "match": "#E69F00"}
+PRIMS = {
+    "filter": BLUE,
+    "filter 2": BLUE,
+    "label": VERMILLION,
+    "label 2": VERMILLION,
+    "rank": GREEN,
+    "group": "#CC79A7",
+    "match": "#E69F00",
+    "match 2": "#E69F00",
+    "search": "#7B3294",
+}
+# series id -> (primitive, dataset, metric); a primitive with two datasets keeps one colour
+SERIES = {
+    "filter": ("filter", "SciFact", "AUROC"),
+    "filter 2": ("filter", "O*NET", "agreement"),
+    "label": ("label", "CLINC150", "accuracy"),
+    "label 2": ("label", "When2Call", "accuracy"),
+    "rank": ("rank", "SciFact", "nDCG@10"),
+    "group": ("group", "CLINC150", "ARI"),
+    "match": ("match", "Abt-Buy", "F1"),
+    "match 2": ("match", "Amazon-Google", "F1"),
+    "search": ("search", "20 Newsgroups", "accuracy"),
+}
+_names = ["'{} ({}, {})'".format(*v) for v in SERIES.values()]
+LEGEND_EXPR = " : ".join(f"datum.label == '{k}' ? {n}" for (k, _), n in zip(SERIES.items(), _names, strict=True)) + " : ''"
 SCORE_NAME = {"filter": "AUROC", "label": "accuracy", "rank": "nDCG@10", "group": "ARI", "match": "F1"}
 
 
@@ -819,10 +843,10 @@ def run_groups() -> list[dict]:
             )
         add("rank", model, rows)
     for model, d in (
-        (JEV, load("group-clinc")),
-        (SECOND, next(x for x in runs("group-clinc") if "liquid" in str(x.get("model")))),
+        (JEV, load("group-criteria")),
+        (SECOND, next(x for x in runs("group-criteria") if "liquid" in str(x.get("model")))),
     ):
-        res = d["results"]
+        res = d["runs"]
         rows = [
             {
                 "name": "all pairs",
@@ -840,15 +864,13 @@ def run_groups() -> list[dict]:
             }
             for k in (3, 6, 12)
         ]
-        fit = fit_result("group-fit", model)
-        if fit:
-            fr = fit["fitted_run"]
+        if "with_fitted_plan" in res:
             rows.append(
                 {
-                    "name": f"fitted plan ({fit['plan']['knobs']['neighbours']} neighbours)",
+                    "name": f"fitted plan ({res['with_fitted_plan']['neighbours']} neighbours)",
                     "kind": "fitted",
-                    "tokens": fr["input_tokens"],
-                    "score": fr["adjusted_rand_index"],
+                    "tokens": res["with_fitted_plan"]["input_tokens"],
+                    "score": res["with_fitted_plan"]["adjusted_rand_index"],
                 }
             )
         add("group", model, rows)
@@ -879,13 +901,112 @@ def run_groups() -> list[dict]:
                 }
             )
         add("match", model, rows)
+    for model, d in (
+        (JEV, load("onet-questions")),
+        (SECOND, next((x for x in runs("onet-questions") if "liquid" in str(x.get("model"))), None)),
+    ):
+        if d is None:
+            continue
+        r = d["runs"]
+        rows = [
+            {
+                "name": "1 per request",
+                "kind": "brute",
+                "tokens": r["pack_1_run_a"]["input_tokens"],
+                "score": r["pack_1_run_a"]["agreement_with_reference"],
+            }
+        ]
+        rows += [
+            {
+                "name": f"{n} per request",
+                "kind": "reshape",
+                "tokens": r[f"pack_{n}"]["input_tokens"],
+                "score": r[f"pack_{n}"]["agreement_with_reference"],
+            }
+            for n in (5, 10, 25, 50)
+        ]
+        add("filter 2", model, rows)
+    for model, d in (
+        (JEV, load("when2call-pack")),
+        (SECOND, next((x for x in runs("when2call-pack") if "liquid" in str(x.get("model"))), None)),
+    ):
+        if d is None:
+            continue
+        r = d["runs"]
+        rows = [
+            {
+                "name": "1 per request",
+                "kind": "brute",
+                "tokens": r["pack_1_run_a"]["input_tokens"],
+                "score": r["pack_1_run_a"]["accuracy_vs_gold"],
+            }
+        ]
+        rows += [
+            {
+                "name": f"{n} per request",
+                "kind": "reshape",
+                "tokens": r[f"pack_{n}"]["input_tokens"],
+                "score": r[f"pack_{n}"]["accuracy_vs_gold"],
+            }
+            for n in (5, 25)
+        ]
+        add("label 2", model, rows)
+    ng = load("search-newsgroups")
+    r = ng["runs"]
+    flat = r["flat_choice_over_19_groups"]
+    rows = [{"name": "flat Choice", "kind": "brute", "tokens": flat["input_tokens"], "score": flat["leaf_accuracy"]}]
+    rows += [
+        {
+            "name": f"beam {b}",
+            "kind": "reshape",
+            "tokens": r[f"beam_{b}"]["input_tokens"],
+            "score": r[f"beam_{b}"]["leaf_accuracy"],
+        }
+        for b in (1, 2, 3)
+    ]
+    rows.append(
+        {
+            "name": "fitted plan",
+            "kind": "fitted",
+            "tokens": r["with_fitted_plan"]["input_tokens"],
+            "score": r["with_fitted_plan"]["leaf_accuracy"],
+        }
+    )
+    add("search", JEV, rows)
+    for model, d in (
+        (JEV, next((x for x in runs("match-amazon-google-small") if "jev" in str(x.get("model"))), None)),
+        (SECOND, next((x for x in runs("match-amazon-google-small") if "liquid" in str(x.get("model"))), None)),
+    ):
+        if d is None:
+            continue
+        r = d["runs"]
+        rows = [{"name": "all pairs", "kind": "brute", "tokens": r["all_pairs"]["input_tokens"], "score": r["all_pairs"]["f1"]}]
+        rows += [
+            {
+                "name": f"{k} nearest",
+                "kind": "reshape",
+                "tokens": r[f"neighbours_{k}"]["input_tokens"],
+                "score": r[f"neighbours_{k}"]["f1"],
+            }
+            for k in (1, 3, 5, 10)
+        ]
+        if "with_fitted_plan" in r:
+            rows.append(
+                {
+                    "name": "fitted plan",
+                    "kind": "fitted",
+                    "tokens": r["with_fitted_plan"]["input_tokens"],
+                    "score": r["with_fitted_plan"]["f1"],
+                }
+            )
+        add("match 2", model, rows)
     return groups
 
 
 def halo_text(x: float, y: float, label: str, xs: alt.Scale, ys: alt.Scale, **kw: object) -> alt.LayerChart:
     """A label with a white outline so it stays readable over lines and points."""
     under = text(x, y, label, x_scale=xs, y_scale=ys, **kw).mark_text(
-        stroke="white", strokeWidth=5, strokeJoin="round", opacity=1, **_mark_kw(kw)
+        stroke="white", strokeWidth=3, strokeJoin="round", opacity=1, **_mark_kw(kw)
     )
     over = text(x, y, label, x_scale=xs, y_scale=ys, **kw)
     return alt.layer(under, over)
@@ -909,13 +1030,16 @@ START_OFFSET = {
     ("filter", JEV): (16, -4, "left"),
     ("label", JEV): (16, -4, "left"),
     ("rank", JEV): (16, 0, "left"),
-    ("group", JEV): (16, 0, "left"),
+    ("group", JEV): (0, 26, "center"),
     ("match", JEV): (0, -26, "center"),
+    ("match 2", JEV): (0, -54, "center"),
+    ("match 2", SECOND): (0, -30, "center"),
+    ("search", JEV): (-16, 24, "right"),
     ("match", SECOND): (20, 30, "right"),
-    ("filter", SECOND): (-14, -26, "right"),
-    ("label", SECOND): (0, -28, "center"),
+    ("filter", SECOND): (-14, 28, "right"),
+    ("label", SECOND): (-18, -30, "right"),
     ("rank", SECOND): (16, 0, "left"),
-    ("group", SECOND): (16, 4, "left"),
+    ("group", SECOND): (0, -28, "center"),
 }
 PICK_OFFSET = {
     ("filter", JEV): (0, -16, "center"),
@@ -923,6 +1047,10 @@ PICK_OFFSET = {
     ("rank", JEV): (-10, -15, "right"),
     ("group", JEV): (0, -16, "center"),
     ("match", JEV): (0, 16, "center"),
+    ("match 2", SECOND): (26, -18, "left"),
+    ("match 2", JEV): (0, 18, "center"),
+    ("label 2", JEV): (0, 20, "center"),
+    ("filter 2", JEV): (0, -16, "center"),
     ("match", SECOND): (0, -16, "center"),
     ("filter", SECOND): (0, 16, "center"),
     ("label", SECOND): (0, -16, "center"),
@@ -931,18 +1059,49 @@ PICK_OFFSET = {
 }
 
 
-def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = False) -> alt.LayerChart:
+POINT_RADIUS = 6.8  # pixels: half the 120 px^2 reshape marker plus its white ring
+SQUARE_RADIUS = 6.1  # pixels: half the side of the 120 px^2 square marker plus its ring
+HEAD_GAP = -2.3
+HEAD_TIP = 8.1  # pixels from the arrowhead's centre to its tip (260 px^2 triangle)
+
+
+# label offsets for the one-model figures, where the model name is not in the label
+START_ONE = {
+    ("match 2", JEV): (0, -26, "center"),
+    ("match", JEV): (-16, 30, "right"),
+    ("group", JEV): (16, 28, "left"),
+    ("group", SECOND): (0, 32, "center"),
+    ("match 2", SECOND): (0, -28, "center"),
+    ("label", SECOND): (0, -28, "center"),
+}
+
+
+def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = False, only: str | None = None) -> alt.LayerChart:
     w = 760
-    xdom = (7e3, 4.5e6)
+    xdom = (3e3, 1e7)
     xs = alt.Scale(type="log", domain=list(xdom))
     ys = alt.Scale(domain=list(ydom))
-    groups = run_groups()
-    domain, range_ = list(PRIMS), list(PRIMS.values())
+    groups = [g for g in run_groups() if only is None or g["model"] == only]
+    present = [k for k in PRIMS if any(g["prim"] == k for g in groups)]
+    domain, range_ = present, [PRIMS[k] for k in present]
 
-    def px_angle(x0: float, y0: float, x1: float, y1: float) -> float:
-        lx = lambda v: (math.log10(v) - math.log10(xdom[0])) / (math.log10(xdom[1]) - math.log10(xdom[0])) * w  # noqa: E731
-        ly = lambda v: (ydom[1] - v) / (ydom[1] - ydom[0]) * h  # noqa: E731
-        return math.degrees(math.atan2(lx(x1) - lx(x0), -(ly(y1) - ly(y0))))
+    lg0, lg1 = math.log10(xdom[0]), math.log10(xdom[1])
+
+    def to_px(x: float, y: float) -> tuple[float, float]:
+        return (math.log10(x) - lg0) / (lg1 - lg0) * w, (ydom[1] - y) / (ydom[1] - ydom[0]) * h
+
+    def to_data(px: float, py: float) -> tuple[float, float]:
+        return 10 ** (lg0 + px / w * (lg1 - lg0)), ydom[1] - py / h * (ydom[1] - ydom[0])
+
+    def head_toward(x0: float, y0: float, x1: float, y1: float, radius: float) -> tuple[float, float, float, float]:
+        """Arrowhead centre, its angle, and the arrow's visible end: the tip touches the edge of the point at (x1, y1)."""
+        (ax, ay), (bx, by) = to_px(x0, y0), to_px(x1, y1)
+        length = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / length, (by - ay) / length
+        back = radius + HEAD_GAP + HEAD_TIP  # from the target's centre to the head's centre
+        hx, hy = bx - ux * back, by - uy * back
+        angle = math.degrees(math.atan2(ux, -uy))
+        return (*to_data(hx, hy), angle, length)
 
     color = alt.Color("prim:N", scale=alt.Scale(domain=domain, range=range_), legend=None)
     layers = []
@@ -950,7 +1109,7 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
         srt = sorted(g["rows"], key=lambda r: -r["tokens"])
         layers.append(
             alt.Chart(data([{"x": r["tokens"], "y": r["score"], "o": i, "prim": g["prim"]} for i, r in enumerate(srt)]))
-            .mark_line(clip=True, strokeWidth=1.3, opacity=0.4, strokeDash=[1, 0] if g["model"] == JEV else [5, 3])
+            .mark_line(clip=True, strokeWidth=1.3, opacity=0.4, strokeDash=[1, 0] if only or g["model"] == JEV else [5, 3])
             .encode(x=alt.X("x:Q", scale=xs), y=alt.Y("y:Q", scale=ys), order="o:Q", color=color)
         )
     arrows, heads = [], []
@@ -958,24 +1117,12 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
         bf = next(r for r in g["rows"] if r["kind"] == "brute")
         pk = next((r for r in g["rows"] if r["pick"]), None)
         if pk:
-            arrows.append(
-                {
-                    "x": bf["tokens"],
-                    "x2": pk["tokens"],
-                    "y": bf["score"],
-                    "y2": pk["score"],
-                    "prim": g["prim"],
-                    "model": g["model"],
-                }
+            hx, hy, angle, length = head_toward(
+                bf["tokens"], bf["score"], pk["tokens"], pk["score"], POINT_RADIUS if g["model"] == JEV else SQUARE_RADIUS
             )
-            heads.append(
-                {
-                    "x": bf["tokens"] * (pk["tokens"] / bf["tokens"]) ** 0.9,
-                    "y": bf["score"] + (pk["score"] - bf["score"]) * 0.9,
-                    "angle": px_angle(bf["tokens"], bf["score"], pk["tokens"], pk["score"]),
-                    "prim": g["prim"],
-                }
-            )
+            if length > POINT_RADIUS + 2 * HEAD_TIP:
+                arrows.append({"x": bf["tokens"], "x2": hx, "y": bf["score"], "y2": hy, "prim": g["prim"], "model": g["model"]})
+                heads.append({"x": hx, "y": hy, "angle": angle, "prim": g["prim"]})
     layers.append(
         alt.Chart(data(arrows))
         .mark_rule(clip=True, strokeWidth=2.8)
@@ -985,7 +1132,15 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
             y=alt.Y("y:Q", scale=ys),
             y2="y2:Q",
             color=color,
-            strokeDash=alt.StrokeDash("model:N", scale=alt.Scale(domain=[JEV, SECOND], range=[[1, 0], [5, 3]]), legend=None),
+            **(
+                {}
+                if only
+                else {
+                    "strokeDash": alt.StrokeDash(
+                        "model:N", scale=alt.Scale(domain=[JEV, SECOND], range=[[1, 0], [5, 3]]), legend=None
+                    )
+                }
+            ),
         )
     )
     pts = [
@@ -996,7 +1151,9 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
     shape = alt.Shape(
         "model:N",
         scale=alt.Scale(domain=[JEV, SECOND], range=["circle", "square"]),
-        legend=alt.Legend(title="model", orient="right", symbolStrokeColor=INK, symbolFillColor="#ffffff") if top else None,
+        legend=alt.Legend(title="model", orient="right", symbolStrokeColor=INK, symbolFillColor="#ffffff")
+        if top and only is None
+        else None,
     )
     layers.append(
         alt.Chart(data(pts))
@@ -1017,7 +1174,7 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
                 "y:Q",
                 scale=ys,
                 axis=alt.Axis(
-                    title="score against ground truth (higher is better; each primitive has its own metric)" if single else None,
+                    title="score against ground truth (higher is better)" if single else None,
                     format=".2f",
                     values=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
                     if single
@@ -1030,9 +1187,10 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
                 "prim:N",
                 scale=alt.Scale(domain=domain, range=range_),
                 legend=alt.Legend(
-                    title="primitive (metric)",
+                    title="primitive (dataset, metric)",
+                    labelLimit=320,
                     orient="right",
-                    labelExpr="datum.label == 'filter' ? 'filter (AUROC)' : datum.label == 'label' ? 'label (accuracy)' : datum.label == 'rank' ? 'rank (nDCG@10)' : datum.label == 'group' ? 'group (ARI)' : 'match (F1)'",
+                    labelExpr=LEGEND_EXPR,
                 )
                 if top
                 else None,
@@ -1061,12 +1219,14 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
     for g in groups:
         bf = next(r for r in g["rows"] if r["kind"] == "brute")
         pk = next((r for r in g["rows"] if r["pick"]), None)
-        dx, dy, align = START_OFFSET[(g["prim"], g["model"])]
+        dx, dy, align = (START_ONE if only else START_OFFSET).get(
+            (g["prim"], g["model"]), START_OFFSET.get((g["prim"], g["model"]), (16, 0, "left"))
+        )
         layers.append(
             halo_text(
                 bf["tokens"],
                 bf["score"],
-                f"{g['prim']}, {g['model']}",
+                f"{SERIES[g['prim']][0]}, {SERIES[g['prim']][1]}" + ("" if only else f", {g['model']}"),
                 xs,
                 ys,
                 dx=dx,
@@ -1079,7 +1239,7 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
             )
         )
         if pk:
-            dx, dy, align = PICK_OFFSET[(g["prim"], g["model"])]
+            dx, dy, align = PICK_OFFSET.get((g["prim"], g["model"]), (0, -16, "center"))
             layers.append(
                 halo_text(
                     pk["tokens"],
@@ -1099,16 +1259,20 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
 
 
 def pareto() -> None:
-    chart = pareto_panel((0.5, 1.02), 620, True, single=True).properties(
-        title=alt.TitleParams(
-            "Every primitive: the brute force, and the move to the cheapest reshape that keeps 97% of its score",
-            subtitle=[
-                "Ringed marker: the brute force. Arrow: to the cheapest reshape within 3% of its score, labelled with its setting. Diamond: the setting the fit chose (the fitted run's tokens, without the one-off fit).",
-                f"Circle, solid: {JEV}. Square, dashed: {SECOND} (Liquid AI, via OpenRouter), on smaller samples. Thin lines join each run's other reshapes. Rank: N=100 (Jev), N=50 (second model).",
-            ],
+    for model, name, note in (
+        (JEV, "pareto_jev", "jev-1.14.0"),
+        (SECOND, "pareto_d12", "d1.2-ultra (Liquid AI, via OpenRouter), on smaller samples"),
+    ):
+        one = pareto_panel((0.64, 1.01), 560, True, single=True, only=model).properties(
+            title=alt.TitleParams(
+                f"{model}: the brute force, and the move to the cheapest reshape that keeps 97% of its score",
+                subtitle=[
+                    "Ringed marker: the brute force. Arrow: to the cheapest reshape within 3% of its score, labelled with its setting. Diamond: the setting the fit chose (the fitted run's tokens, without the one-off fit).",
+                    f"{note}. Thin lines join each run's other reshapes. O*NET: agreement with a model-made reference. Newsgroups: flat Choice is the reference.",
+                ],
+            )
         )
-    )
-    out(chart.resolve_scale(color="independent", shape="independent"), "pareto")
+        out(one.resolve_scale(color="independent", shape="independent"), name)
 
 
 def match_fig() -> None:

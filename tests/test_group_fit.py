@@ -1,4 +1,4 @@
-"""Group.fit: choosing the neighbour count from an audit of sampled anchors against the blocker's full neighbour lists."""
+"""Group.fit: choosing the neighbour count by how well the clustering from fewer neighbours matches the one from all of them."""
 
 import pytest
 
@@ -10,26 +10,26 @@ from jephos.schema import NoulA, noul
 
 QUESTION = noul("do these two reports describe the same bug?")
 
-# 40 items; positions 2m and 2m+1 are duplicates, nothing else is.
-ITEMS = [f"report-{i}" for i in range(40)]
+# 60 items; positions 4m..4m+3 are the same bug, nothing else is.
+N = 60
+ITEMS = [f"report-{i}" for i in range(N)]
 
 
 def is_duplicate(a, b):
-    return int(a.split("-")[1]) // 2 == int(b.split("-")[1]) // 2
+    return int(a.split("-")[1]) // 4 == int(b.split("-")[1]) // 4
 
 
-def ring_blocker(duplicate_rank, calls=None):
-    """Position i's neighbours are i+2, i+3, ... (mod 40), with its duplicate i^1 placed at `duplicate_rank`."""
+def ring_blocker(first_rank, calls=None):
+    """Position i's neighbours are the next positions on a ring, with its three group mates at ranks first_rank, +1, +2."""
 
     def blocker(items, k):
         if calls is not None:
             calls.append((len(items), k))
-        n = len(items)
         rows = []
-        for i in range(n):
-            others = [(i + d) % n for d in range(2, n)]
-            others.insert(duplicate_rank - 1, i ^ 1)
-            rows.append(others[:k])
+        for i in range(len(items)):
+            mates = [m for m in range(i // 4 * 4, i // 4 * 4 + 4) if m != i]
+            others = [(i + d) % len(items) for d in range(1, len(items)) if (i + d) % len(items) not in mates]
+            rows.append((others[: first_rank - 1] + mates + others[first_rank - 1 :])[:k])
         return rows
 
     return blocker
@@ -67,43 +67,42 @@ def send_judging_duplicates(sent):
     return send
 
 
-def test_fit_picks_the_smallest_rung_that_holds_the_duplicates():
-    grouper = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5), blocker_id="ring-v1")
+def test_fit_picks_the_smallest_rung_that_holds_the_clusters():
+    grouper = Group(QUESTION, blocker=ring_blocker(first_rank=5), blocker_id="ring-v1")
 
-    fitted = grouper.fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12)
+    fitted = grouper.fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12)
 
     plan = fitted.plan
     assert plan.primitive == "group"
     assert plan.knobs == {"neighbours": 6}
     assert fitted.neighbours == 6
-    assert plan.metric == "recall_within_max_neighbours"
+    assert plan.metric == "clustering_agreement_with_max_neighbours"
+    assert plan.tolerance == 0.9
     assert plan.quality_kept == 1.0
     assert plan.quality_lower == 1.0
-    # distinct pairs over all 40 items: 20 duplicate pairs plus 40 per offset 2..k (offsets 2..k-1 when the duplicate is beyond k)
-    assert plan.cost_ratio == 220 / 460
+    assert plan.cost_ratio == 0.5
     assert plan.model == "m-1"
     assert plan.shortlist_id == "ring-v1"
-    assert plan.sample_size == 10
+    assert plan.sample_size == 30
     assert plan.seed == 0
     assert [c.knobs for c in plan.candidates] == [{"neighbours": 3}, {"neighbours": 6}, {"neighbours": 12}]
+    # at rank 3 no group mate is offered yet, so every anchor stays alone while the reference has them in groups
     assert [c.quality_kept for c in plan.candidates] == [0.0, 1.0, 1.0]
     assert [c.quality_lower for c in plan.candidates] == [0.0, 1.0, 1.0]
-    assert [c.cost_ratio for c in plan.candidates] == [120 / 460, 220 / 460, 1.0]
-    assert "not recall of all pairs" in plan.candidates[0].note
-    assert plan.candidates[2].note.startswith(
-        "reference: share of the pairs judged same (P(same) >= 0.5) within rank 12 on 10 anchors"
-    )
+    assert [c.cost_ratio for c in plan.candidates] == [180 / 630, 0.5, 1.0]
+    assert "only anchors are compared" in plan.candidates[0].note
+    assert plan.candidates[2].note.startswith("reference: agreement (adjusted Rand index) on 30 sampled anchors")
 
 
-def test_a_duplicate_at_rank_one_is_kept_by_the_smallest_rung():
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=1)).fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12)
+def test_group_mates_at_rank_one_are_kept_by_the_smallest_rung():
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=1)).fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12)
 
     assert fitted.plan.knobs == {"neighbours": 3}
-    assert fitted.plan.cost_ratio == 100 / 460
+    assert fitted.plan.cost_ratio == 1 / 7
 
 
-def test_fit_keeps_max_neighbours_when_the_duplicates_sit_beyond_every_smaller_rung():
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=10)).fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12)
+def test_fit_keeps_max_neighbours_when_the_group_mates_sit_beyond_every_smaller_rung():
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=10)).fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12)
 
     plan = fitted.plan
     assert plan.knobs == {"neighbours": 12}
@@ -113,10 +112,10 @@ def test_fit_keeps_max_neighbours_when_the_duplicates_sit_beyond_every_smaller_r
 
 
 def test_an_audit_with_no_likely_duplicate_keeps_max_neighbours_and_says_so():
-    # The blocker never offers a duplicate, and every pair it offers is answered P(same) = 0.1.
-    no_duplicates = Group(QUESTION, blocker=lambda items, k: [[(i + 2) % 40, (i + 3) % 40] for i in range(40)])
+    # The blocker never offers a group mate, and every pair it offers is answered P(same) = 0.1.
+    no_duplicates = Group(QUESTION, blocker=lambda items, k: [[(i + 5) % N, (i + 6) % N] for i in range(N)])
 
-    plan = no_duplicates.fit(ITEMS, PairBackend(other=0.1), anchors=10, max_neighbours=12).plan
+    plan = no_duplicates.fit(ITEMS, PairBackend(other=0.1), anchors=30, max_neighbours=12).plan
 
     assert plan.knobs == {"neighbours": 12}
     assert (plan.quality_kept, plan.quality_lower, plan.cost_ratio) == (1.0, 1.0, 1.0)
@@ -125,20 +124,24 @@ def test_an_audit_with_no_likely_duplicate_keeps_max_neighbours_and_says_so():
 
 
 def test_selection_uses_the_lower_bound_not_the_point_estimate():
-    # 39 of 40 items have their duplicate at rank 1, one has it at rank 10.
+    # Two of fifteen groups have their mates at rank 10, the rest at rank 1.
+    rank_one, rank_ten = ring_blocker(first_rank=1), ring_blocker(first_rank=10)
+
     def blocker(items, k):
-        rows = []
-        for i in range(40):
-            others = [(i + d) % 40 for d in range(2, 40)]
-            others.insert(9 if i in (0, 1) else 0, i ^ 1)
-            rows.append(others[:k])
-        return rows
+        near, far = rank_one(items, k), rank_ten(items, k)
+        return [far[i] if i // 4 in (13, 14) else near[i] for i in range(len(items))]
 
-    plan = Group(QUESTION, blocker=blocker).fit(ITEMS, PairBackend(), anchors=40, max_neighbours=12).plan
+    plan = Group(QUESTION, blocker=blocker).fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12, seed=3, tolerance=0.92).plan
 
-    assert plan.candidates[0].quality_kept == 38 / 40
-    assert plan.candidates[0].quality_lower < 0.97
+    assert plan.candidates[0].quality_kept == pytest.approx(0.942, abs=0.001)
+    assert plan.candidates[0].quality_lower == pytest.approx(0.905, abs=0.001)
     assert plan.knobs == {"neighbours": 12}
+
+
+def test_fit_audits_at_most_half_of_the_items():
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=5)).fit(ITEMS, PairBackend(), anchors=3000, max_neighbours=12)
+
+    assert fitted.plan.sample_size == 30
 
 
 def test_fit_needs_a_blocker():
@@ -149,50 +152,49 @@ def test_fit_needs_a_blocker():
 def test_fit_calls_the_blocker_once_on_all_items_with_max_neighbours():
     calls = []
 
-    Group(QUESTION, blocker=ring_blocker(duplicate_rank=5, calls=calls)).fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12)
+    Group(QUESTION, blocker=ring_blocker(first_rank=5, calls=calls)).fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12)
 
-    assert calls == [(40, 12)]
+    assert calls == [(60, 12)]
 
 
 def test_a_pair_two_anchors_offer_is_asked_once():
-    # Every item is an anchor and offers 12 neighbours, 480 offers in all; each of the 20 duplicate pairs is offered from both
-    # of its ends, so 460 distinct pairs are asked.
+    # 30 anchors offer 12 neighbours each, 360 offers in all; a pair is offered twice when both its ends are anchors and each
+    # lists the other, so fewer distinct pairs are asked.
     backend = PairBackend()
 
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5)).fit(ITEMS, backend, anchors=40, max_neighbours=12)
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=5)).fit(ITEMS, backend, anchors=30, max_neighbours=12)
 
-    assert fitted.plan.sample_size == 40
-    assert backend.judged == 460
+    assert fitted.plan.sample_size == 30
+    assert backend.judged == 339
 
 
 def test_the_fit_round_is_fresh_and_the_run_rounds_are_not():
     sent = []
     send = send_judging_duplicates(sent)
-    neighbours = ring_blocker(duplicate_rank=5)(ITEMS, 12)
+    neighbours = ring_blocker(first_rank=5)(ITEMS, 12)
 
     fitted = drive_with(
-        Group(QUESTION, blocker=ring_blocker(duplicate_rank=5)).fit_steps(ITEMS, neighbours, anchors=40, max_neighbours=12),
-        send,
+        Group(QUESTION, blocker=ring_blocker(first_rank=5)).fit_steps(ITEMS, neighbours, anchors=30, max_neighbours=12), send
     )
-    drive_with(fitted.run_steps(ITEMS, ring_blocker(duplicate_rank=5)(ITEMS, 6)), send)
+    drive_with(fitted.run_steps(ITEMS, ring_blocker(first_rank=5)(ITEMS, 6)), send)
 
-    assert sent == [(460, True), (1, False), (219, False)]
+    assert sent == [(339, True), (1, False), (314, False)]
 
 
 def test_the_same_seed_gives_the_same_plan():
-    grouper = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5))
+    grouper = Group(QUESTION, blocker=ring_blocker(first_rank=5))
 
-    first = grouper.fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12, seed=3)
-    second = grouper.fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12, seed=3)
+    first = grouper.fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12, seed=3)
+    second = grouper.fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12, seed=3)
 
     assert first.plan == second.plan
     assert first.plan.seed == 3
 
 
 def test_fit_does_not_change_the_group_it_was_called_on():
-    grouper = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5))
+    grouper = Group(QUESTION, blocker=ring_blocker(first_rank=5))
 
-    fitted = grouper.fit(ITEMS, PairBackend(), anchors=10, max_neighbours=12)
+    fitted = grouper.fit(ITEMS, PairBackend(), anchors=30, max_neighbours=12)
 
     assert grouper.plan is None
     assert grouper.neighbours is None
@@ -200,8 +202,8 @@ def test_fit_does_not_change_the_group_it_was_called_on():
 
 
 def test_a_plan_survives_save_and_load(tmp_path):
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5), blocker_id="ring-v1").fit(
-        ITEMS, PairBackend(), anchors=10, max_neighbours=12
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=5), blocker_id="ring-v1").fit(
+        ITEMS, PairBackend(), anchors=30, max_neighbours=12
     )
     path = tmp_path / "group.plan.json"
 
@@ -209,12 +211,12 @@ def test_a_plan_survives_save_and_load(tmp_path):
     loaded = Plan.load(path)
 
     assert loaded == fitted.plan
-    assert Group(QUESTION, blocker=ring_blocker(duplicate_rank=5), blocker_id="ring-v1", plan=loaded).neighbours == 6
+    assert Group(QUESTION, blocker=ring_blocker(first_rank=5), blocker_id="ring-v1", plan=loaded).neighbours == 6
 
 
 def test_a_plan_fitted_on_another_model_is_refused_after_the_first_response():
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5)).fit(
-        ITEMS, PairBackend(model="m-1"), anchors=10, max_neighbours=12
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=5)).fit(
+        ITEMS, PairBackend(model="m-1"), anchors=30, max_neighbours=12
     )
     backend = PairBackend(model="m-2")
 
@@ -225,11 +227,11 @@ def test_a_plan_fitted_on_another_model_is_refused_after_the_first_response():
 
 
 def test_a_plan_fitted_with_another_blocker_is_refused_after_the_first_response():
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5), blocker_id="ring-v1").fit(
-        ITEMS, PairBackend(), anchors=10, max_neighbours=12
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=5), blocker_id="ring-v1").fit(
+        ITEMS, PairBackend(), anchors=30, max_neighbours=12
     )
     backend = PairBackend()
-    other = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5), blocker_id="ring-v2", plan=fitted.plan)
+    other = Group(QUESTION, blocker=ring_blocker(first_rank=5), blocker_id="ring-v2", plan=fitted.plan)
 
     with pytest.raises(PlanMismatchError, match="ring-v1"):
         other.run(ITEMS, backend)
@@ -239,28 +241,28 @@ def test_a_plan_fitted_with_another_blocker_is_refused_after_the_first_response(
 
 def test_the_fitted_neighbour_count_limits_the_pairs_a_later_run_judges():
     calls = []
-    fitted = Group(QUESTION, blocker=ring_blocker(duplicate_rank=5, calls=calls)).fit(
-        ITEMS, PairBackend(), anchors=10, max_neighbours=12
+    fitted = Group(QUESTION, blocker=ring_blocker(first_rank=5, calls=calls)).fit(
+        ITEMS, PairBackend(), anchors=30, max_neighbours=12
     )
     backend = PairBackend()
 
     result = fitted.run(ITEMS, backend)
 
-    assert calls == [(40, 12), (40, 6)]
-    assert backend.judged == 220
-    assert result.run.judgments == 220
-    assert result.clusters == [[2 * m, 2 * m + 1] for m in range(20)]
+    assert calls == [(60, 12), (60, 6)]
+    assert backend.judged == 315
+    assert result.run.judgments == 315
+    assert result.clusters == [[4 * m, 4 * m + 1, 4 * m + 2, 4 * m + 3] for m in range(15)]
 
 
 def test_plan_auto_fits_on_all_items_then_runs_them():
     calls = []
     backend = PairBackend()
 
-    result = group(ITEMS, QUESTION, backend=backend, blocker=ring_blocker(duplicate_rank=5, calls=calls), plan="auto")
+    result = group(ITEMS, QUESTION, backend=backend, blocker=ring_blocker(first_rank=5, calls=calls), plan="auto")
 
-    assert calls == [(40, 50), (40, 6)]
+    assert calls == [(60, 50), (60, 6)]
     assert result.plan.knobs == {"neighbours": 6}
-    assert result.plan.sample_size == 40
+    assert result.plan.sample_size == 30
     assert [c.knobs for c in result.plan.candidates] == [
         {"neighbours": 3},
         {"neighbours": 6},
@@ -268,11 +270,11 @@ def test_plan_auto_fits_on_all_items_then_runs_them():
         {"neighbours": 25},
         {"neighbours": 50},
     ]
-    # the audit judges all 780 pairs (each item's 39 others), the run the 220 within rank 6
-    assert backend.judged == 780 + 220
-    assert result.clusters == [[2 * m, 2 * m + 1] for m in range(20)]
+    # the audit judges the 30 anchors' neighbours up to rank 50, the run the 315 pairs within rank 6
+    assert backend.judged == 1191 + 315
+    assert result.clusters == [[4 * m, 4 * m + 1, 4 * m + 2, 4 * m + 3] for m in range(15)]
 
 
 def test_a_blocker_without_neighbours_or_a_plan_is_rejected_when_run():
     with pytest.raises(ValueError, match="neighbours"):
-        Group(QUESTION, blocker=ring_blocker(duplicate_rank=5)).run(ITEMS, PairBackend())
+        Group(QUESTION, blocker=ring_blocker(first_rank=5)).run(ITEMS, PairBackend())

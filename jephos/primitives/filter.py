@@ -20,7 +20,8 @@ size wins; when none passes, the plan keeps the current pack size and says so.
 Naive approach: one request per item, synchronously. For n items that is O(n) requests with no reuse across identical items and
 no protection against one bad item losing the whole run. `Filter` instead:
 
-- packs several items into one request (the question carries the item, so packs stay valid for any size the model accepts);
+- packs several items into one request (the question carries the item, so packs stay valid for any size the model accepts;
+  each question still repeats its instructions, so packing saves requests and per-request overhead, not question text);
 - deduplicates identical items to one judgment before sending anything;
 - isolates a failing item through split-on-failure, rather than losing a whole batch;
 - retries transient errors without splitting.

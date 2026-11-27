@@ -12,61 +12,61 @@
   "blocker_id": "BAAI/bge-small-en-v1.5",
   "clustering": "local_search",
   "pack_size": 50,
-  "tolerance": 0.97,
-  "anchors": 100,
+  "tolerance": 0.9,
+  "anchors": 60,
   "max_neighbours": 50,
   "fit": {
-    "pairs_judged": 4029,
-    "requests": 81,
-    "input_tokens": 251353,
-    "cost_usd": 0.0106,
-    "wall_time_s": 2.1
+    "pairs_judged": 2670,
+    "requests": 54,
+    "input_tokens": 166592,
+    "cost_usd": 0.007,
+    "wall_time_s": 1.5
   },
   "plan": {
     "knobs": {
-      "neighbours": 50
+      "neighbours": 25
     },
     "quality_kept": 1.0,
     "quality_lower": 1.0,
-    "cost_ratio": 1.0,
-    "metric": "recall_within_max_neighbours",
-    "sample_size": 100,
+    "cost_ratio": 0.4858,
+    "metric": "clustering_agreement_with_max_neighbours",
+    "sample_size": 60,
     "candidates": [
       {
         "knobs": {
           "neighbours": 3
         },
-        "quality_kept": 0.2529,
-        "quality_lower": 0.2343,
+        "quality_kept": 0.8275,
+        "quality_lower": 0.6571,
         "cost_ratio": 0.0701,
-        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 3; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
       },
       {
         "knobs": {
           "neighbours": 6
         },
-        "quality_kept": 0.4639,
-        "quality_lower": 0.4408,
+        "quality_kept": 0.8471,
+        "quality_lower": 0.7926,
         "cost_ratio": 0.1299,
-        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 6; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
       },
       {
         "knobs": {
           "neighbours": 12
         },
-        "quality_kept": 0.8092,
-        "quality_lower": 0.7881,
+        "quality_kept": 0.8954,
+        "quality_lower": 0.8624,
         "cost_ratio": 0.2292,
-        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 12; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
       },
       {
         "knobs": {
           "neighbours": 25
         },
-        "quality_kept": 0.974,
-        "quality_lower": 0.9601,
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
         "cost_ratio": 0.4858,
-        "note": "share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors, of which this share sits within rank 25; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
       },
       {
         "knobs": {
@@ -75,22 +75,22 @@
         "quality_kept": 1.0,
         "quality_lower": 1.0,
         "cost_ratio": 1.0,
-        "note": "reference: share of the pairs judged same (P(same) >= 0.5) within rank 50 on 100 anchors; pairs beyond rank 50 are not audited, so this is not recall of all pairs"
+        "note": "reference: agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
       }
     ]
   },
   "fitted_run": {
-    "neighbours": 50,
-    "adjusted_rand_index": 0.5849,
+    "neighbours": 25,
+    "adjusted_rand_index": 0.5952,
     "clusters": 78,
-    "pairs_judged": 5965,
-    "share_of_all_pairs": 0.325,
-    "unjudged_pairs": 12371,
-    "violations": 1125,
-    "requests": 121,
-    "input_tokens": 370516,
-    "cost_usd": 0.0156,
-    "wall_time_s": 3.0
+    "pairs_judged": 2898,
+    "share_of_all_pairs": 0.158,
+    "unjudged_pairs": 15438,
+    "violations": 1095,
+    "requests": 59,
+    "input_tokens": 180002,
+    "cost_usd": 0.0076,
+    "wall_time_s": 1.8
   },
   "reference": {
     "compared_with": "group-clinc.json",
@@ -130,5 +130,5 @@
     }
   },
   "errors": {},
-  "spent_usd_estimate": 0.0261
+  "spent_usd_estimate": 0.0146
 }

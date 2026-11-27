@@ -6,41 +6,75 @@ _Early work in progress_
 
 The name: _jev_ + _psēphos_ (_ψῆφος_ – a pebble used to cast a vote in Ancient Greece)
 
-Jev answers one small judgment in ~100ms for about $0.00004. Most real problems need thousands of them, and the interesting part is what you do with the answers: packing judgments into few requests, scheduling and dispatching those requests efficiently, and turning noisy per-item answers into a structure you can act on.
+jephos optimizes problems for decision models:
 
-Decision models make a judgment per item cheap enough to run over datasets that are too large to send to an LLM item by item. At some size even that gets too slow or expensive: all-pairs comparison grows quadratically, a 150-way choice repeats its options on every item, one request per item wastes round trips. Then the problem has to be reshaped, by packing many judgments into one request, showing a judgment fewer candidates, comparing in windows, or blocking before matching. jephos implements opinionated versions of those reshapings, each one measured against the brute-force run it replaces (see [`bench/`](bench)).
+```sh
+# Brute force:
+jephos filter "does this abstract bear on the claim?" pairs_scifact_1200.txt --pack-size 1
+# 1,200 requests · $0.027 · 26.6 s · AUROC 0.956
 
-jephos names those patterns and implements them:
+# With jephos:
+jephos filter "does this abstract bear on the claim?" pairs_scifact_1200.txt
+#    48 requests · $0.014 ·  1.3 s · AUROC 0.957
+```
 
-| Primitive                                   | What it does                                                                                     | Status |
-|---------------------------------------------|--------------------------------------------------------------------------------------------------|--------|
-| [`filter`](jephos/primitives/filter.py)     | keep the items that match | implemented |
-| [`label`](jephos/primitives/label.py)       | route each item to an outcome — Score levels *are* the outcomes, so there's no threshold to tune | implemented |
-| [`rank`](jephos/primitives/rank.py)         | put candidates in order by one Choice over all of them; it promises the best few positions, not a total order | implemented |
-| [`group`](jephos/primitives/group.py)       | partition items into classes you didn't know in advance, judging pairs (all of them, or the ones your blocker offers) | implemented |
-| [`search`](jephos/primitives/search.py)     | walk a tree to the right leaf for each item, one Choice per level, with a beam | implemented |
-| [`minimize`](jephos/primitives/minimize.py) | shrink a misbehaving input to the part that actually decides it | implemented |
-| [`match`](jephos/primitives/match.py)       | line up two sets against each other, judging pairs across them (all of them, or the ones your cross-set blocker offers), with optimal one-to-one assignment | implemented |
 
-Around the primitives:
+## What jephos does
 
-| Capability | Status |
-|------------|--------|
-| Command line for every primitive (`filter`, `label`, `rank`, `group`, `match`, `search`, `minimize`) | implemented |
-| Fitting a plan on a slice of your data: `label` (options per judgment), `filter` (pack size), `group` and `match` (neighbours), `search` (beam) | implemented |
-| Resuming an interrupted run from its journal; `pack`/`unpack` helpers for your own request layer | implemented |
-| Warm-up streaming (fit on the first items of a stream, then continue) for `filter` and `label` | implemented |
-| Repeated judgments in `minimize`; clustering choices in `group` | implemented |
-| Benchmarks on a second model (liquid/d1.2-ultra) | implemented for `filter`, `label`, `rank`, `group`, `match` |
-| `match`: primitive, command line and benchmark (Abt-Buy) | implemented |
+Decision models make a judgment per item cheap enough to run over datasets that are too large to send to an LLM item by item. For example, Jev answers one small judgment in ~100ms for about $0.00004.
 
-[Status](docs/STATUS.md) lists what is done and what remains, with the measured results behind each claim in [`bench/RESULTS.md`](bench/RESULTS.md).
+At scale, real problems need thousands of decisions, and even the cheap inference gets too slow or expensive: all-pairs comparison grows quadratically, a 150-way choice repeats its options on every item, one request per item wastes round trips. Then the **problem has to be reshaped**, by packing many judgments into one request, showing a judgment fewer candidates, or blocking before matching. For example, [TypeSafe: Parallel questions](https://docs.typesafe.ai/cookbooks/parallel_questions) demonstrates batching all questions about a document into one Jev call without changing the answers.
 
-See the [usage guide](docs/USAGE.md) for how to use them and the [measured results](bench/RESULTS.md) for what they buy.
+jephos **automates** this reshaping and its evaluation. 
 
-Each one handles the parts that are tedious to get right every time: request packing, concurrency-aware scheduling, split-on-failure so one bad item doesn't lose a whole batch, and reporting where the structure it built is untrustworthy.
+It implements opinionated reshaping algorithms for these primitives:
 
-## Python
+- [filter](jephos/primitives/filter.py)
+- [label](jephos/primitives/label.py)
+- [rank](jephos/primitives/rank.py)
+- [group](jephos/primitives/group.py)
+- [search](jephos/primitives/search.py)
+- [minimize](jephos/primitives/minimize.py)
+- [match](jephos/primitives/match.py)
+
+It can figure out the ideal knobs for an algorithm on a dataset itself, like batch size, options per judgement etc., by measuring a slice of the data against the brute-force result and picking the cheapest combination above a user-defined tolerance (default 97%).
+
+
+## Does this actually work?
+
+Yes, we measure it. Better for some algorithms than for others. Note that the x-axis is logarithmic. [Details](bench/RESULTS.md).
+
+![Jev: score against total input tokens for each primitive, from the brute force to the cheapest reshape that keeps 97% of its score](bench/figures/pareto_jev.png)
+
+
+## How jephos optimizes
+
+| Reshape | What changes | Brute force | jephos | Primitives | Knob / fit |
+|---|---|---|---|---|---|
+| Pack | Many judgments per request | $n$ requests | $\lceil n/q \rceil$ requests | filter, label, group, match, search, minimize | pack size; `Filter.fit` |
+| Show fewer options | Each item sees $s$ of the $m$ options | $O(n \cdot m)$ tokens | $O(n \cdot s)$ tokens | label | options per judgment; `Label.fit` |
+| Block pairs | Judge only each item's $k$ nearest candidates | $O(n^2)$ judgments (match: $\lvert L \rvert \cdot \lvert R \rvert$) | $O(n \cdot k)$ judgments (match: $\lvert L \rvert \cdot k$) | group, match | neighbours; `Group.fit`, `Match.fit` |
+| One Choice over candidates | One question over all candidates | $n$ judgments per query | $1$ judgment per query ($n \le 255$), tokens still $O(n)$ | rank | top, request cap |
+| Beam tree walk | One Choice per level over the children | one Choice over all $L$ leaves (impossible above 255) | about $\text{beam} \cdot D$ judgments per item, $b$ options each | search (simulated, one small real tree) | beam; `Search.fit` |
+| Batch the round | Ask every candidate reduction at once | one judgment per step, sequential | $O(\log n)$ rounds when few lines matter | minimize (simulated) | votes |
+
+$n$ items, $q$ judgments per request, $m$ options in the full question and $s$ in a shortlist, $k$ nearest candidates per item, $\lvert L \rvert$ and $\lvert R \rvert$ the two sets in `match`, $L$ leaves, $D$ levels and $b$ children per node in a tree.
+
+jephos also handles the boring parts: packing, concurrency-aware scheduling, split-on-failure, and flagging untrustworthy structure.
+
+
+## Usage
+
+See [docs/USAGE.md](docs/USAGE.md) for details.
+
+Install:
+
+```sh
+pip install "jephos[typesafe]"     # or "jephos[cli]"
+export TYPESAFE_API_KEY=...        # or OPENROUTER_API_KEY=...
+```
+
+### Python
 
 Each primitive is a class (`Filter`, `Label`, `Rank`) with `run`, `run_async` and a sans-IO `run_steps`; `filter`, `label` and `rank` are one-line wrappers over them. Results line up with the input by position, so duplicate or unhashable items work:
 
@@ -55,21 +89,14 @@ tickets = [
 result = filter(tickets, noul("does this need billing team attention?"), backend=TypeSafeBackend())
 
 result.kept_items  # ['customer says billing is broken', 'customer wants a refund for a duplicate charge']
-result.p_yes       # [0.73, 0.15, 0.88], one per input position
-result.run         # usage of the call: requests, judgments, tokens, wall time
-result.failed      # () -- positions whose judgment failed after split-on-failure
+result.p_yes  # [0.73, 0.15, 0.88], one per input position
+result.run  # usage of the call: requests, judgments, tokens, wall time
+result.failed  # () -- positions whose judgment failed after split-on-failure
 ```
 
-`Filter(...).stream(items, backend)` and `Label(...).stream(...)` yield each item's result as its judgment completes. [`examples/`](examples) has runnable scripts for each primitive, with replay fixtures so they work without a key. The [usage guide](docs/USAGE.md) covers all six primitives (`group`, `search` and `minimize` as well), keeping a big run cheap, and plugging in your own request layer.
+`Filter(...).stream(items, backend)` and `Label(...).stream(...)` yield each item's result as its judgment completes. [`examples/`](examples) has runnable scripts for each primitive, with replay fixtures so they work without a key. The [usage guide](docs/USAGE.md) covers all primitives (`group`, `search` and `minimize` as well), keeping a big run cheap, and plugging in your own request layer.
 
-## Command line
-
-```
-pip install "jephos[cli]"
-export TYPESAFE_API_KEY=...
-```
-
-The default service is TypeSafe, pinned to an exact Jev version. `--vendor openrouter --model <maker>/<model>` (key in `OPENROUTER_API_KEY`) reaches the other decision models OpenRouter serves, for example `--model perplexity/pplx-decider-v1.2`; `--base-url` and `--api-key-env` point at any other service that accepts the same request body, and `--max-usd 0.05` stops the run before it would spend more than that.
+### CLI
 
 `filter` takes a question, the way `grep` takes a pattern:
 
@@ -126,9 +153,16 @@ $ jephos rank "the build log shows a different package version being resolved th
 1 request(s), 1 judgment(s), 353 in / 43 out tokens, 0.21s
 ```
 
-The last line carries `separation` (top probability over second — how decisive the pick is; `null` when the runner-up has probability 0) and `gate`, which stays empty unless `--gate` names one or more absolute yes/no questions to check alongside the ranking (`--gate "does any of these actually explain the failure?"`), all in the same request.
+More CLI features:
 
-`--true`/`--false` add criteria to `filter`'s question inline; `--outcome`'s descriptions do the same job for `label`, and are optional — `--outcome billing` with no `=DESCRIPTION` works when the name speaks for itself. `--probe some.json` swaps the inline question for one worth naming, versioning, and reviewing on its own — see [`examples/dependency_fixes_probe.json`](examples/dependency_fixes_probe.json) for what one looks like. `rank` prints only the best `--top` candidates (10 by default), since the order beyond the head is not reliable. `jephos filter --help`, `jephos label --help`, and `jephos rank --help` list every flag.
+```sh
+# Set a spending limit
+jephos --max-usd 0.05 ...
+
+# Use other models and providers
+OPENROUTER_API_KEY= ... jephos --vendor openrouter --model perplexity/pplx-decider-v1.2 ...
+```
+
 
 ### Checking a reshape against brute force
 
@@ -151,4 +185,46 @@ $ diff brute.txt packed.txt && echo identical
 identical
 ```
 
-Both runs kept the same 47 tickets. On larger inputs a few borderline items can flip; the benchmark in [`bench/RESULTS.md`](bench/RESULTS.md) measures how many, against the flips between two identical brute-force runs. The CLI has no brute-force mode for `rank`, `group`, `search` or `minimize`, and no command for the last three.
+Both runs kept the same 47 tickets. On larger inputs a few borderline items can flip; the benchmark in [bench/RESULTS.md](bench/RESULTS.md) measures how many, against the flips between two identical brute-force runs. The CLI has no brute-force mode for `rank`, `group`, `search` or `minimize`.
+
+### Bring your own request layer
+
+Every primitive is a sans-IO algorithm, so sending requests is a swap of one object. Implement a `Backend` and keep jephos's packing, retries, split-on-failure and shared concurrency limit:
+
+```python
+from jephos import AskResult, Filter, noul
+from jephos.schema import Limits
+
+
+class MyBackend:
+    limits = Limits(max_in_flight=4)  # also max_state_bytes, max_options
+
+    async def ask(self, state, questions):  # one request: shared state + a pack of questions
+        answers = await my_service.judge(state, questions)  # {"i0": Answer, "i1": Answer, ...}
+        return AskResult(answers=answers, model="my-model-v1", request_id=None, input_tokens=None, output_tokens=None)
+
+
+result = Filter(noul("does this need billing team attention?")).run(tickets, MyBackend())
+```
+
+Or drive the algorithm yourself, for a batch API or a queue, and send each round however you like:
+
+```python
+from jephos import Label, RoundResult, Usage, drive_with
+
+
+def send(round_):  # round_.asks: independent questions, answer them in any order
+    answers = my_service.judge(round_.asks)  # {ask key: Answer}
+    return RoundResult(answers=answers, failed=(), usage=Usage(), model="mine")
+
+
+result = drive_with(Label(team).run_steps(tickets), send)
+```
+
+`pack(round_)` and `unpack(request, ask_result)` give the exact requests jephos would have sent and turn a response back into answers. See [docs/USAGE.md](docs/USAGE.md#6-your-own-request-layer).
+
+
+## Roadmap
+
+[docs/STATUS.md](docs/STATUS.md) lists what is done and what remains, with the measured results behind each claim in [bench/RESULTS.md](bench/RESULTS.md).
+

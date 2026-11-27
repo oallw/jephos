@@ -28,9 +28,13 @@ The question this page answers: **did the cheaper run give nearly the same resul
 
 ## At a glance
 
-![Every primitive and both models: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.](figures/pareto.png)
+![Jev (jev-1.14.0). Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.](figures/pareto_jev.png)
 
-*Every primitive and both models: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.*
+*Jev (jev-1.14.0). Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.*
+
+![d1.2-ultra (Liquid AI, through OpenRouter), on smaller samples. Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.](figures/pareto_d12.png)
+
+*d1.2-ultra (Liquid AI, through OpenRouter), on smaller samples. Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.*
 
 
 
@@ -219,23 +223,24 @@ More runs: ARI for all pairs and for k nearest neighbours (local-search clusteri
 | Model | Seed | Items | All pairs | k=3 | k=6 | k=12 | Requests: all pairs → k=12 |
 |---|---|---|---|---|---|---|---|
 | jev-1.14.0 | 0 | 192 | 0.571 | 0.521 | 0.635 | 0.596 | 367 → 28 |
+| jev-1.14.0 | 0 | 96 | 0.505 | 0.399 | 0.552 | 0.519 | 92 → 14 |
 | jev-1.14.0 | 1 | 192 | 0.691 | 0.621 | 0.682 | 0.699 | 367 → 29 |
 | liquid/d1.2-ultra | 0 | 96 | 0.942 | 0.791 | 0.942 | 0.955 | 92 → 14 |
 
-The second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers.
+Jev's low ARI here comes from the wording of the question, not from the reshaping: with a description of what "same" means it matches the second model (section 8.5). The second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers.
 
-**With a fitted plan.** `Group.fit` runs the blocker on all items, judges a sample of anchor items against their neighbours up to rank 50 (30 for the smaller sample), and keeps the smallest neighbour count that captures enough of the pairs judged "same":
+**With a fitted plan.** `Group.fit` runs the blocker on all items, judges a sample of anchor items against their neighbours up to the largest count it may ask for (50, or 30 for the smaller sample), clusters the anchors with only the nearest k neighbours and with all of them, and keeps the smallest k whose clustering agrees with the larger one (adjusted Rand index at least 0.9, by a conservative lower bound over resampled anchors):
 
 | Model | Run | ARI ↑ | Pairs judged ↓ | Requests ↓ | Input tokens ↓ | Cost ↓ | Wall time ↓ |
 |---|---|---|---|---|---|---|---|
 | jev-1.14.0 | all pairs (brute force, 192 items) | 0.571 | 100% | 367 | 1,136,767 | $0.0477 | 8.5 s |
-| jev-1.14.0 | with the fitted plan (50 neighbours) | 0.585 | 32.5% | 121 | 370,516 | $0.0156 | 3.0 s |
-| jev-1.14.0 | fitting the plan (once, 100 anchors) | - | 4,029 pairs | 81 | 251,353 | $0.0106 | 2.1 s |
+| jev-1.14.0 | with the fitted plan (25 neighbours) | 0.595 | 15.8% | 59 | 180,002 | $0.0076 | 1.8 s |
+| jev-1.14.0 | fitting the plan (once, 60 anchors) | - | 2,670 pairs | 54 | 166,592 | $0.0070 | 1.5 s |
 | liquid/d1.2-ultra | all pairs (brute force, 96 items) | 0.942 | 100% | 92 | 307,782 | $0.0129 | 4.6 s |
-| liquid/d1.2-ultra | with the fitted plan (25 neighbours) | 0.942 | 33.5% | 32 | 103,013 | $0.0043 | 2.0 s |
-| liquid/d1.2-ultra | fitting the plan (once, 60 anchors) | - | 1,357 pairs | 28 | 91,813 | $0.0039 | 1.8 s |
+| liquid/d1.2-ultra | with the fitted plan (25 neighbours) | 0.942 | 33.5% | 32 | 103,013 | $0.0043 | 1.6 s |
+| liquid/d1.2-ultra | fitting the plan (once, 60 anchors) | - | 1,146 pairs | 23 | 77,746 | $0.0033 | 2.1 s |
 
-The fit is cautious. It asked for 50 neighbours on Jev (the most it was allowed) and 25 on the second model, so the fitted runs judged about a third of all pairs and scored about the same as all pairs, whereas fixed 6 neighbours scored as well or better on a twelfth of the pairs. The fit measures how many of the pairs judged "same" fall within rank k, but clustering reaches the same clusters long before every same-pair is judged, because a few edges inside a cluster link the rest: pair recall is a conservative proxy for cluster quality. A fit that scored the clustering itself would pick smaller counts; this one is safe but pays for about three times the pairs it needs.
+On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
 
 ## 5. `match`: can two lists be lined up without judging every pair?
 
@@ -331,7 +336,7 @@ Assignment variants on the same pair probabilities (recomputed from each all-pai
 
 ## 8. More datasets
 
-Four further benchmarks, chosen to test the findings above on data from outside the first ones. Each is one run on a small sample with a small cost, and the second model's samples are the smallest because its budget was nearly spent, so read the second model's numbers as a warning sign, not a measurement.
+Five further experiments, chosen to test the findings above on data from outside the first ones. Each is one run on a small sample with a small cost, and the second model's samples are the smallest because its budget was nearly spent, so read the second model's numbers as a warning sign, not a measurement.
 
 ### 8.1 Many questions about one document (EvalSafe O*NET)
 
@@ -390,6 +395,25 @@ Four further benchmarks, chosen to test the findings above on data from outside 
 
 **Result.** This is harder than Abt-Buy: F1 plateaus at 0.92 where Abt-Buy reached 0.96, because the model declines some true pairs even when the partner is in the shortlist (the partner is among the 3 nearest for 99% of records, so blocking is not the limit). Judging 3 nearest neighbours reaches the same F1 as 10 at a third of the cost. The fit asked for the maximum it was allowed, 20, which scored 0.933 (one more match found) but judged twice as many pairs as 10, so on this data it is again the cautious choice. 100 of 1,100 right records are partners; the rest are distractors.
 
+**With the brute force.** The same data with a smaller right side, so that all pairs could be judged (Jev: 100 x 300; the second model: 60 x 200):
+
+| Model | Sample | Run | Precision ↑ | Recall ↑ | F1 ↑ | Pairs judged ↓ | Input tokens ↓ | Cost ↓ |
+|---|---|---|---|---|---|---|---|---|
+| jev-1.14.0 | 100 x 300 | all pairs (30,000) | 1.000 | 0.930 | 0.964 | 30,000 | 2,177,400 | $0.0915 |
+| jev-1.14.0 | 100 x 300 | 1 nearest | 0.989 | 0.900 | 0.942 | 100 | 7,130 | $0.0003 |
+| jev-1.14.0 | 100 x 300 | 3 nearest | 1.000 | 0.920 | 0.958 | 300 | 21,508 | $0.0009 |
+| jev-1.14.0 | 100 x 300 | 5 nearest | 1.000 | 0.940 | 0.969 | 500 | 35,941 | $0.0015 |
+| jev-1.14.0 | 100 x 300 | 10 nearest | 1.000 | 0.940 | 0.969 | 1,000 | 72,039 | $0.0030 |
+| jev-1.14.0 | 100 x 300 | fitted plan (6 nearest) | 1.000 | 0.930 | 0.964 | 600 | 43,332 | $0.0018 |
+| liquid/d1.2-ultra | 60 x 200 | all pairs (12,000) | 1.000 | 0.950 | 0.974 | 12,000 | 888,680 | $0.0373 |
+| liquid/d1.2-ultra | 60 x 200 | 1 nearest | 1.000 | 0.950 | 0.974 | 60 | 4,389 | $0.0002 |
+| liquid/d1.2-ultra | 60 x 200 | 3 nearest | 1.000 | 0.950 | 0.974 | 180 | 13,050 | $0.0006 |
+| liquid/d1.2-ultra | 60 x 200 | 5 nearest | 1.000 | 0.950 | 0.974 | 300 | 21,799 | $0.0009 |
+| liquid/d1.2-ultra | 60 x 200 | 10 nearest | 1.000 | 0.950 | 0.974 | 600 | 44,008 | $0.0019 |
+| liquid/d1.2-ultra | 60 x 200 | fitted plan (3 nearest) | 1.000 | 0.950 | 0.974 | 180 | 13,056 | $0.0006 |
+
+On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, at 1.7% of the tokens, and the fit chose 6 neighbours at the brute force's score. The second model matched the brute force at every neighbour count, including one. With 300 right records F1 is 0.96, with 1,100 it was 0.92: the extra distractors cost precision (0.957 against 1.000), which blocking does not remove, since the distractors that fool the model are also the nearest ones. One run per sample; see section 9 for how much such numbers move.
+
 ### 8.4 A real hierarchy (20 Newsgroups)
 
 **Setup.** 120 posts from 19 newsgroups under five topics taken from the group names (comp, rec, sci, politics, religion) are routed to their group, either by one Choice over all 19 groups or by walking the tree: topic, then group. Unlike the simulated tree this one is small enough for a flat Choice, so the flat answer is the reference.
@@ -405,9 +429,87 @@ Four further benchmarks, chosen to test the findings above on data from outside 
 
 **Result.** A tree walk is not worth it here: the flat Choice was more accurate (0.825 against 0.750 at beam 1) at about the same cost, since 19 options are cheap. Widening the beam did not help, and the fit asked for its maximum beam of 4 (the 3% tolerance could not be met by a narrower beam on 40 posts), which costs more than the flat answer. The tree walk exists for trees whose leaves do not fit in one question (more than 255 options); this benchmark does not test that case, which is why the earlier simulated tree is the only evidence for it.
 
-### 8.5 Not run
+### 8.5 Does the wording of the question matter? (group)
+
+**Setup.** Jev's score on `group` is far below the second model's (ARI 0.57 and 0.69 on 192 utterances against 0.94 on 96). The question is our own: CLINC150 provides utterances and intent names, no prompts. To separate the model from the wording, four wordings were asked on the same 96 utterances (8 intents), each utterance against its 12 nearest neighbours (659 pairs), on both models. The criteria are Noul criteria: "true: Both utterances ask a virtual assistant for the same kind of help, even if the wording, names or details differ." and "false: They ask for different kinds of help, even if they share words or a topic."
+
+| Model | Question | ARI ↑ | Clusters found | Pairs judged same | Input tokens ↓ |
+|---|---|---|---|---|---|
+| jev-1.14.0 | plain: "Do these two utterances express the same intent?" | 0.521 | 45 (gold: 8) | 32% | 42,504 |
+| jev-1.14.0 | plain, with criteria | 0.905 | 15 (gold: 8) | 63% | 80,726 |
+| jev-1.14.0 | "Would a virtual assistant handle these two utterances with the same action?" | 0.760 | 21 (gold: 8) | 51% | 45,140 |
+| jev-1.14.0 | same-action question, with criteria | 0.951 | 12 (gold: 8) | 69% | 83,362 |
+| liquid/d1.2-ultra | plain: "Do these two utterances express the same intent?" | 0.955 | 12 (gold: 8) | 67% | 44,365 |
+| liquid/d1.2-ultra | plain, with criteria | 0.952 | 12 (gold: 8) | 70% | 74,020 |
+| liquid/d1.2-ultra | "Would a virtual assistant handle these two utterances with the same action?" | 0.964 | 11 (gold: 8) | 74% | 47,001 |
+| liquid/d1.2-ultra | same-action question, with criteria | 0.976 | 10 (gold: 8) | 73% | 76,656 |
+
+**Result.** Jev is very sensitive to the wording and the second model is not. With the plain question Jev judges only 32% of neighbouring pairs the same and splits the 8 intents into 45 clusters (ARI 0.52); with criteria it reaches 0.90 and with the same-action question plus criteria 0.95, matching the second model, which scores between 0.95 and 0.98 on every wording. So the low Jev numbers in the `group` section are a property of that prompt, not of the reshaping (the all-pairs brute force is equally low) and not of the sample. Criteria cost tokens, since the descriptions travel with every question: about 1.9 times the input tokens for Jev. Caveats: one sample, four wordings tried and picked by their score against the gold intents, so the best wording's 0.95 is optimistic; the `group` section and the overview chart still use the plain question, so they show the weaker setting.
+
+### 8.6 Does the wording matter for `filter` and `match`?
+
+**Setup.** The `group` result above suggests checking the other Noul-based primitives. Three wordings each, on 40 SciFact claims (400 pairs, pack size 25, AUROC against gold) and on Abt-Buy (60 x 100, 5 nearest candidates, F1 against gold). Plain `filter`: "Does this abstract provide evidence that bears on the claim?"; reworded: "Would a scientist cite this abstract as evidence for or against the claim?"; plain `match`: "Do these two product listings describe the same product?"; reworded: "Is this the exact same item: the same brand and the same model?". The criteria describe what yes and no mean.
+
+| Model | Question | filter AUROC ↑ | filter: share judged yes | match F1 ↑ | match precision / recall |
+|---|---|---|---|---|---|
+| jev-1.14.0 | plain | 0.953 | 13.8% | 0.931 | 0.964 / 0.900 |
+| jev-1.14.0 | plain, with criteria | 0.949 | 13.5% | 0.966 | 1.000 / 0.933 |
+| jev-1.14.0 | reworded | 0.952 | 12.8% | 0.957 | 1.000 / 0.917 |
+| liquid/d1.2-ultra | plain | 0.957 | 12.5% | 0.949 | 0.966 / 0.933 |
+| liquid/d1.2-ultra | plain, with criteria | 0.953 | 9.2% | 0.940 | 0.965 / 0.917 |
+| liquid/d1.2-ultra | reworded | 0.915 | 12.5% | 0.940 | 0.965 / 0.917 |
+
+**Result.** Neither primitive shows the large swing `group` did. `filter` AUROC stays within 0.005 of the plain question for both models except the second model's reworded question (0.915 against 0.957). `match` F1 moves by 0.01 to 0.035, which is one or two pairs of 60, and the sign differs by model (criteria help Jev, slightly hurt the second model), so it is within noise on this sample size. So the sensitivity is specific to `group`'s task (deciding whether two short utterances are the same intent, with no definition of the intent), not a general property of the model. Criteria add 12% to 55% more input tokens (the descriptions travel with every question).
+
+### 8.7 Not run
 
 - **Hard knowledge and reasoning sets (HLE multiple choice, AA-Omniscience):** one question per item, about 500 items, answers need reasoning, so there is nothing to pack, sort, group or match. Not a fit.
-- **TREC-DL for `rank`:** needs the MS MARCO passage collection and its relevance judgments, and a rank run of 100 passages per query costs about $0.05 on Jev; the budget was spent on the benchmarks above.
+- **TREC-DL for `rank`:** needs the MS MARCO passage collection and its relevance judgments, and a rank run of 100 passages per query costs about $0.05 on Jev; not set up.
 - **A real failing log or diff for `minimize`:** public corpora with a known minimal failing input are large (bug databases) and were not set up; the simulated study remains the only evidence.
-- **Second-model runs of the Amazon-Google and newsgroups benchmarks:** the OpenRouter budget was spent.
+- **Newsgroups search on the second model, and a larger O*NET sample for it:** not run.
+- **Label wording:** the options of a `label` question are the dataset's own class names, so there is no wording to vary beyond the instruction; not tested.
+
+## 9. How much do these numbers move?
+
+Most results here are one run of one sample, so two questions matter: how much would a repeat of the same run differ (the model's own noise and the fit's sample), and how far could the true value be from what a sample of this size shows (sampling error). Both are small samples, so the answer is: more than the 3% tolerance the tables use. Neither was measured for every number; what was measured is below.
+
+### 9.1 Repeating the `group` runs
+
+The blocked `group` runs and the fit were repeated with the improved question on the same utterances, with a different anchor sample for the fit each time (Jev: 5 runs; the second model: 4). The all-pairs run was not repeated.
+
+| Model | Run | Repeats | ARI range | ARI mean |
+|---|---|---|---|---|
+| jev-1.14.0 | 3 neighbours | 5 | 0.866 to 0.903 | 0.881 |
+| jev-1.14.0 | 6 neighbours | 5 | 0.887 to 0.971 | 0.954 |
+| jev-1.14.0 | 12 neighbours | 5 | 0.960 to 0.966 | 0.963 |
+| jev-1.14.0 | the fitted plan's run | 5 | 0.887 to 0.971 | 0.949 |
+| jev-1.14.0 | neighbours the fit chose | 5 | 6, 6, 25, 12, 12 | - |
+| liquid/d1.2-ultra | 3 neighbours | 4 | 0.865 to 0.865 | 0.865 |
+| liquid/d1.2-ultra | 6 neighbours | 4 | 0.976 to 0.976 | 0.976 |
+| liquid/d1.2-ultra | 12 neighbours | 4 | 0.976 to 0.976 | 0.976 |
+| liquid/d1.2-ultra | the fitted plan's run | 4 | 0.849 to 0.976 | 0.912 |
+| liquid/d1.2-ultra | neighbours the fit chose | 4 | 30, 30, 6, 6 | - |
+
+On Jev the same setting scores anywhere from 0.887 to 0.971 (6 neighbours) between repeats, and the fit picked 6, 25, 12 and 12 neighbours depending on its anchor sample, so a single fit or a single run can be off by 0.08 ARI, more than the 3% tolerance. The second model was nearly deterministic on fixed settings (0.976 every time at 6 and 12 neighbours) but its fit picked 30 in two repeats and 6 in the other two; the 30-neighbour run scored 0.849 both times it ran, below the 6-neighbour run, which shows that judging more pairs does not always cluster better.
+
+### 9.2 Sampling error of the proportions
+
+Accuracies, recalls and flip rates are proportions of a known number of items, so a 95% Wilson interval can be computed from the counts alone:
+
+| Quantity | Count | Value | 95% interval |
+|---|---|---|---|
+| O*NET, Jev: answers changed by 50 questions per request | 6/288 | 2.1% | 1.0% to 4.5% |
+| O*NET, Jev: answers changed by a repeat of the brute force | 3/138 | 2.2% | 0.7% to 6.2% |
+| O*NET, second model: answers changed by 50 per request | 18/138 | 13.0% | 8.4% to 19.7% |
+| When2Call, Jev: brute-force accuracy | 113/150 | 75.3% | 67.9% to 81.5% |
+| Newsgroups, Jev: flat Choice group accuracy | 99/120 | 82.5% | 74.7% to 88.3% |
+| Newsgroups, Jev: tree walk (beam 1) group accuracy | 90/120 | 75.0% | 66.6% to 81.9% |
+| Abt-Buy, Jev: recall of all pairs | 92/100 | 92.0% | 85.0% to 95.9% |
+
+With 100 to 300 items the intervals are 5 to 15 points wide. The 3% tolerance that picks the starred rows is smaller than that, so a starred row is a reasonable choice from the data, not a statistically established tie with the brute force. Two settings are clearly different only when their intervals do not overlap: the flat Choice and the tree walk on newsgroups (74.7% to 88.3% against 66.6% to 81.9%) overlap, so that comparison is suggestive, not established.
+
+### 9.3 What would tighten this
+
+- Save every item's answer in the result files, so differences between two settings on the same items can be tested as paired differences (a paired bootstrap), which is much sharper than comparing two intervals. The result files keep only aggregates, so this was not possible for the existing runs.
+- Repeat the headline comparisons three to five times (the cost of a repeat is the cost of the run; most headline runs cost a few cents) and report the range, as in 9.1.
+- Run on more samples per dataset rather than more repeats of one sample, since sample choice moved results more than model noise did (the two Jev `group` samples scored 0.57 and 0.69 under the plain question).

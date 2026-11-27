@@ -6,7 +6,7 @@ local-search clustering. Reports the plan with every candidate, the fit's own us
 against the gold intents, pairs judged, violations, requests, tokens, cost and wall time. The all-pairs and fixed-neighbour rows
 are read from the matching group-clinc result (same data, seed, pack size and code path), not asked again.
 
-    uv run --group bench python bench/group_fit.py [--intents 12] [--per-intent 16] [--anchors 100] [--max-neighbours 50]
+    uv run --group bench python bench/group_fit.py [--intents 12] [--per-intent 16] [--anchors 60] [--max-neighbours 50]
     uv run --group bench python bench/group_fit.py --intents 8 --per-intent 12 --anchors 60 --max-neighbours 30
         --vendor openrouter --model liquid/d1.2-ultra --price-per-mtok 0.042
 
@@ -170,9 +170,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--intents", type=int, default=12)
     parser.add_argument("--per-intent", type=int, default=16)
-    parser.add_argument("--anchors", type=int, default=100)
+    parser.add_argument("--anchors", type=int, default=60)
     parser.add_argument("--max-neighbours", type=int, default=None, help="default min(50, items - 1)")
-    parser.add_argument("--tolerance", type=float, default=0.97)
+    parser.add_argument("--tolerance", type=float, default=0.9)
     add_model_args(parser)
     parser.add_argument("--max-usd", type=float, default=0.05)
     args = parser.parse_args()

@@ -1,0 +1,70 @@
+{
+  "model": "liquid/d1.2-ultra",
+  "vendor": "openrouter",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "dataset": "clinc/clinc_oos/plus (test split)",
+  "items": 96,
+  "gold_clusters": 8,
+  "neighbours": 12,
+  "wordings": {
+    "plain": {
+      "instructions": "Do these two utterances express the same intent?",
+      "criteria": null
+    },
+    "with_criteria": {
+      "instructions": "Do these two utterances express the same intent?",
+      "criteria": {
+        "true": "Both utterances ask a virtual assistant for the same kind of help, even if the wording, names or details differ.",
+        "false": "They ask for different kinds of help, even if they share words or a topic."
+      }
+    },
+    "same_action": {
+      "instructions": "Would a virtual assistant handle these two utterances with the same action?",
+      "criteria": null
+    },
+    "same_action_with_criteria": {
+      "instructions": "Would a virtual assistant handle these two utterances with the same action?",
+      "criteria": {
+        "true": "Both utterances ask a virtual assistant for the same kind of help, even if the wording, names or details differ.",
+        "false": "They ask for different kinds of help, even if they share words or a topic."
+      }
+    }
+  },
+  "runs": {
+    "plain": {
+      "adjusted_rand_index": 0.9546,
+      "clusters": 12,
+      "pairs_judged": 659,
+      "share_judged_same": 0.672,
+      "input_tokens": 44365,
+      "requests": 14
+    },
+    "with_criteria": {
+      "adjusted_rand_index": 0.9523,
+      "clusters": 12,
+      "pairs_judged": 659,
+      "share_judged_same": 0.697,
+      "input_tokens": 74020,
+      "requests": 14
+    },
+    "same_action": {
+      "adjusted_rand_index": 0.9637,
+      "clusters": 11,
+      "pairs_judged": 659,
+      "share_judged_same": 0.742,
+      "input_tokens": 47001,
+      "requests": 14
+    },
+    "same_action_with_criteria": {
+      "adjusted_rand_index": 0.976,
+      "clusters": 10,
+      "pairs_judged": 659,
+      "share_judged_same": 0.73,
+      "input_tokens": 76656,
+      "requests": 14
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0102
+}

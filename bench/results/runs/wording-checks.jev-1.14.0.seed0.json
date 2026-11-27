@@ -1,0 +1,99 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "filter": {
+    "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+    "claims": 40,
+    "pairs": 400,
+    "pack_size": 25,
+    "runs": {
+      "plain": {
+        "auroc_vs_gold": 0.9526,
+        "share_yes": 0.138,
+        "input_tokens": 114073
+      },
+      "with_criteria": {
+        "auroc_vs_gold": 0.9485,
+        "share_yes": 0.135,
+        "input_tokens": 132473
+      },
+      "reworded": {
+        "auroc_vs_gold": 0.9515,
+        "share_yes": 0.128,
+        "input_tokens": 115273
+      }
+    }
+  },
+  "match": {
+    "dataset": "Abt-Buy",
+    "left": 60,
+    "right": 100,
+    "neighbours": 5,
+    "runs": {
+      "plain": {
+        "precision": 0.9643,
+        "recall": 0.9,
+        "f1": 0.931,
+        "matched": 56,
+        "pairs_judged": 300,
+        "input_tokens": 25839
+      },
+      "with_criteria": {
+        "precision": 1.0,
+        "recall": 0.9333,
+        "f1": 0.9655,
+        "matched": 56,
+        "pairs_judged": 300,
+        "input_tokens": 40239
+      },
+      "reworded": {
+        "precision": 1.0,
+        "recall": 0.9167,
+        "f1": 0.9565,
+        "matched": 55,
+        "pairs_judged": 300,
+        "input_tokens": 27339
+      }
+    }
+  },
+  "wordings": {
+    "filter": {
+      "plain": {
+        "instructions": "Does this abstract provide evidence that bears on the claim?",
+        "criteria": null
+      },
+      "with_criteria": {
+        "instructions": "Does this abstract provide evidence that bears on the claim?",
+        "criteria": {
+          "true": "The abstract reports findings that support or contradict the claim.",
+          "false": "The abstract is on a related topic but reports nothing that supports or contradicts the claim."
+        }
+      },
+      "reworded": {
+        "instructions": "Would a scientist cite this abstract as evidence for or against the claim?",
+        "criteria": null
+      }
+    },
+    "match": {
+      "plain": {
+        "instructions": "Do these two product listings describe the same product?",
+        "criteria": null
+      },
+      "with_criteria": {
+        "instructions": "Do these two product listings describe the same product?",
+        "criteria": {
+          "true": "The same make and model, even if the listings are worded differently or one adds details.",
+          "false": "A different product, even from the same brand or product line."
+        }
+      },
+      "reworded": {
+        "instructions": "Is this the exact same item: the same brand and the same model?",
+        "criteria": null
+      }
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0191
+}

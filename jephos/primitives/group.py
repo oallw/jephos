@@ -12,7 +12,7 @@ leaves most pairs unjudged, and treating them as "different" would split true cl
 - `local_search` (default): starts from `pivot`, then alternates greedy merges (the two clusters whose judged pairs have the
   largest positive total weight) with moves of single items to the cluster that suits them best, until neither helps. Each
   merge or move lowers the total weight against the partition, so it ends. One pass is O(E log E) in E judged pairs; on
-  synthetic data all 499,500 pairs of 1,000 items take about 1 s, and 3,000 items with 50 neighbours each about 0.3 s.
+  synthetic data the clustering of all 499,500 pairs of 1,000 items takes well under a second.
 - `average`: average-linkage merging, the pair of clusters with the highest mean P(same) over their judged pairs first, while
   that mean is at least `same_above`. Independent of input order, but an early merge on one false "same" is never undone.
 - `pivot`: the first unplaced item in input order takes every unplaced item it has an edge (P(same) >= `same_above`) to.
@@ -20,16 +20,19 @@ leaves most pairs unjudged, and treating them as "different" would split true cl
 
 Every method is deterministic for a given input order and set of answers; `local_search` and `pivot` can change when the
 order does. The result reports `violations` (judged triples with exactly two edges, which no partition satisfies) and
-`unjudged_pairs`, so the caller sees where the structure is untrustworthy.
+`unjudged_pairs`, so the caller sees where the structure is untrustworthy. Counting violations costs about the sum over judged
+pairs of the smaller endpoint's degree: roughly n^3 when every pair is judged (about 20 s for 1,000 items, far more than the
+clustering) and about n * k^2 with k neighbours each (under a second for 3,000 items at k = 50).
 
-`neighbours` is the knob `fit` tunes, and it needs the blocker. The fit runs the blocker on all the items, not a slice: an item's
-neighbour at rank 10 in a small slice is not its neighbour at rank 10 in the full set, and a uniform slice of sparse duplicates
-is mostly singletons. It then judges a seeded sample of `anchors` items against their neighbours up to rank `max_neighbours`, in
-one round, and estimates for each smaller k the share of the audited pairs judged "same" (P(same) at least `same_above`,
-the pairs clustering uses as edges) that sit within rank k. That is recall within
-`max_neighbours`, not recall of all pairs: pairs beyond `max_neighbours` are never audited. The smallest k whose bootstrap lower
-bound (anchors resampled) reaches the tolerance is chosen; when none does, or the audit finds no pair judged "same", the plan
-keeps `max_neighbours`.
+`neighbours` is the knob `fit` tunes, and it needs the blocker. The fit runs the blocker on all the items, not a slice: an
+item's neighbour at rank 10 in a small slice is not its neighbour at rank 10 in the full set. It judges a seeded sample of
+`anchors` items (at most half of all items) against their neighbours up to rank `max_neighbours`, in one round, then clusters
+those pairs with only the pairs within rank k and compares the result with the clustering from all of them (adjusted Rand index,
+over the anchors). The smallest k whose lower bound (the second lowest of 20 draws of 80% of the anchors) reaches the tolerance
+is chosen; the default tolerance is 0.9, lower than for the other primitives because agreement between two clusterings is a
+harsher measure. The reference is the clustering at `max_neighbours`, which is not the truth, pairs beyond it are never audited,
+and few anchors make the clusterings sparse and the agreement optimistic. When no k reaches the tolerance, or no audited pair is
+judged "same", the plan keeps `max_neighbours`.
 
 Naive approach: one request per pair, every pair, so n items cost n(n-1)/2 requests. `Group` instead:
 
@@ -56,7 +59,7 @@ from typing import Generic, Literal, Self, TypeVar
 from jephos.algorithm import Algorithm, ExecutorLike, Round, Usage, drive_async
 from jephos.candidates import Blocker
 from jephos.orchestration.runner import Ask
-from jephos.plan import DEFAULT_TOLERANCE, CandidateEstimate, Plan, current_version
+from jephos.plan import CandidateEstimate, Plan, current_version
 from jephos.primitives._common import call_hook, executor_for_call, run_blocking
 from jephos.results import Result
 from jephos.schema import Answer, NoulQ, digest
@@ -64,6 +67,9 @@ from jephos.schema import Answer, NoulQ, digest
 T = TypeVar("T")
 LADDER = (3, 6, 12, 25, 50)
 BOOTSTRAPS = 1000
+GROUP_TOLERANCE = 0.9  # agreement between two clusterings is a harsher scale than the other primitives' quality measures
+DRAWS = 20
+DRAW_SHARE = 0.8
 
 
 @dataclass(frozen=True)
@@ -327,6 +333,61 @@ def _ratio_with_lower_bound(credit: Sequence[tuple[float, float]], rng: random.R
     return point, ratios[int(0.05 * BOOTSTRAPS)]
 
 
+def _adjusted_rand(a: Sequence[int], b: Sequence[int]) -> float:
+    """Adjusted Rand index of two labelings of the same items; 1.0 when both put every item apart or both put all together."""
+    n = len(a)
+    if n < 2:
+        return 1.0
+    cells: dict[tuple[int, int], int] = {}
+    rows: dict[int, int] = {}
+    cols: dict[int, int] = {}
+    for x, y in zip(a, b, strict=True):
+        cells[(x, y)] = cells.get((x, y), 0) + 1
+        rows[x] = rows.get(x, 0) + 1
+        cols[y] = cols.get(y, 0) + 1
+    both = sum(c * (c - 1) // 2 for c in cells.values())
+    in_a = sum(c * (c - 1) // 2 for c in rows.values())
+    in_b = sum(c * (c - 1) // 2 for c in cols.values())
+    total = n * (n - 1) // 2
+    expected = in_a * in_b / total
+    top = (in_a + in_b) / 2
+    return 1.0 if top == expected else (both - expected) / (top - expected)
+
+
+def _agreement_by_k(
+    anchors: Sequence[int],
+    ranked: Sequence[Sequence[tuple[int, tuple[int, int]]]],
+    p_same: Mapping[tuple[int, int], float],
+    ks: Sequence[int],
+    max_neighbours: int,
+    same_above: float,
+    clustering: Clustering,
+    rng: random.Random,
+) -> tuple[dict[int, float], dict[int, float]]:
+    """Per k: the adjusted Rand index, between the clustering from the given anchors' judged pairs within rank k and the one
+    within rank `max_neighbours`, over those anchors; and the second lowest of DRAWS draws of DRAW_SHARE of the anchors."""
+    row_of = dict(zip(anchors, ranked, strict=True))
+
+    def agreement(chosen: Sequence[int]) -> dict[int, float]:
+        def labels(k: int) -> list[int]:
+            edges = {pair: p_same[pair] for a in chosen for rank, pair in row_of[a] if rank <= k and pair in p_same}
+            nodes = sorted(set(chosen) | {i for pair in edges for i in pair})
+            at = {node: index for index, node in enumerate(nodes)}
+            found = cluster(len(nodes), {(at[i], at[j]): p for (i, j), p in edges.items()}, same_above, clustering)
+            label = [0] * len(nodes)
+            for index, members in enumerate(found):
+                for m in members:
+                    label[m] = index
+            return [label[at[a]] for a in chosen]
+
+        reference = labels(max_neighbours)
+        return {k: _adjusted_rand(labels(k), reference) for k in ks}
+
+    point = agreement(list(anchors))
+    draws = [agreement(sorted(rng.sample(list(anchors), max(1, int(DRAW_SHARE * len(anchors)))))) for _ in range(DRAWS)]
+    return point, {k: sorted(d[k] for d in draws)[1] for k in ks}
+
+
 class Group(Generic[T]):
     """Knobs a plan may set: `neighbours` (needs a blocker; the one `fit` tunes) and `pack_size`. `clustering` is applied after
     the answers arrive, so changing it never changes what is asked."""
@@ -385,8 +446,8 @@ class Group(Generic[T]):
         items: Sequence[T],
         executor: ExecutorLike,
         *,
-        tolerance: float = DEFAULT_TOLERANCE,
-        anchors: int = 100,
+        tolerance: float = GROUP_TOLERANCE,
+        anchors: int = 60,
         max_neighbours: int = 50,
         seed: int = 0,
     ) -> Self:
@@ -401,8 +462,8 @@ class Group(Generic[T]):
         items: Sequence[T],
         executor: ExecutorLike,
         *,
-        tolerance: float = DEFAULT_TOLERANCE,
-        anchors: int = 100,
+        tolerance: float = GROUP_TOLERANCE,
+        anchors: int = 60,
         max_neighbours: int = 50,
         seed: int = 0,
     ) -> Self:
@@ -419,13 +480,13 @@ class Group(Generic[T]):
         items: Sequence[T],
         neighbours: Sequence[Sequence[int]],
         *,
-        tolerance: float = DEFAULT_TOLERANCE,
-        anchors: int = 100,
+        tolerance: float = GROUP_TOLERANCE,
+        anchors: int = 60,
         max_neighbours: int = 50,
         seed: int = 0,
     ) -> Algorithm[Self]:
         """Judge sampled anchors against their neighbours up to rank `max_neighbours` in one `fresh` round, then keep the
-        smallest k that captures enough of the "same" mass.
+        smallest k whose clustering of those pairs agrees enough with the clustering from all of them.
 
         `neighbours` is the blocker's output on all items for k = `max_neighbours`. A rank is a slot in an anchor's list, so
         a self entry or a repeat still takes its slot, as it would in a run; this assumes the blocker's first k entries for
@@ -441,7 +502,8 @@ class Group(Generic[T]):
             raise ValueError(f"neighbours has {len(neighbours)} entries for {n} items")
         near = [list(row)[:max_neighbours] for row in neighbours]
         rng = random.Random(seed)
-        chosen_anchors = list(range(n)) if n <= anchors else sorted(rng.sample(range(n), anchors))
+        count = min(anchors, max(1, n // 2))
+        chosen_anchors = sorted(rng.sample(range(n), count))
 
         ranked: list[list[tuple[int, tuple[int, int]]]] = []  # per anchor: (rank, pair), first slot of each pair only
         for a in chosen_anchors:
@@ -469,34 +531,24 @@ class Group(Generic[T]):
         ks = [k for k in LADDER if k < max_neighbours]
         full_pairs = len(candidate_pairs(n, near)) or 1
         cost = {k: len(candidate_pairs(n, [row[:k] for row in near])) / full_pairs for k in ks}
-        same_above = self.same_above
-        # Only pairs the clustering would treat as an edge count: weak P(same) answers on unrelated pairs add up, but they do not
-        # decide a cluster, and counting them made the fit ask for far more neighbours than the clusters needed.
-        mass = [
-            {k: sum(1 for rank, pair in row if rank <= k and p_same.get(pair, 0.0) >= same_above) for k in (*ks, max_neighbours)}
-            for row in ranked
-        ]
         scope = (
-            f"share of the pairs judged same (P(same) >= {same_above}) within rank {max_neighbours} "
-            f"on {len(chosen_anchors)} anchors"
+            f"agreement (adjusted Rand index) on {len(chosen_anchors)} sampled anchors between the clustering from their pairs "
+            f"within rank k and from their pairs within rank {max_neighbours}"
         )
-        unaudited = f"pairs beyond rank {max_neighbours} are not audited, so this is not recall of all pairs"
+        caveat = (
+            f"the lower bound is the second lowest of {DRAWS} draws of {int(DRAW_SHARE * 100)}% of the anchors; only anchors are "
+            f"compared, pairs beyond rank {max_neighbours} are not audited, and the reference is the clustering at "
+            f"{max_neighbours}, not the truth"
+        )
 
         evaluated: list[CandidateEstimate] = []
         if any(p >= self.same_above for p in p_same.values()):
+            point, lower = _agreement_by_k(
+                chosen_anchors, ranked, p_same, ks, max_neighbours, self.same_above, self.clustering, rng
+            )
             for k in ks:
-                credit = [(m[k], m[max_neighbours]) for m in mass]
-                point, lower = _ratio_with_lower_bound(credit, rng)
-                evaluated.append(
-                    CandidateEstimate(
-                        {"neighbours": k},
-                        point,
-                        lower,
-                        cost[k],
-                        f"{scope}, of which this share sits within rank {k}; {unaudited}",
-                    )
-                )
-            reference = CandidateEstimate({"neighbours": max_neighbours}, 1.0, 1.0, 1.0, f"reference: {scope}; {unaudited}")
+                evaluated.append(CandidateEstimate({"neighbours": k}, point[k], lower[k], cost[k], f"{scope}; {caveat}"))
+            reference = CandidateEstimate({"neighbours": max_neighbours}, 1.0, 1.0, 1.0, f"reference: {scope}; {caveat}")
         else:
             reference = CandidateEstimate(
                 {"neighbours": max_neighbours},
@@ -511,7 +563,7 @@ class Group(Generic[T]):
             primitive="group",
             knobs=dict(chosen.knobs),
             tolerance=tolerance,
-            metric="recall_within_max_neighbours",
+            metric="clustering_agreement_with_max_neighbours",
             quality_kept=chosen.quality_kept,
             quality_lower=chosen.quality_lower if chosen.quality_lower is not None else 0.0,
             cost_ratio=chosen.cost_ratio if chosen.cost_ratio is not None else 1.0,
@@ -586,7 +638,7 @@ def group(
     same_above: float = 0.5,
     clustering: Clustering = "local_search",
     plan: Plan | Literal["auto"] | None = None,
-    tolerance: float = DEFAULT_TOLERANCE,
+    tolerance: float = GROUP_TOLERANCE,
     pack_size: int = 25,
     render: Callable[[T], str] | None = None,
     name: str | None = None,

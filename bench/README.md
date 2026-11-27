@@ -20,6 +20,10 @@ Scripts need `TYPESAFE_API_KEY` and stop before exceeding `--max-usd`.
 | [`filter_packing.py`](filter_packing.py) | `Filter` on SciFact pairs: drift of packed answers from one-question-per-request, against the model's own run-to-run noise, and what packing saves. |
 | [`group_clinc.py`](group_clinc.py) | `Group` on CLINC150 utterances: adjusted Rand index against the intent partition for all pairs and for several embedding-neighbour counts, with pairs judged and cost. |
 | [`minimize_sim.py`](minimize_sim.py) | `Minimize` against a simulated noisy oracle, compared with sequential delta debugging: judgments, sequential steps, exactness and confirmation. No API key. |
+| [`match_abtbuy.py`](match_abtbuy.py) | `Match` on Abt-Buy or Amazon-Google product listings: all pairs against the k nearest candidates and the fitted plan; precision, recall, F1, cost. |
+| [`onet_questions.py`](onet_questions.py) | Packing many questions about one document (EvalSafe O*NET): how far packed answers drift from one question per request. |
+| [`when2call_pack.py`](when2call_pack.py) | Packing independent four-way choice tasks (When2Call): drift, accuracy and what packing saves. |
+| [`search_newsgroups.py`](search_newsgroups.py) | `Search` on a real two-level hierarchy (20 Newsgroups) against one flat Choice over all groups, with the fitted beam. |
 | [`search_sim.py`](search_sim.py) | `Search` against a simulated chooser on a 512-leaf tree: leaf accuracy and cost by beam width and error rate. No API key. |
 
 Result summaries are in [`results/`](results), and [`RESULTS.md`](RESULTS.md) collects them into one table per primitive (brute force against the reshapes, with and without a plan, by score, requests, cost and time); `uv run python bench/report.py` rebuilds it. The headline findings and caveats are in the design doc's calibration section.

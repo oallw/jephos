@@ -20,7 +20,7 @@ options allowed, and costs accuracy as options grow; or walking each item down o
 `Search` instead:
 
 - descends every item in lockstep, so a level is one round and every item's questions at that level pack together;
-- deduplicates identical (item, node) questions, across items and across beam paths;
+- deduplicates identical (item, node) questions: items with the same text share the questions they reach;
 - isolates a failing question through split-on-failure: only the path that asked it is dropped.
 
 `build_asks` and `route_answers` are one level's transformations (live paths to questions, answers to the next beam), kept as

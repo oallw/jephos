@@ -245,7 +245,25 @@ executor = BackendExecutor(backend, journal_path="run.jsonl")   # records every 
 
 ## 7. Command line
 
-Every primitive has a command: `jephos filter`, `label`, `rank`, `group`, `match`, `search` and `minimize`. They read items from a file or stdin and print one JSON line per result (`minimize` prints the reduced text); see the README for examples and `jephos <command> --help` for the flags, including `--max-usd`, `--vendor`, `--dry-run`, `--strict`, `--journal` and `--resume` (reuse the answers already in the journal file). `jephos filter` also takes `--warmup N` to fit the pack size on the first N lines of a stream. `group` judges every pair, so it refuses inputs above `--max-pairs` (default 5,000 pairs) until you raise the limit; blocking needs your own function and is Python-only. `match` takes two files (left and right), judges every pair unless limited (`--max-pairs`, checked before `--dry-run`), and prints `left  ->  right  (p_match=...)` lines. `search` takes its tree as a JSON file (`--tree`), `minimize` takes one document and prints the minimal text on stdout and a summary on stderr.
+Every primitive has a command: `jephos filter`, `label`, `rank`, `group`, `match`, `search` and `minimize`. Run `jephos <command> --help` for all flags.
+
+**Input and output**
+- Items come from a file or stdin, one per line (one JSON value per line with `--json`).
+- Output is one JSON line per result (`--format text` or `tsv` for other layouts). `minimize` prints the reduced text on stdout and a summary on stderr.
+
+**Flags every command shares**
+- `--max-usd` stops before spending more than the given amount.
+- `--vendor` and `--model` choose the service and model.
+- `--dry-run` prints the compiled questions and makes no requests.
+- `--strict` exits nonzero if the run did not fully succeed.
+- `--journal` appends every answer to a file, and `--resume` reuses the answers already in it instead of asking again.
+
+**Per command**
+- `filter`: `--warmup N` fits the pack size on the first N lines of a stream.
+- `group`: judges every pair, so it refuses inputs above `--max-pairs` (default 5,000 pairs) until you raise the limit. Blocking needs your own function, so it is Python-only.
+- `match`: takes two files (left and right) and judges every pair unless limited by `--max-pairs`, which is checked before `--dry-run`. It prints `left  ->  right  (p_match=...)` lines.
+- `search`: takes its tree as a JSON file (`--tree`).
+- `minimize`: takes one document.
 
 Real runs on Jev (each under a cent; the two summary lines go to stderr):
 
