@@ -74,6 +74,8 @@ result.violations        # judged triples the answers contradict
 result.unjudged_pairs    # pairs never judged (blocking, or failures)
 ```
 
+`violations` is counted exactly while that stays cheap (every pair of about 300 items, or a few thousand items blocked at 50 neighbours, within `EXACT_VIOLATION_WORK`, about 0.75 s). Above that it is estimated from a seeded sample of judged pairs: `result.violations_estimated` is then `True` and `result.violations_stderr` gives the standard error, and the CLI prints it as `violations=~N (estimate, ...)`. `Group(..., violations_work_budget=...)` moves the limit.
+
 **search** walks a tree to the right leaf for each item, one Choice per level, with all items descending together. `beam=2` keeps the two best paths alive so one wrong early pick does not lose the item.
 
 ```python
@@ -112,7 +114,7 @@ result.left_unmatched    # left items that found no partner
 
 Defaults are chosen from the benchmarks in [`bench/`](../bench) and cost nothing extra. The knobs that matter at scale:
 
-**Packing.** Every primitive packs many questions into one request (`pack_size`, default 25). On 1,200 abstract-claim pairs, packing 25 or 100 questions per request cut requests from 1,200 to 48 or 12, wall time from 27 s to 1.3 s or 0.7 s and input tokens by about half, and the answers differed from one-per-request by no more than two identical runs differ from each other. Failed packs are retried when the failure is transient and split when one item is bad, so one bad item does not lose a batch.
+**Packing.** Every primitive packs many questions into one request (`pack_size`, default 25). On 1,200 abstract-claim pairs, packing 25 or 100 questions per request cut requests from 1,200 to 48 or 12, wall time from 27 s to 1.3 s or 0.7 s and input tokens by about half, and the answers differed from one-per-request by no more than two identical runs differ from each other. That was on Jev: on two other models, which give identical answers when asked twice, packing changed 1.5% to 6% of decisions, so fit the pack size per model (`Filter.fit` keeps one question per request when packing moves answers that a repeat leaves alone). Failed packs are retried when the failure is transient and split when one item is bad, so one bad item does not lose a batch.
 
 **Fewer options per judgment.** A Choice over many options repeats every option on every item. If you have a way to propose the likely options for an item (your own embedding or search; jephos ships none), pass it as `shortlist=your_function` to `Label`. On 150 intents, showing each item its 20 nearest options kept 98% of the accuracy at about 18% of the cost.
 
@@ -162,7 +164,7 @@ The class applies the plan's knobs (here `options_per_judgment`), so the same `L
 ```python
 from jephos import Filter, Group, Search
 
-filt = Filter(is_billing).fit(tickets[:200], backend)           # pack size: the largest that changes no more decisions than the model does by itself
+filt = Filter(is_billing).fit(tickets[:200], backend)           # pack size: the largest whose answers move no more than the model's own do when asked twice
 grouper = Group(same_problem, blocker=my_blocker).fit(reports, backend)   # neighbours per item; takes ALL items, not a slice
 searcher = Search(my_tree, which_child).fit(issues[:200], backend)        # beam: the narrowest that agrees with the widest beam
 filt.plan.knobs, grouper.plan.knobs, searcher.plan.knobs         # {"pack_size": 100}, {"neighbours": 6}, {"beam": 2}
@@ -222,7 +224,7 @@ The warm-up is the first items, not a random draw, so on time-ordered input it c
 
 jephos separates what it computes from how requests are sent.
 
-- **Write a `Backend`.** One method, `async ask(state, questions)`, returning an `AskResult`. This is the simplest integration and keeps jephos's packing, retries and concurrency.
+- **Write a `Backend`.** One method, `async ask(state, questions)`, returning an `AskResult`, plus a `limits` property returning a `Limits` (`max_in_flight`, `max_state_bytes`, `max_options`). This is the simplest integration and keeps jephos's packing, retries and concurrency.
 - **Write an `Executor`.** `async run(round)` and `limits`, if you want to control scheduling yourself.
 - **Drive the algorithm yourself.** Every primitive has `run_steps`, a generator that yields rounds of independent questions and receives their answers. `drive_with(steps, send)` runs it with your own `send(round)`, for batch APIs, queues or another SDK. `pack(round)` gives the exact requests jephos would have sent (`Round.pack_size` questions each, asks sharing an `Ask.together` value kept in one request) and `unpack(request, ask_result)` turns a response back into answers by ask key; a question missing from a response counts as failed.
 
