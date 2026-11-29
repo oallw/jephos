@@ -93,6 +93,8 @@ Answer: TypeAlias = NoulA | ChoiceA | ScoreA
 
 @dataclass(frozen=True)
 class Limits:
+    # max_state_bytes is a byte-count heuristic standing in for the service's token-based
+    # per-request and per-question context limits; it is not itself a documented limit.
     max_in_flight: int = 8
     max_state_bytes: int = 28_000
     max_options: int = 255

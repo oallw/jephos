@@ -701,13 +701,19 @@ async def _read_items(opts: dict[str, Any]) -> list[Line]:
     return [line async for line in read_lines(input_path, ndjson=opts["ndjson"], key_field=None)]
 
 
-def _write_group_summary(violations: int, unjudged_pairs: int, output_format: str) -> None:
+def _write_group_summary(violations: int, unjudged_pairs: int, output_format: str, stderr: float | None = None) -> None:
+    """`stderr` is set when `violations` is an estimate: text and tsv print it as `~N`, json adds the flag and the error."""
+    shown = str(violations) if stderr is None else f"~{violations}"
     if output_format == "text":
-        print(f"violations={violations}, unjudged_pairs={unjudged_pairs}", flush=True)
+        note = "" if stderr is None else f" (estimate, standard error {stderr:.0f})"
+        print(f"violations={shown}{note}, unjudged_pairs={unjudged_pairs}", flush=True)
     elif output_format == "tsv":
-        print(f"{violations}\t{unjudged_pairs}", flush=True)
+        print(f"{shown}\t{unjudged_pairs}", flush=True)
     else:
-        print(json.dumps({"unjudged_pairs": unjudged_pairs, "violations": violations}, sort_keys=True), flush=True)
+        summary: dict[str, Any] = {"unjudged_pairs": unjudged_pairs, "violations": violations}
+        if stderr is not None:
+            summary |= {"violations_estimated": True, "violations_stderr": round(stderr, 1)}
+        print(json.dumps(summary, sort_keys=True), flush=True)
 
 
 async def _run_group(opts: dict[str, Any]) -> bool:
@@ -751,7 +757,7 @@ async def _run_group(opts: dict[str, Any]) -> bool:
             blocks.append("\n".join(raws))
     if output_format == "text":
         print("\n\n".join(blocks) + ("\n" if blocks else ""), flush=True)
-    _write_group_summary(result.violations, result.unjudged_pairs, output_format)
+    _write_group_summary(result.violations, result.unjudged_pairs, output_format, result.violations_stderr)
 
     if result.unjudged_pairs:
         logger.warning("%s pair(s) unjudged, counted as not the same (use --strict to exit nonzero)", result.unjudged_pairs)

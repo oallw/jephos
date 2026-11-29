@@ -13,9 +13,17 @@ one question per request as the reference, asks a seeded random half of it that 
 run-to-run noise, and asks the whole slice at each candidate pack size (5, 25 and 100, capped at the slice, plus the current
 pack size). The estimate is the reference's P(yes) credited where the packed run keeps an item and 1 - P(yes) where it discards
 it, over the same for the reference's own decisions; the flip rate and mean change in P(yes) are reported beside it. A pack
-size is chosen when the estimate's bootstrap lower bound reaches the tolerance and its flip rate is no larger than a 95% upper
-bound on the noise run's plus one item, so packing is not refused for drift the model has on its own. The largest such pack
-size wins; when none passes, the plan keeps the current pack size and says so.
+size passes when three things hold:
+
+- the estimate's bootstrap lower bound reaches the tolerance;
+- its flip rate is no larger than a 95% upper bound on the noise run's plus one item, so packing is not refused for flips the
+  model makes on its own;
+- on the repeated half, it does not move P(yes) further from the reference than the repeat did (paired, the bootstrap lower
+  bound of the mean difference must not be above zero). A small slice cannot tell a 1.5% flip rate from none, but every item
+  shows its change in P(yes): on a model that repeats itself exactly this lets packing change P(yes) on about two of the
+  repeated items, while a model that wobbles on its own keeps the room its wobble gives.
+
+The largest passing pack size wins; when none passes, the plan asks one question per request and says so.
 
 Naive approach: one request per item, synchronously. For n items that is O(n) requests with no reuse across identical items and
 no protection against one bad item losing the whole run. `Filter` instead:
@@ -124,6 +132,69 @@ def noise_ceiling(flip_rate: float, n: int, z: float = 1.645) -> float:
     return min(1.0, (centre + spread) / (1 + z2 / n))
 
 
+class PackEvidence(NamedTuple):
+    quality: float  # decision-credit ratio
+    quality_lower: float  # its one-sided 95% bootstrap lower bound
+    flip_rate: float
+    mean_shift: float  # mean |change in P(yes)| from the reference
+    excess_shift: float  # over the repeated items: mean |packed - reference| minus mean |repeat - reference|
+    excess_shift_lower: float  # its one-sided 95% bootstrap lower bound
+
+
+def pack_evidence(
+    reference: Mapping[str, float],
+    packed: Mapping[str, float],
+    units: Sequence[str],
+    *,
+    threshold: float,
+    rng: random.Random,
+    repeat: Mapping[str, float] | None = None,
+    repeat_units: Sequence[str] = (),
+    bootstraps: int = BOOTSTRAPS,
+) -> PackEvidence:
+    """A run's P(yes) by key (`packed`) against the reference's, over `units`. A unit missing from `packed` earns no credit
+    and counts as a flip. With `repeat`, the change in P(yes) is also compared item by item with the repeat run's on the
+    repeated units both answered: a lower bound above zero means the run moves answers more than asking again does."""
+    t = threshold
+    best = {k: p if p >= t else 1 - p for k, p in reference.items()}
+    credit: dict[str, float] = {}
+    flipped = 0
+    shift: list[float] = []
+    for k in units:
+        p = reference[k]
+        if k not in packed:
+            credit[k] = 0.0
+            flipped += 1
+            continue
+        q = packed[k]
+        credit[k] = p if q >= t else 1 - p
+        flipped += (q >= t) != (p >= t)
+        shift.append(abs(q - p))
+    denominator = sum(best[k] for k in units)
+    point = sum(credit.values()) / denominator if denominator else 0.0
+    ratios: list[float] = []
+    for _ in range(bootstraps):
+        draw = rng.choices(units, k=len(units))
+        d = sum(best[k] for k in draw)
+        ratios.append(sum(credit[k] for k in draw) / d if d else 0.0)
+    ratios.sort()
+    excess, excess_lower = 0.0, 0.0
+    paired = [k for k in repeat_units if k in packed and k in repeat] if repeat is not None else []
+    if paired:
+        diff = [abs(packed[k] - reference[k]) - abs(repeat[k] - reference[k]) for k in paired]  # type: ignore[index]
+        excess = sum(diff) / len(diff)
+        means = sorted(sum(rng.choices(diff, k=len(diff))) / len(diff) for _ in range(bootstraps))
+        excess_lower = means[int(0.05 * bootstraps)]
+    return PackEvidence(
+        point,
+        ratios[int(0.05 * bootstraps)],
+        flipped / len(units) if units else 0.0,
+        sum(shift) / len(shift) if shift else 0.0,
+        excess,
+        excess_lower,
+    )
+
+
 class Filter(Generic[T]):
     """Knobs a plan may set: `pack_size`."""
 
@@ -204,84 +275,66 @@ class Filter(Generic[T]):
         usable = list(p_ref)
         if len(usable) < 2:
             raise ValueError("fit could not get reference answers for enough of the sample")
-        best = {k: p if p >= t else 1 - p for k, p in p_ref.items()}
         ref_tokens = reference.usage.input_tokens or 1
-
-        def estimate(answers: Mapping[str, Answer], units: list[str]) -> tuple[float, float, float, float]:
-            """Decision-credit ratio, its bootstrap lower bound, flip rate and mean |change in P(yes)| over `units`."""
-            credit: dict[str, float] = {}
-            flipped: dict[str, bool] = {}
-            shift: list[float] = []
-            for k in units:
-                p = p_ref[k]
-                if k not in answers:
-                    credit[k], flipped[k] = 0.0, True
-                    continue
-                q = answers[k].noul
-                credit[k] = p if q >= t else 1 - p
-                flipped[k] = (q >= t) != (p >= t)
-                shift.append(abs(q - p))
-            denominator = sum(best[k] for k in units)
-            point = sum(credit.values()) / denominator if denominator else 0.0
-            ratios: list[float] = []
-            for _ in range(BOOTSTRAPS):
-                draw = rng.choices(units, k=len(units))
-                d = sum(best[k] for k in draw)
-                ratios.append(sum(credit[k] for k in draw) / d if d else 0.0)
-            ratios.sort()
-            flip_rate = sum(flipped.values()) / len(units)
-            return point, ratios[int(0.05 * BOOTSTRAPS)], flip_rate, sum(shift) / len(shift) if shift else 0.0
+        p_repeat = {k: a.noul for k, a in repeat.answers.items()}
 
         repeat_units = [asks[i].key for i in half if asks[i].key in p_ref]
         if repeat_units:
-            noise_point, noise_lower, noise_flips, noise_shift = estimate(repeat.answers, repeat_units)
+            noise_point, noise_lower, noise_flips, noise_shift, _, _ = pack_evidence(
+                p_ref, p_repeat, repeat_units, threshold=t, rng=rng
+            )
         else:
             noise_point, noise_lower, noise_flips, noise_shift = 1.0, 1.0, 0.0, 0.0
         ceiling = noise_ceiling(noise_flips, len(repeat_units))
         allowed = ceiling + 1 / len(usable)
+        identical = bool(repeat_units) and all(p_repeat.get(k) == p_ref[k] for k in repeat_units)
         noise = CandidateEstimate(
             {"pack_size": 1},
             noise_point,
             noise_lower,
             repeat.usage.input_tokens / ref_tokens,
             f"noise floor: pack_size=1 asked again on {len(repeat_units)} of {len(usable)} items; "
-            f"flip_rate={noise_flips:.4f} flip_rate_upper={ceiling:.4f} mean_abs_p_shift={noise_shift:.4f}",
+            f"flip_rate={noise_flips:.4f} flip_rate_upper={ceiling:.4f} mean_abs_p_shift={noise_shift:.4f}"
+            + ("; repeat identical: a pack size may change P(yes) on at most about two of these items" if identical else ""),
         )
 
         evaluated: list[CandidateEstimate] = []
         passing: list[CandidateEstimate] = []
         for p, result in zip(sizes, results, strict=True):
-            point, lower, flips, shift = estimate(result.answers, usable)
-            holds = lower >= tolerance and flips <= allowed + 1e-9
-            reason = (
-                "passes"
-                if holds
-                else "lower bound below the tolerance"
-                if lower < tolerance
-                else f"flip rate above the noise floor's {allowed:.4f}"
+            e = pack_evidence(
+                p_ref,
+                {k: a.noul for k, a in result.answers.items()},
+                usable,
+                threshold=t,
+                rng=rng,
+                repeat=p_repeat,
+                repeat_units=repeat_units,
             )
+            if e.quality_lower < tolerance:
+                reason = "lower bound below the tolerance"
+            elif e.flip_rate > allowed + 1e-9:
+                reason = f"flip rate above the noise floor's {allowed:.4f}"
+            elif e.excess_shift_lower > 1e-9:
+                reason = "moves P(yes) more than the repeat run"
+            else:
+                reason = "passes"
             candidate = CandidateEstimate(
                 {"pack_size": p},
-                point,
-                lower,
+                e.quality,
+                e.quality_lower,
                 result.usage.input_tokens / ref_tokens,
-                f"{reason}; flip_rate={flips:.4f} mean_abs_p_shift={shift:.4f}",
+                f"{reason}; flip_rate={e.flip_rate:.4f} mean_abs_p_shift={e.mean_shift:.4f} "
+                f"shift_minus_repeat={e.excess_shift:.4f} (lower {e.excess_shift_lower:.4f})",
             )
             evaluated.append(candidate)
-            if holds:
+            if reason == "passes":
                 passing.append(candidate)
 
         chosen = max(passing, key=lambda c: c.knobs["pack_size"], default=None)
         if chosen is None:
-            current = min(self.pack_size, n)
-            kept = next((c for c in evaluated if c.knobs["pack_size"] == current), None)
-            knobs = {"pack_size": self.pack_size}
-            if kept is None:  # the current pack size is 1: the reference itself
-                quality, lower, cost = 1.0, 1.0, 1.0
-                noise = replace(noise, note=f"kept: no pack size passed; {noise.note}")
-            else:
-                quality, lower, cost = kept.quality_kept, kept.quality_lower or 0.0, kept.cost_ratio or 1.0
-                evaluated = [replace(c, note=f"kept: no pack size passed; {c.note}") if c is kept else c for c in evaluated]
+            knobs = {"pack_size": 1}
+            quality, lower, cost = 1.0, 1.0, 1.0
+            noise = replace(noise, note=f"chosen: no pack size passed, so one per request; {noise.note}")
         else:
             knobs = dict(chosen.knobs)
             quality, lower, cost = chosen.quality_kept, chosen.quality_lower or 0.0, chosen.cost_ratio or 1.0

@@ -20,9 +20,11 @@ leaves most pairs unjudged, and treating them as "different" would split true cl
 
 Every method is deterministic for a given input order and set of answers; `local_search` and `pivot` can change when the
 order does. The result reports `violations` (judged triples with exactly two edges, which no partition satisfies) and
-`unjudged_pairs`, so the caller sees where the structure is untrustworthy. Counting violations costs about the sum over judged
-pairs of the smaller endpoint's degree: roughly n^3 when every pair is judged (about 20 s for 1,000 items, far more than the
-clustering) and about n * k^2 with k neighbours each (under a second for 3,000 items at k = 50).
+`unjudged_pairs`, so the caller sees where the structure is untrustworthy. Counting violations exactly costs about the sum
+over judged pairs of the smaller endpoint's degree: roughly n^3 when every pair is judged (about 20 s for 1,000 items, far more
+than the clustering) and about n * k^2 with k neighbours each. Within `EXACT_VIOLATION_WORK` steps (about 0.75 s; every pair
+of 300 items, or 3,000 items at k = 50) the count is exact; above it, a seeded sample of judged pairs gives an unbiased
+estimate, flagged by `violations_estimated`, with its standard error in `violations_stderr`.
 
 `neighbours` is the knob `fit` tunes, and it needs the blocker. The fit runs the blocker on all the items, not a slice: an
 item's neighbour at rank 10 in a small slice is not its neighbour at rank 10 in the full set. It judges a seeded sample of
@@ -70,6 +72,7 @@ BOOTSTRAPS = 1000
 GROUP_TOLERANCE = 0.9  # agreement between two clusterings is a harsher scale than the other primitives' quality measures
 DRAWS = 20
 DRAW_SHARE = 0.8
+EXACT_VIOLATION_WORK = 20_000_000  # neighbour steps for an exact violation count; about 0.75 s in CPython on a laptop
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,8 @@ class GroupResult(Result[T]):
     p_same: Mapping[tuple[int, int], float]  # (i, j) with i < j -> P(same), for every pair that was answered
     violations: int  # judged triples with exactly two edges: no partition agrees with all three answers
     unjudged_pairs: int  # pairs not offered or whose judgment failed; 0 when every pair was answered
+    violations_estimated: bool = False  # True when `violations` is a sampled estimate, not an exact count
+    violations_stderr: float | None = None  # standard error of the estimate; None when the count is exact
 
     @property
     def cluster_items(self) -> list[list[T]]:
@@ -302,21 +307,83 @@ def count_violations(n: int, p_same: Mapping[tuple[int, int], float], same_above
     return violations
 
 
+@dataclass(frozen=True)
+class ViolationCount:
+    count: int
+    estimated: bool  # True when `count` is a sampled estimate
+    stderr: float | None  # standard error of the estimate; None when exact
+
+
+def violation_work(n: int, p_same: Mapping[tuple[int, int], float]) -> int:
+    """Steps an exact `count_violations` takes: the sum over judged pairs of the smaller endpoint's degree."""
+    degree = [0] * n
+    for i, j in p_same:
+        degree[i] += 1
+        degree[j] += 1
+    return sum(min(degree[i], degree[j]) for i, j in p_same)
+
+
+def estimate_violations(
+    n: int, p_same: Mapping[tuple[int, int], float], same_above: float, work_budget: int | None = None
+) -> ViolationCount:
+    """`count_violations` when its work fits `work_budget` (None: `EXACT_VIOLATION_WORK`); else an unbiased estimate.
+
+    The estimate samples m of the E judged pairs uniformly without replacement, m chosen so the expected work fits the budget,
+    with a seed derived from the graph's size, so the same input gives the same estimate. For each sampled pair it counts
+    every third item judged against both ends that closes a violation; each violation is seen from its three pairs, so the
+    estimate is E / (3m) times the sum. The standard error is E / 3 * sqrt((1 - m / E) * s^2 / m), s^2 the sample variance
+    of the per-pair counts."""
+    budget = EXACT_VIOLATION_WORK if work_budget is None else work_budget
+    if budget < 0:
+        raise ValueError("work_budget must be at least 0")
+    work = violation_work(n, p_same)
+    total = len(p_same)
+    sampled = min(total, max(2, budget * total // work)) if work else total
+    if sampled >= total:
+        return ViolationCount(count_violations(n, p_same, same_above), False, None)
+    judged: list[set[int]] = [set() for _ in range(n)]
+    same: list[set[int]] = [set() for _ in range(n)]
+    for (i, j), p in p_same.items():
+        judged[i].add(j)
+        judged[j].add(i)
+        if p >= same_above:
+            same[i].add(j)
+            same[j].add(i)
+    pairs = list(p_same)
+    seed = int.from_bytes(hashlib.sha256(f"{n}:{total}:{work}".encode()).digest()[:8], "big")
+    counts: list[int] = []
+    for index in random.Random(seed).sample(range(total), sampled):
+        i, j = pairs[index]
+        # Third items k judged against both ends: with i ~ j a violation has exactly one of ik, jk "same"; without, both.
+        both = len(same[i] & same[j])
+        if j in same[i]:
+            counts.append(len(same[i] & judged[j]) + len(same[j] & judged[i]) - 2 * both)
+        else:
+            counts.append(both)
+    mean = sum(counts) / sampled
+    variance = sum((c - mean) ** 2 for c in counts) / (sampled - 1)
+    stderr = total / 3 * ((1 - sampled / total) * variance / sampled) ** 0.5
+    return ViolationCount(round(total * mean / 3), True, stderr)
+
+
 def route_answers(
     n: int,
     key_of: Mapping[tuple[int, int], str],
     answers: Mapping[str, Answer],
     same_above: float,
     clustering: Clustering = "local_search",
-) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float], int, int]:
-    """Clusters, assignment, P(same) per answered pair, violations and unjudged pairs."""
+    violations_work_budget: int | None = None,
+) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float], ViolationCount, int]:
+    """Clusters, assignment, P(same) per answered pair, violations (exact or estimated, see `estimate_violations`) and
+    unjudged pairs."""
     p_same = {pair: answers[k].noul for pair, k in key_of.items() if k in answers}
     clusters = cluster(n, p_same, same_above, clustering)
     assignment = [0] * n
     for index, members in enumerate(clusters):
         for i in members:
             assignment[i] = index
-    return clusters, assignment, p_same, count_violations(n, p_same, same_above), n * (n - 1) // 2 - len(p_same)
+    violations = estimate_violations(n, p_same, same_above, violations_work_budget)
+    return clusters, assignment, p_same, violations, n * (n - 1) // 2 - len(p_same)
 
 
 def _ratio_with_lower_bound(credit: Sequence[tuple[float, float]], rng: random.Random) -> tuple[float, float]:
@@ -408,10 +475,12 @@ class Group(Generic[T]):
         name: str | None = None,
         version: int = 0,
         plan: Plan | None = None,
+        violations_work_budget: int | None = None,
     ) -> None:
         """`blocker(items, neighbours)` is called once on all items before any request is sent; without one every pair is
         judged. `blocker_id` fingerprints it so a plan fitted with a different one is refused. A blocker needs `neighbours`
-        by the time the group runs, from here or from a plan."""
+        by the time the group runs, from here or from a plan. `violations_work_budget` caps the exact violation count's work
+        (None: `EXACT_VIOLATION_WORK`); above it the count is estimated."""
         if not isinstance(question, NoulQ):
             raise TypeError("Group requires a Noul question")
         self.question = question
@@ -421,6 +490,7 @@ class Group(Generic[T]):
             raise ValueError(f"clustering must be one of {CLUSTERINGS}, not {clustering!r}")
         self.same_above = same_above
         self.clustering = clustering
+        self.violations_work_budget = violations_work_budget
         self._render = render
         self.name = name
         self.version = version
@@ -611,7 +681,7 @@ class Group(Generic[T]):
             usage = usage + result.usage
             answers.update(result.answers)
         clusters, assignment, p_same, violations, unjudged = route_answers(
-            len(items), key_of, answers, self.same_above, self.clustering
+            len(items), key_of, answers, self.same_above, self.clustering, self.violations_work_budget
         )
         return GroupResult(
             items=list(items),
@@ -622,8 +692,10 @@ class Group(Generic[T]):
             clusters=clusters,
             assignment=assignment,
             p_same=p_same,
-            violations=violations,
+            violations=violations.count,
             unjudged_pairs=unjudged,
+            violations_estimated=violations.estimated,
+            violations_stderr=violations.stderr,
         )
 
 
@@ -645,6 +717,7 @@ def group(
     version: int = 0,
     journal_path: str | Path | None = None,
     resume: bool = False,
+    violations_work_budget: int | None = None,
 ) -> GroupResult[T]:
     """One-liner over `Group`. `plan="auto"` fits `neighbours` on all the items first (needs a blocker), then runs them.
     A `journal_path` gives the call its own executor (and its own concurrency limiter)."""
@@ -663,6 +736,7 @@ def group(
             name=name,
             version=version,
             plan=plan if isinstance(plan, Plan) else None,
+            violations_work_budget=violations_work_budget,
         )
         if plan == "auto":
             grouper = grouper.fit(items, runner, tolerance=tolerance)
@@ -674,13 +748,17 @@ def group(
 
 __all__ = [
     "CLUSTERINGS",
+    "EXACT_VIOLATION_WORK",
     "Clustering",
     "Group",
     "GroupResult",
     "build_asks",
     "candidate_pairs",
     "cluster",
+    "ViolationCount",
     "count_violations",
+    "estimate_violations",
     "group",
     "route_answers",
+    "violation_work",
 ]

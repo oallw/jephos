@@ -7,7 +7,7 @@ import pytest
 from jephos.algorithm import RoundResult, Usage, drive_with
 from jephos.backend.base import AskResult
 from jephos.plan import Plan, PlanMismatchError
-from jephos.primitives.filter import Filter, filter, noise_ceiling
+from jephos.primitives.filter import Filter, filter, noise_ceiling, pack_evidence
 from jephos.schema import Limits, NoulA, NoulQ
 
 QUESTION = NoulQ(instructions="does this fix apply mechanically?")
@@ -77,9 +77,12 @@ def test_fit_picks_the_largest_pack_size_when_packing_changes_nothing():
     assert [c.knobs["pack_size"] for c in plan.candidates] == [1, 5, 25, 40]
     assert plan.candidates[0].note == (
         "noise floor: pack_size=1 asked again on 20 of 40 items; flip_rate=0.0000 flip_rate_upper=0.1192 mean_abs_p_shift=0.0000"
+        "; repeat identical: a pack size may change P(yes) on at most about two of these items"
     )
     assert plan.candidates[0].cost_ratio == 1200 / 2400
-    assert plan.candidates[3].note == "passes; flip_rate=0.0000 mean_abs_p_shift=0.0000"
+    assert plan.candidates[3].note == (
+        "passes; flip_rate=0.0000 mean_abs_p_shift=0.0000 shift_minus_repeat=0.0000 (lower 0.0000)"
+    )
     assert [c.cost_ratio for c in plan.candidates[1:]] == [800 / 2400, 500 / 2400, 450 / 2400]
 
 
@@ -91,27 +94,39 @@ def test_fit_refuses_a_pack_size_whose_answers_flip_even_when_the_credit_ratio_h
     plan = fitted.plan
     assert plan.knobs == {"pack_size": 5}
     by_size = {c.knobs["pack_size"]: c for c in plan.candidates[1:]}
-    assert by_size[5].note == "passes; flip_rate=0.0000 mean_abs_p_shift=0.0000"
+    assert by_size[5].note == "passes; flip_rate=0.0000 mean_abs_p_shift=0.0000 shift_minus_repeat=0.0000 (lower 0.0000)"
     assert by_size[25].quality_lower >= 0.97
-    assert by_size[25].note == "flip rate above the noise floor's 0.1442; flip_rate=0.2000 mean_abs_p_shift=0.0080"
-    assert by_size[40].note == "flip rate above the noise floor's 0.1442; flip_rate=0.2000 mean_abs_p_shift=0.0080"
+    assert by_size[25].note == (
+        "flip rate above the noise floor's 0.1442; flip_rate=0.2000 mean_abs_p_shift=0.0080 "
+        "shift_minus_repeat=0.0080 (lower 0.0020)"
+    )
+    assert by_size[40].note == (
+        "flip rate above the noise floor's 0.1442; flip_rate=0.2000 mean_abs_p_shift=0.0080 "
+        "shift_minus_repeat=0.0080 (lower 0.0020)"
+    )
 
 
-def test_fit_keeps_the_current_pack_size_when_every_candidate_drifts():
+def test_fit_asks_one_question_per_request_when_every_candidate_drifts():
     sample, near = items(40, near=8)
 
     fitted = Filter(QUESTION, pack_size=25).fit(sample, PackingBackend(near, drift_above=1, invert=True))
 
     plan = fitted.plan
-    assert plan.knobs == {"pack_size": 25}
-    assert fitted.pack_size == 25
-    assert plan.quality_kept == 5.44 / 34.56
-    assert plan.quality_lower < 0.97
-    by_size = {c.knobs["pack_size"]: c for c in plan.candidates[1:]}
-    assert (
-        by_size[25].note == "kept: no pack size passed; lower bound below the tolerance; flip_rate=1.0000 mean_abs_p_shift=0.7280"
+    assert plan.knobs == {"pack_size": 1}
+    assert fitted.pack_size == 1
+    assert plan.quality_kept == 1.0
+    assert plan.quality_lower == 1.0
+    assert plan.cost_ratio == 1.0
+    assert plan.candidates[0].note == (
+        "chosen: no pack size passed, so one per request; noise floor: pack_size=1 asked again on 20 of 40 items; "
+        "flip_rate=0.0000 flip_rate_upper=0.1192 mean_abs_p_shift=0.0000"
+        "; repeat identical: a pack size may change P(yes) on at most about two of these items"
     )
-    assert by_size[5].note == "lower bound below the tolerance; flip_rate=1.0000 mean_abs_p_shift=0.7280"
+    by_size = {c.knobs["pack_size"]: c for c in plan.candidates[1:]}
+    assert by_size[25].quality_kept == 5.44 / 34.56
+    assert by_size[25].note == (
+        "lower bound below the tolerance; flip_rate=1.0000 mean_abs_p_shift=0.7280 shift_minus_repeat=0.7280 (lower 0.5990)"
+    )
 
 
 def jittery_send(near, *, jitter_unpacked=True):
@@ -148,9 +163,9 @@ def test_jitter_the_model_has_on_its_own_does_not_block_packing():
         "noise floor: pack_size=1 asked again on 20 of 40 items; flip_rate=0.2000 flip_rate_upper=0.3784 mean_abs_p_shift=0.0080"
     )
     assert [c.note for c in plan.candidates[1:]] == [
-        "passes; flip_rate=0.3750 mean_abs_p_shift=0.0150",
-        "passes; flip_rate=0.3250 mean_abs_p_shift=0.0130",
-        "passes; flip_rate=0.2250 mean_abs_p_shift=0.0090",
+        "passes; flip_rate=0.3750 mean_abs_p_shift=0.0150 shift_minus_repeat=0.0060 (lower -0.0020)",
+        "passes; flip_rate=0.3250 mean_abs_p_shift=0.0130 shift_minus_repeat=0.0040 (lower -0.0040)",
+        "passes; flip_rate=0.2250 mean_abs_p_shift=0.0090 shift_minus_repeat=0.0020 (lower -0.0060)",
     ]
 
 
@@ -160,11 +175,16 @@ def test_the_same_jitter_in_packed_runs_alone_does_block_packing():
 
     fitted = drive_with(Filter(QUESTION).fit_steps(sample), send)
 
-    assert fitted.plan.knobs == {"pack_size": 25}
+    assert fitted.plan.knobs == {"pack_size": 1}
     assert fitted.plan.candidates[0].note == (
-        "noise floor: pack_size=1 asked again on 20 of 40 items; flip_rate=0.0000 flip_rate_upper=0.1192 mean_abs_p_shift=0.0000"
+        "chosen: no pack size passed, so one per request; noise floor: pack_size=1 asked again on 20 of 40 items; "
+        "flip_rate=0.0000 flip_rate_upper=0.1192 mean_abs_p_shift=0.0000"
+        "; repeat identical: a pack size may change P(yes) on at most about two of these items"
     )
-    assert fitted.plan.candidates[3].note == "flip rate above the noise floor's 0.1442; flip_rate=0.3000 mean_abs_p_shift=0.0120"
+    assert fitted.plan.candidates[3].note == (
+        "flip rate above the noise floor's 0.1442; flip_rate=0.3000 mean_abs_p_shift=0.0120 "
+        "shift_minus_repeat=0.0140 (lower 0.0080)"
+    )
 
 
 def test_every_round_the_fit_sends_is_fresh_and_the_run_rounds_are_not():
@@ -187,6 +207,90 @@ def test_noise_ceiling_is_a_one_sided_wilson_bound():
     assert round(noise_ceiling(0.0, 20), 4) == 0.1192
     assert round(noise_ceiling(0.0, 100), 4) == 0.0263
     assert round(noise_ceiling(0.2, 20), 4) == 0.3784
+
+
+def nudged_send(near, nudged, *, jitter=False):
+    """A `drive_with` sender for a model that repeats itself exactly (or, with `jitter`, whose near-threshold items land on
+    0.52 or 0.48 by a coin in every round): in a packed round, each item in `nudged` moves 0.03 toward 0.5, never crossing it."""
+    rounds = []
+
+    def send(round_):
+        rounds.append(round_.pack_size)
+        answers = {}
+        for ask in round_.asks:
+            text = ask.question.instructions["item"]
+            p = base_p(text, near)
+            if jitter and p == 0.52:
+                p = random.Random(f"{text}/{len(rounds)}").choice([0.52, 0.48])
+            if round_.pack_size != 1 and int(text.split("-")[1]) in nudged:
+                p = p - 0.03 if p > 0.5 else p + 0.03
+            answers[ask.key] = NoulA(noul=p)
+        requests = -(-len(round_.asks) // round_.pack_size)
+        usage = Usage(requests=requests, judgments=len(round_.asks), input_tokens=50 * requests + 10 * len(round_.asks))
+        return RoundResult(answers=answers, failed=(), usage=usage, model="m-1")
+
+    return send
+
+
+def test_a_model_that_repeats_itself_may_still_pack_when_packing_moves_two_answers_but_not_three():
+    sample, near = items(40)  # items 2, 3 and 4 are in the half that seed 0 asks again
+
+    two = drive_with(Filter(QUESTION).fit_steps(sample), nudged_send(near, {2, 3}))
+    three = drive_with(Filter(QUESTION).fit_steps(sample), nudged_send(near, {2, 3, 4}))
+
+    assert two.plan.knobs == {"pack_size": 40}
+    assert two.plan.candidates[3].note == (
+        "passes; flip_rate=0.0000 mean_abs_p_shift=0.0015 shift_minus_repeat=0.0030 (lower 0.0000)"
+    )
+    assert three.plan.knobs == {"pack_size": 1}
+    assert three.plan.candidates[3].note == (
+        "moves P(yes) more than the repeat run; flip_rate=0.0000 mean_abs_p_shift=0.0023 shift_minus_repeat=0.0045 (lower 0.0015)"
+    )
+
+
+def test_a_model_that_repeats_itself_may_not_pack_when_packing_moves_many_answers_without_flipping_any():
+    sample, near = items(40)
+
+    fitted = drive_with(Filter(QUESTION).fit_steps(sample), nudged_send(near, set(range(40))))
+
+    assert fitted.plan.knobs == {"pack_size": 1}
+    assert [c.knobs["pack_size"] for c in fitted.plan.candidates[1:]] == [5, 25, 40]
+    for candidate in fitted.plan.candidates[1:]:
+        assert candidate.note == (
+            "moves P(yes) more than the repeat run; flip_rate=0.0000 mean_abs_p_shift=0.0300 "
+            "shift_minus_repeat=0.0300 (lower 0.0300)"
+        )
+
+
+def test_a_noisy_model_whose_packed_answers_move_more_than_its_repeat_may_not_pack():
+    sample, near = items(40, near=20)
+
+    fitted = drive_with(Filter(QUESTION).fit_steps(sample), nudged_send(near, set(range(20, 40)), jitter=True))
+
+    assert fitted.plan.knobs == {"pack_size": 1}
+    assert fitted.plan.candidates[0].note == (
+        "chosen: no pack size passed, so one per request; noise floor: pack_size=1 asked again on 20 of 40 items; "
+        "flip_rate=0.2000 flip_rate_upper=0.3784 mean_abs_p_shift=0.0080"
+    )
+    assert fitted.plan.candidates[3].note == (
+        "moves P(yes) more than the repeat run; flip_rate=0.2250 mean_abs_p_shift=0.0240 shift_minus_repeat=0.0170 (lower 0.0080)"
+    )
+
+
+def test_pack_evidence_compares_the_change_in_p_yes_with_the_repeat_run_item_by_item():
+    reference = {"a": 0.9, "b": 0.6, "c": 0.2, "d": 0.1}
+    packed = {"a": 0.8, "b": 0.4, "c": 0.2}
+    repeat = {"a": 0.9, "b": 0.5}
+
+    e = pack_evidence(
+        reference, packed, ["a", "b", "c", "d"], threshold=0.5, rng=random.Random(0), repeat=repeat, repeat_units=["a", "b"]
+    )
+
+    assert e.flip_rate == 2 / 4  # b crosses the threshold; d has no answer
+    assert e.quality == 2.1 / 3.2  # credit 0.9 + 0.4 + 0.8 + 0 over best 0.9 + 0.6 + 0.8 + 0.9
+    assert round(e.mean_shift, 4) == round((0.1 + 0.2 + 0.0) / 3, 4)
+    assert round(e.excess_shift, 4) == round(((0.1 - 0.0) + (0.2 - 0.1)) / 2, 4)
+    assert round(e.excess_shift_lower, 4) == 0.1
 
 
 def test_the_same_seed_gives_the_same_plan():
