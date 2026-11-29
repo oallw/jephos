@@ -1,0 +1,98 @@
+{
+  "model": "perplexity/pplx-decider-v1.2",
+  "vendor": "openrouter",
+  "seed": 1,
+  "price_per_mtok": 0.02,
+  "max_in_flight": 8,
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_claims": 40,
+  "n_pairs": 400,
+  "n_gold": 29,
+  "fit_slice_claims": 10,
+  "fit_slice_pairs": 100,
+  "tolerance": 0.97,
+  "fit": {
+    "requests": 175,
+    "input_tokens": 133076,
+    "cost_usd": 0.0027,
+    "wall_time_s": 8.4
+  },
+  "plan": {
+    "knobs": {
+      "pack_size": 1
+    },
+    "quality_kept": 1.0,
+    "quality_lower": 1.0,
+    "cost_ratio": 1.0,
+    "metric": "decision_credit_ratio",
+    "sample_size": 100,
+    "candidates": [
+      {
+        "knobs": {
+          "pack_size": 1
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 0.4985,
+        "note": "chosen: no pack size passed, so one per request; noise floor: pack_size=1 asked again on 50 of 100 items; flip_rate=0.0000 flip_rate_upper=0.0513 mean_abs_p_shift=0.0000; repeat identical: a pack size may change P(yes) on at most about two of these items"
+      },
+      {
+        "knobs": {
+          "pack_size": 5
+        },
+        "quality_kept": 0.9799,
+        "quality_lower": 0.9612,
+        "cost_ratio": 0.8707,
+        "note": "lower bound below the tolerance; flip_rate=0.0600 mean_abs_p_shift=0.0310 shift_minus_repeat=0.0397 (lower 0.0199)"
+      },
+      {
+        "knobs": {
+          "pack_size": 25
+        },
+        "quality_kept": 0.9865,
+        "quality_lower": 0.9731,
+        "cost_ratio": 0.8467,
+        "note": "moves P(yes) more than the repeat run; flip_rate=0.0500 mean_abs_p_shift=0.0338 shift_minus_repeat=0.0439 (lower 0.0197)"
+      },
+      {
+        "knobs": {
+          "pack_size": 100
+        },
+        "quality_kept": 0.9742,
+        "quality_lower": 0.95,
+        "cost_ratio": 0.8427,
+        "note": "lower bound below the tolerance; flip_rate=0.0700 mean_abs_p_shift=0.0436 shift_minus_repeat=0.0487 (lower 0.0219)"
+      }
+    ]
+  },
+  "runs": {
+    "pack_1_brute_force": {
+      "auroc_vs_gold": 0.9708,
+      "requests": 400,
+      "input_tokens": 132912,
+      "cost_usd": 0.0027,
+      "wall_time_s": 15.3
+    },
+    "with_fitted_plan": {
+      "auroc_vs_gold": 0.9708,
+      "requests": 400,
+      "input_tokens": 132912,
+      "cost_usd": 0.0027,
+      "wall_time_s": 15.2,
+      "flip_rate": 0,
+      "mean_abs_p_shift": 0.0,
+      "decision_credit_ratio": 1.0
+    }
+  },
+  "vs_hand_set": {
+    "compared_with": "filter-packing.perplexity-pplx-decider-v1.2.seed1.json",
+    "fitted_pack_size": 1,
+    "noise_flip_rate": 0,
+    "by_repeat_flip_rate": null,
+    "by_fit_rule": null,
+    "matches_best_by_repeat_flip_rate": false,
+    "matches_best_by_fit_rule": false
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.008
+}

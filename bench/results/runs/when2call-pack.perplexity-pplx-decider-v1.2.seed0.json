@@ -1,0 +1,48 @@
+{
+  "model": "perplexity/pplx-decider-v1.2",
+  "vendor": "openrouter",
+  "seed": 0,
+  "price_per_mtok": 0.02,
+  "max_in_flight": 8,
+  "dataset": "nvidia/When2Call (test config, mcq split), balanced by reply type",
+  "tasks": 60,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 60,
+      "input_tokens": 19736,
+      "wall_time_s": 2.3,
+      "cost_usd": 0.0004,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7333
+    },
+    "pack_1_run_b": {
+      "requests": 60,
+      "input_tokens": 19736,
+      "wall_time_s": 2.3,
+      "cost_usd": 0.0004,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7333,
+      "flip_rate": 0
+    },
+    "pack_5": {
+      "requests": 12,
+      "input_tokens": 17192,
+      "wall_time_s": 0.7,
+      "cost_usd": 0.0003,
+      "failed": 0,
+      "accuracy_vs_gold": 0.7333,
+      "flip_rate": 0.0667
+    },
+    "pack_25": {
+      "requests": 3,
+      "input_tokens": 16745,
+      "wall_time_s": 0.6,
+      "cost_usd": 0.0003,
+      "failed": 0,
+      "accuracy_vs_gold": 0.8,
+      "flip_rate": 0.1333
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0015
+}

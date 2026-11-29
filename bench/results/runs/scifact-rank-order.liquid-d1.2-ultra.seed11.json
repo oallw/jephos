@@ -1,0 +1,100 @@
+{
+  "vendor": "openrouter",
+  "seed": 11,
+  "price_per_mtok": 0.042,
+  "dataset": "BeIR/scifact@b3b5335604bf5ee3c4447671af975ea25143d4f5",
+  "model": "liquid/d1.2-ultra",
+  "max_in_flight": 8,
+  "n_queries": 50,
+  "doc_chars": 1000,
+  "only_choice": true,
+  "repeats": 1,
+  "shuffles": 2,
+  "by_n": {
+    "100": {
+      "gold_recall_of_candidates": 0.81,
+      "variants": {
+        "bm25": {
+          "ndcg10": 0.5851,
+          "ndcg10_ci95": [
+            0.466,
+            0.705
+          ],
+          "queries_ranked": 50,
+          "requests": 0,
+          "input_tokens": 0,
+          "cost_usd": 0.0,
+          "wall_time_s": null
+        },
+        "one_choice_over_n": {
+          "ndcg10": 0.7268,
+          "ndcg10_ci95": [
+            0.616,
+            0.828
+          ],
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1025780,
+          "cost_usd": 0.0431,
+          "wall_time_s": 6.7
+        },
+        "one_choice_repeat_1": {
+          "ndcg10": 0.7268,
+          "ndcg10_ci95": [
+            0.616,
+            0.828
+          ],
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1025780,
+          "cost_usd": 0.0431,
+          "wall_time_s": 6.7,
+          "ndcg10_minus_unshuffled_choice_mean_ci95": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "top1_agrees_with_unshuffled_choice": 1.0
+        },
+        "one_choice_shuffled_1": {
+          "ndcg10": 0.7161,
+          "ndcg10_ci95": [
+            0.609,
+            0.819
+          ],
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1025780,
+          "cost_usd": 0.0431,
+          "wall_time_s": 6.5,
+          "ndcg10_minus_unshuffled_choice_mean_ci95": [
+            -0.011,
+            -0.03,
+            0.005
+          ],
+          "top1_agrees_with_unshuffled_choice": 0.82
+        },
+        "one_choice_shuffled_2": {
+          "ndcg10": 0.7255,
+          "ndcg10_ci95": [
+            0.618,
+            0.828
+          ],
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1025780,
+          "cost_usd": 0.0431,
+          "wall_time_s": 6.8,
+          "ndcg10_minus_unshuffled_choice_mean_ci95": [
+            -0.001,
+            -0.013,
+            0.009
+          ],
+          "top1_agrees_with_unshuffled_choice": 0.92
+        }
+      }
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.1723
+}

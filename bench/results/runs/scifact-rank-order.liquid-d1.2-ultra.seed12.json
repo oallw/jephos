@@ -1,0 +1,67 @@
+{
+  "vendor": "openrouter",
+  "seed": 12,
+  "price_per_mtok": 0.042,
+  "dataset": "BeIR/scifact@b3b5335604bf5ee3c4447671af975ea25143d4f5",
+  "model": "liquid/d1.2-ultra",
+  "max_in_flight": 8,
+  "n_queries": 50,
+  "doc_chars": 1000,
+  "only_choice": true,
+  "repeats": 1,
+  "shuffles": 2,
+  "by_n": {
+    "100": {
+      "gold_recall_of_candidates": 0.96,
+      "variants": {
+        "bm25": {
+          "ndcg10": 0.6402,
+          "ndcg10_ci95": [
+            0.53,
+            0.744
+          ],
+          "queries_ranked": 50,
+          "requests": 0,
+          "input_tokens": 0,
+          "cost_usd": 0.0,
+          "wall_time_s": null
+        },
+        "one_choice_over_n": {
+          "ndcg10": 0.8573,
+          "ndcg10_ci95": [
+            0.781,
+            0.921
+          ],
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1031646,
+          "cost_usd": 0.0433,
+          "wall_time_s": 6.5
+        },
+        "one_choice_repeat_1": {
+          "ndcg10": 0.8573,
+          "ndcg10_ci95": [
+            0.781,
+            0.921
+          ],
+          "queries_ranked": 50,
+          "requests": 50,
+          "input_tokens": 1031646,
+          "cost_usd": 0.0433,
+          "wall_time_s": 6.5,
+          "ndcg10_minus_unshuffled_choice_mean_ci95": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "top1_agrees_with_unshuffled_choice": 1.0
+        }
+      }
+    }
+  },
+  "errors": {
+    "n100.one_choice_shuffled_1": "ExceptionGroup: unhandled errors in a TaskGroup (2 sub-exceptions)",
+    "n100.one_choice_shuffled_2": "ExceptionGroup: unhandled errors in a TaskGroup (8 sub-exceptions)"
+  },
+  "spent_usd_estimate": 0.1266
+}

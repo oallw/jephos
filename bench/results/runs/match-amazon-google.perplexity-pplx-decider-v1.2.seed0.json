@@ -1,0 +1,189 @@
+{
+  "model": "perplexity/pplx-decider-v1.2",
+  "vendor": "openrouter",
+  "seed": 0,
+  "price_per_mtok": 0.02,
+  "max_in_flight": 8,
+  "dataset": "amazon-google (Leipzig database group), one-to-one subsample",
+  "all_pairs_run": true,
+  "left": 60,
+  "right": 200,
+  "gold_matches": 60,
+  "all_pairs": 12000,
+  "blocker_id": "BAAI/bge-small-en-v1.5",
+  "pack_size": 50,
+  "tolerance": 0.97,
+  "blocking_recall": {
+    "1": 0.967,
+    "3": 1.0,
+    "5": 1.0,
+    "10": 1.0,
+    "20": 1.0
+  },
+  "assignment_on_all_pairs": {
+    "optimal_one_to_one": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 60,
+      "true_matches": 60
+    },
+    "greedy_one_to_one": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 60,
+      "true_matches": 60
+    },
+    "many_to_one": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 60,
+      "true_matches": 60
+    }
+  },
+  "note": "assignment rows are recomputed from the all-pairs probabilities, not asked again",
+  "fit": {
+    "pairs_judged": 1200,
+    "requests": 24,
+    "input_tokens": 93837,
+    "cost_usd": 0.00188,
+    "wall_time_s": 1.5
+  },
+  "plan": {
+    "knobs": {
+      "neighbours": 20
+    },
+    "quality_kept": 1.0,
+    "quality_lower": 1.0,
+    "cost_ratio": 1.0,
+    "metric": "recall_within_max_neighbours",
+    "candidates": [
+      {
+        "knobs": {
+          "neighbours": 3
+        },
+        "quality_kept": 0.9683,
+        "quality_lower": 0.9375,
+        "cost_ratio": 0.15,
+        "note": "share of the pairs judged a match (P(match) >= 0.5) within rank 20 on 60 anchors, of which this share sits within rank 3; pairs beyond rank 20 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 6
+        },
+        "quality_kept": 0.9683,
+        "quality_lower": 0.9375,
+        "cost_ratio": 0.3,
+        "note": "share of the pairs judged a match (P(match) >= 0.5) within rank 20 on 60 anchors, of which this share sits within rank 6; pairs beyond rank 20 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 12
+        },
+        "quality_kept": 0.9683,
+        "quality_lower": 0.9375,
+        "cost_ratio": 0.6,
+        "note": "share of the pairs judged a match (P(match) >= 0.5) within rank 20 on 60 anchors, of which this share sits within rank 12; pairs beyond rank 20 are not audited, so this is not recall of all pairs"
+      },
+      {
+        "knobs": {
+          "neighbours": 20
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 1.0,
+        "note": "reference: share of the pairs judged a match (P(match) >= 0.5) within rank 20 on 60 anchors; pairs beyond rank 20 are not audited, so this is not recall of all pairs"
+      }
+    ]
+  },
+  "runs": {
+    "all_pairs": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 60,
+      "true_matches": 60,
+      "pairs_judged": 12000,
+      "share_of_all_pairs": 1.0,
+      "failed_left_items": 0,
+      "requests": 240,
+      "input_tokens": 933220,
+      "cost_usd": 0.01866,
+      "wall_time_s": 14.1
+    },
+    "neighbours_1": {
+      "precision": 1.0,
+      "recall": 0.9333,
+      "f1": 0.9655,
+      "matched": 56,
+      "true_matches": 56,
+      "pairs_judged": 60,
+      "share_of_all_pairs": 0.005,
+      "failed_left_items": 0,
+      "requests": 2,
+      "input_tokens": 4665,
+      "cost_usd": 9e-05,
+      "wall_time_s": 0.5
+    },
+    "neighbours_3": {
+      "precision": 0.9828,
+      "recall": 0.95,
+      "f1": 0.9661,
+      "matched": 58,
+      "true_matches": 57,
+      "pairs_judged": 180,
+      "share_of_all_pairs": 0.015,
+      "failed_left_items": 0,
+      "requests": 4,
+      "input_tokens": 13816,
+      "cost_usd": 0.00028,
+      "wall_time_s": 0.5
+    },
+    "neighbours_5": {
+      "precision": 1.0,
+      "recall": 0.9833,
+      "f1": 0.9916,
+      "matched": 59,
+      "true_matches": 59,
+      "pairs_judged": 300,
+      "share_of_all_pairs": 0.025,
+      "failed_left_items": 0,
+      "requests": 6,
+      "input_tokens": 23040,
+      "cost_usd": 0.00046,
+      "wall_time_s": 0.5
+    },
+    "neighbours_10": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 60,
+      "true_matches": 60,
+      "pairs_judged": 600,
+      "share_of_all_pairs": 0.05,
+      "failed_left_items": 0,
+      "requests": 12,
+      "input_tokens": 46397,
+      "cost_usd": 0.00093,
+      "wall_time_s": 0.9
+    },
+    "with_fitted_plan": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 60,
+      "true_matches": 60,
+      "pairs_judged": 1200,
+      "share_of_all_pairs": 0.1,
+      "failed_left_items": 0,
+      "requests": 25,
+      "input_tokens": 93889,
+      "cost_usd": 0.00188,
+      "wall_time_s": 1.8
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0242
+}

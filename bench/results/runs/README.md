@@ -24,11 +24,11 @@ The group files hold local-search clustering under `results` and pivot under `re
 Failures: none; no failed judgments, refusals or vendor errors in any run.
 The OpenRouter `cost_usd` values equal input tokens at $0.042 per million, so the service either reported no cost or reported the same figure; the runs do not distinguish the two.
 Sample sizes differ from the primary runs and between models (and the liquid runs use only N = 10 and 50 for ranking, so there is no windowed variant), so compare qualitatively.
-Reproduce with `bench/filter_packing.py` / `bench/scifact_rank.py` and `--seed`, `--vendor`, `--model`, `--claims` / `--queries`, `--ns`.
+Reproduce with `bench/run.py run filter-packing` / `bench/run.py run scifact-rank --tier small` plus `-- --seed`, `--vendor`, `--model`, `--claims` / `--queries`, `--ns` (see `bench/run.py list`).
 
 ## Fit runs
 
-`bench/filter_fit.py` and `bench/group_fit.py` fit a plan and run it. The primary Jev seed-0 results are `../filter-fit.json` (120 claims, 1,200 evaluation pairs, fit slice the next 20 claims = 200 pairs) and `../group-fit.json` (CLINC150, 12 intents x 16 = 192 items, 60 anchors, max_neighbours 50, tolerance 0.9): Jev $0.0555 and $0.0146. Each file compares with the matching filter-packing / group-clinc file (`vs_hand_set` / `reference`), whose numbers are read rather than asked again.
+`bench/benchmarks/filter_fit.py` and `bench/benchmarks/group_fit.py` fit a plan and run it. The primary Jev seed-0 results are `../filter-fit.json` (120 claims, 1,200 evaluation pairs, fit slice the next 20 claims = 200 pairs) and `../group-fit.json` (CLINC150, 12 intents x 16 = 192 items, 60 anchors, max_neighbours 50, tolerance 0.9): Jev $0.0555 and $0.0146. Each file compares with the matching filter-packing / group-clinc file (`vs_hand_set` / `reference`), whose numbers are read rather than asked again.
 
 | File | Model | Seed | Sample | Spend |
 | --- | --- | --- | --- | --- |

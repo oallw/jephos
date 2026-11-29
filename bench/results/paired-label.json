@@ -1,0 +1,248 @@
+{
+  "seed": 0,
+  "metric": "top-1 accuracy on in-scope utterances",
+  "sets": {
+    "results_600": {
+      "items": "test[0:600] of the seed-0 permutation",
+      "ranker": "embedding",
+      "options": {
+        "5": {
+          "n_in_scope": 491,
+          "accuracy_a": 0.8432,
+          "accuracy_b": 0.9185,
+          "difference_a_minus_b": -0.0754,
+          "paired_95_interval": [
+            -0.1079,
+            -0.0448
+          ],
+          "unpaired_95_halfwidth": 0.0402,
+          "only_a_right": 12,
+          "only_b_right": 49,
+          "both_right": 402,
+          "both_wrong": 28,
+          "mcnemar_exact_p": 0.0,
+          "n_items_journaled": 600
+        },
+        "10": {
+          "n_in_scope": 491,
+          "accuracy_a": 0.8676,
+          "accuracy_b": 0.9185,
+          "difference_a_minus_b": -0.0509,
+          "paired_95_interval": [
+            -0.0754,
+            -0.0265
+          ],
+          "unpaired_95_halfwidth": 0.0385,
+          "only_a_right": 8,
+          "only_b_right": 33,
+          "both_right": 418,
+          "both_wrong": 32,
+          "mcnemar_exact_p": 0.0001,
+          "n_items_journaled": 600
+        },
+        "20": {
+          "n_in_scope": 491,
+          "accuracy_a": 0.8961,
+          "accuracy_b": 0.9185,
+          "difference_a_minus_b": -0.0224,
+          "paired_95_interval": [
+            -0.0448,
+            -0.002
+          ],
+          "unpaired_95_halfwidth": 0.0362,
+          "only_a_right": 9,
+          "only_b_right": 20,
+          "both_right": 431,
+          "both_wrong": 31,
+          "mcnemar_exact_p": 0.0614,
+          "n_items_journaled": 600
+        },
+        "40": {
+          "n_in_scope": 491,
+          "accuracy_a": 0.9002,
+          "accuracy_b": 0.9185,
+          "difference_a_minus_b": -0.0183,
+          "paired_95_interval": [
+            -0.0387,
+            0.002
+          ],
+          "unpaired_95_halfwidth": 0.0359,
+          "only_a_right": 8,
+          "only_b_right": 17,
+          "both_right": 434,
+          "both_wrong": 32,
+          "mcnemar_exact_p": 0.1078,
+          "n_items_journaled": 600
+        },
+        "80": {
+          "n_in_scope": 456,
+          "accuracy_a": 0.9123,
+          "accuracy_b": 0.9211,
+          "difference_a_minus_b": -0.0088,
+          "paired_95_interval": [
+            -0.0241,
+            0.0066
+          ],
+          "unpaired_95_halfwidth": 0.0359,
+          "only_a_right": 5,
+          "only_b_right": 9,
+          "both_right": 411,
+          "both_wrong": 31,
+          "mcnemar_exact_p": 0.424,
+          "n_items_journaled": 558
+        }
+      }
+    },
+    "reshape_2000": {
+      "items": "test[400:2400] of the seed-0 permutation",
+      "ranker": "embedding",
+      "options": {
+        "5": {
+          "n_in_scope": 1659,
+          "accuracy_a": 0.8469,
+          "accuracy_b": 0.9259,
+          "difference_a_minus_b": -0.079,
+          "paired_95_interval": [
+            -0.0958,
+            -0.0627
+          ],
+          "unpaired_95_halfwidth": 0.0214,
+          "only_a_right": 34,
+          "only_b_right": 165,
+          "both_right": 1371,
+          "both_wrong": 89,
+          "mcnemar_exact_p": 0.0,
+          "n_items_journaled": 2000
+        },
+        "10": {
+          "n_in_scope": 1659,
+          "accuracy_a": 0.8734,
+          "accuracy_b": 0.9259,
+          "difference_a_minus_b": -0.0524,
+          "paired_95_interval": [
+            -0.0657,
+            -0.038
+          ],
+          "unpaired_95_halfwidth": 0.0204,
+          "only_a_right": 25,
+          "only_b_right": 112,
+          "both_right": 1424,
+          "both_wrong": 98,
+          "mcnemar_exact_p": 0.0,
+          "n_items_journaled": 2000
+        },
+        "20": {
+          "n_in_scope": 1659,
+          "accuracy_a": 0.8975,
+          "accuracy_b": 0.9259,
+          "difference_a_minus_b": -0.0283,
+          "paired_95_interval": [
+            -0.0404,
+            -0.0163
+          ],
+          "unpaired_95_halfwidth": 0.0193,
+          "only_a_right": 32,
+          "only_b_right": 79,
+          "both_right": 1457,
+          "both_wrong": 91,
+          "mcnemar_exact_p": 0.0,
+          "n_items_journaled": 2000
+        },
+        "40": {
+          "n_in_scope": 1659,
+          "accuracy_a": 0.9096,
+          "accuracy_b": 0.9259,
+          "difference_a_minus_b": -0.0163,
+          "paired_95_interval": [
+            -0.0271,
+            -0.0054
+          ],
+          "unpaired_95_halfwidth": 0.0187,
+          "only_a_right": 34,
+          "only_b_right": 61,
+          "both_right": 1475,
+          "both_wrong": 89,
+          "mcnemar_exact_p": 0.0073,
+          "n_items_journaled": 2000
+        }
+      }
+    },
+    "classifier_5500": {
+      "items": "test[0:5500] of the seed-0 permutation",
+      "ranker": "classifier",
+      "options": {
+        "5": {
+          "n_in_scope": 4500,
+          "accuracy_a": 0.9244,
+          "accuracy_b": 0.9247,
+          "difference_a_minus_b": -0.0002,
+          "paired_95_interval": [
+            -0.0067,
+            0.0067
+          ],
+          "unpaired_95_halfwidth": 0.0109,
+          "only_a_right": 115,
+          "only_b_right": 116,
+          "both_right": 4045,
+          "both_wrong": 224,
+          "mcnemar_exact_p": 1.0,
+          "n_items_journaled": 5500
+        },
+        "10": {
+          "n_in_scope": 4500,
+          "accuracy_a": 0.9267,
+          "accuracy_b": 0.9247,
+          "difference_a_minus_b": 0.002,
+          "paired_95_interval": [
+            -0.0042,
+            0.008
+          ],
+          "unpaired_95_halfwidth": 0.0108,
+          "only_a_right": 102,
+          "only_b_right": 93,
+          "both_right": 4068,
+          "both_wrong": 237,
+          "mcnemar_exact_p": 0.5668,
+          "n_items_journaled": 5500
+        },
+        "20": {
+          "n_in_scope": 4500,
+          "accuracy_a": 0.9273,
+          "accuracy_b": 0.9247,
+          "difference_a_minus_b": 0.0027,
+          "paired_95_interval": [
+            -0.0033,
+            0.0084
+          ],
+          "unpaired_95_halfwidth": 0.0108,
+          "only_a_right": 89,
+          "only_b_right": 77,
+          "both_right": 4084,
+          "both_wrong": 250,
+          "mcnemar_exact_p": 0.3933,
+          "n_items_journaled": 5500
+        }
+      }
+    }
+  },
+  "option_order_repeat": {
+    "note": "the all-options question re-asked with the options in shuffled order (a: shuffled, b: original order)",
+    "n_in_scope": 474,
+    "accuracy_a": 0.9177,
+    "accuracy_b": 0.9262,
+    "difference_a_minus_b": -0.0084,
+    "paired_95_interval": [
+      -0.0253,
+      0.0084
+    ],
+    "unpaired_95_halfwidth": 0.0342,
+    "only_a_right": 6,
+    "only_b_right": 10,
+    "both_right": 429,
+    "both_wrong": 29,
+    "mcnemar_exact_p": 0.4545
+  },
+  "not_available": {
+    "fitted_plan_vs_80_options": "the fitted-plan run is not journaled; no question digest is answered twice in any journal"
+  }
+}

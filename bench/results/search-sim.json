@@ -3,49 +3,58 @@
   "items": 400,
   "results": {
     "error=0.05,beam=1": {
-      "leaf_accuracy": 0.833,
-      "judgments_per_item": 2.08,
-      "requests": 120
+      "leaf_accuracy": 0.88,
+      "judgments_per_item": 2.12,
+      "requests": 36,
+      "failed_judgments": 0
     },
     "error=0.05,beam=2": {
-      "leaf_accuracy": 0.963,
+      "leaf_accuracy": 0.945,
       "judgments_per_item": 3.52,
-      "requests": 568
+      "requests": 58,
+      "failed_judgments": 0
     },
     "error=0.05,beam=3": {
-      "leaf_accuracy": 0.955,
+      "leaf_accuracy": 0.945,
       "judgments_per_item": 4.93,
-      "requests": 576
+      "requests": 80,
+      "failed_judgments": 0
     },
     "error=0.1,beam=1": {
-      "leaf_accuracy": 0.7,
-      "judgments_per_item": 2.04,
-      "requests": 156
+      "leaf_accuracy": 0.77,
+      "judgments_per_item": 2.12,
+      "requests": 36,
+      "failed_judgments": 0
     },
     "error=0.1,beam=2": {
-      "leaf_accuracy": 0.897,
+      "leaf_accuracy": 0.927,
       "judgments_per_item": 3.52,
-      "requests": 560
+      "requests": 58,
+      "failed_judgments": 0
     },
     "error=0.1,beam=3": {
-      "leaf_accuracy": 0.882,
+      "leaf_accuracy": 0.927,
       "judgments_per_item": 4.93,
-      "requests": 576
+      "requests": 80,
+      "failed_judgments": 0
     },
     "error=0.2,beam=1": {
-      "leaf_accuracy": 0.565,
-      "judgments_per_item": 1.98,
-      "requests": 191
+      "leaf_accuracy": 0.485,
+      "judgments_per_item": 2.12,
+      "requests": 36,
+      "failed_judgments": 0
     },
     "error=0.2,beam=2": {
       "leaf_accuracy": 0.812,
       "judgments_per_item": 3.52,
-      "requests": 546
+      "requests": 58,
+      "failed_judgments": 0
     },
     "error=0.2,beam=3": {
-      "leaf_accuracy": 0.818,
+      "leaf_accuracy": 0.812,
       "judgments_per_item": 4.93,
-      "requests": 576
+      "requests": 80,
+      "failed_judgments": 0
     }
   }
 }

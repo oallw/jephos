@@ -1,0 +1,133 @@
+{
+  "model": "jev-1.14.0",
+  "vendor": "typesafe",
+  "seed": 3,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "clinc/clinc_oos/plus (test split)",
+  "items": 192,
+  "gold_clusters": 12,
+  "wording": "same_action_with_criteria",
+  "instructions": "Would a virtual assistant handle these two utterances with the same action?",
+  "criteria": {
+    "true": "Both utterances ask a virtual assistant for the same kind of help, even if the wording, names or details differ.",
+    "false": "They ask for different kinds of help, even if they share words or a topic."
+  },
+  "anchors": 60,
+  "fit_seed": 3,
+  "all_pairs_run": true,
+  "max_neighbours": 50,
+  "fit": {
+    "pairs_judged": 2708,
+    "requests": 55,
+    "input_tokens": 330117,
+    "cost_usd": 0.01386,
+    "wall_time_s": 1.8
+  },
+  "plan": {
+    "knobs": {
+      "neighbours": 6
+    },
+    "quality_kept": 0.9808,
+    "quality_lower": 0.9474,
+    "cost_ratio": 0.1251,
+    "metric": "clustering_agreement_with_max_neighbours",
+    "candidates": [
+      {
+        "knobs": {
+          "neighbours": 3
+        },
+        "quality_kept": 0.8416,
+        "quality_lower": 0.801,
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 6
+        },
+        "quality_kept": 0.9808,
+        "quality_lower": 0.9474,
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 12
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 25
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "note": "agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 50
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "note": "reference: agreement (adjusted Rand index) on 60 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 50; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 50 are not audited, and the reference is the clustering at 50, not the truth"
+      }
+    ]
+  },
+  "runs": {
+    "all_pairs": {
+      "adjusted_rand_index": 1.0,
+      "clusters": 12,
+      "pairs_judged": 18336,
+      "share_of_all_pairs": 1.0,
+      "requests": 367,
+      "input_tokens": 2238455,
+      "cost_usd": 0.09402,
+      "wall_time_s": 10.6
+    },
+    "neighbours_3": {
+      "adjusted_rand_index": 0.9643,
+      "clusters": 15,
+      "pairs_judged": 415,
+      "share_of_all_pairs": 0.023,
+      "requests": 9,
+      "input_tokens": 50721,
+      "cost_usd": 0.00213,
+      "wall_time_s": 0.4
+    },
+    "neighbours_6": {
+      "adjusted_rand_index": 0.9943,
+      "clusters": 13,
+      "pairs_judged": 777,
+      "share_of_all_pairs": 0.042,
+      "requests": 16,
+      "input_tokens": 94941,
+      "cost_usd": 0.00399,
+      "wall_time_s": 0.5
+    },
+    "neighbours_12": {
+      "adjusted_rand_index": 1.0,
+      "clusters": 12,
+      "pairs_judged": 1373,
+      "share_of_all_pairs": 0.075,
+      "requests": 28,
+      "input_tokens": 167463,
+      "cost_usd": 0.00703,
+      "wall_time_s": 0.9
+    },
+    "with_fitted_plan": {
+      "neighbours": 6,
+      "adjusted_rand_index": 0.9943,
+      "clusters": 13,
+      "pairs_judged": 777,
+      "share_of_all_pairs": 0.042,
+      "requests": 17,
+      "input_tokens": 95200,
+      "cost_usd": 0.004,
+      "wall_time_s": 0.7
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.125
+}

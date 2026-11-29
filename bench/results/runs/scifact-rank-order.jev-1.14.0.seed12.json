@@ -1,0 +1,82 @@
+{
+  "vendor": "typesafe",
+  "seed": 12,
+  "price_per_mtok": 0.042,
+  "dataset": "BeIR/scifact@b3b5335604bf5ee3c4447671af975ea25143d4f5",
+  "model": "jev-1.14.0",
+  "max_in_flight": 8,
+  "n_queries": 20,
+  "doc_chars": 1000,
+  "only_choice": true,
+  "repeats": 1,
+  "shuffles": 1,
+  "by_n": {
+    "100": {
+      "gold_recall_of_candidates": 0.9,
+      "variants": {
+        "bm25": {
+          "ndcg10": 0.6031,
+          "ndcg10_ci95": [
+            0.406,
+            0.788
+          ],
+          "queries_ranked": 20,
+          "requests": 0,
+          "input_tokens": 0,
+          "cost_usd": 0.0,
+          "wall_time_s": null
+        },
+        "one_choice_over_n": {
+          "ndcg10": 0.7856,
+          "ndcg10_ci95": [
+            0.614,
+            0.925
+          ],
+          "queries_ranked": 20,
+          "requests": 20,
+          "input_tokens": 475316,
+          "cost_usd": 0.02,
+          "wall_time_s": 1.1
+        },
+        "one_choice_repeat_1": {
+          "ndcg10": 0.7937,
+          "ndcg10_ci95": [
+            0.628,
+            0.932
+          ],
+          "queries_ranked": 20,
+          "requests": 20,
+          "input_tokens": 475316,
+          "cost_usd": 0.02,
+          "wall_time_s": 1.1,
+          "ndcg10_minus_unshuffled_choice_mean_ci95": [
+            0.008,
+            0.0,
+            0.023
+          ],
+          "top1_agrees_with_unshuffled_choice": 0.95
+        },
+        "one_choice_shuffled_1": {
+          "ndcg10": 0.7804,
+          "ndcg10_ci95": [
+            0.608,
+            0.925
+          ],
+          "queries_ranked": 20,
+          "requests": 20,
+          "input_tokens": 475316,
+          "cost_usd": 0.02,
+          "wall_time_s": 1.1,
+          "ndcg10_minus_unshuffled_choice_mean_ci95": [
+            -0.005,
+            -0.018,
+            0.003
+          ],
+          "top1_agrees_with_unshuffled_choice": 0.9
+        }
+      }
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0599
+}

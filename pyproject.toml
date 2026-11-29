@@ -62,5 +62,5 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN"]        # tests favor readability over annotating every fixture and helper
 "examples/*" = ["ANN"]
-"bench/report.py" = ["E501"]  # table captions are long strings
-"bench/plots.py" = ["E501"]  # captions and docstring lines
+"bench/report/report.py" = ["E501"]  # table captions are long strings
+"bench/report/plots.py" = ["E501"]  # captions and docstring lines

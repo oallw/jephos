@@ -1,0 +1,375 @@
+{
+  "pack": 25,
+  "pair_pack": 50,
+  "neighbours": 6,
+  "rows": [
+    {
+      "n": 100,
+      "counted": {
+        "n": 100,
+        "filter_brute": {
+          "judgments": 100,
+          "requests": 100
+        },
+        "filter_packed": {
+          "judgments": 100,
+          "requests": 4
+        },
+        "group_all_pairs": {
+          "judgments": 4950,
+          "requests": 99
+        },
+        "match_all_pairs": {
+          "judgments": 10000,
+          "requests": 200
+        },
+        "group_blocked": {
+          "judgments": 600,
+          "requests": 12
+        },
+        "match_blocked": {
+          "judgments": 600,
+          "requests": 12
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 100,
+          "requests": 100
+        },
+        "filter_packed": {
+          "judgments": 100,
+          "requests": 4
+        },
+        "group_all_pairs": {
+          "judgments": 4950,
+          "requests": 99
+        },
+        "match_all_pairs": {
+          "judgments": 10000,
+          "requests": 200
+        },
+        "group_blocked": {
+          "judgments": 600,
+          "requests": 12
+        },
+        "match_blocked": {
+          "judgments": 600,
+          "requests": 12
+        }
+      }
+    },
+    {
+      "n": 200,
+      "counted": {
+        "n": 200,
+        "filter_brute": {
+          "judgments": 200,
+          "requests": 200
+        },
+        "filter_packed": {
+          "judgments": 200,
+          "requests": 8
+        },
+        "group_all_pairs": {
+          "judgments": 19900,
+          "requests": 398
+        },
+        "match_all_pairs": {
+          "judgments": 40000,
+          "requests": 800
+        },
+        "group_blocked": {
+          "judgments": 1200,
+          "requests": 24
+        },
+        "match_blocked": {
+          "judgments": 1200,
+          "requests": 24
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 200,
+          "requests": 200
+        },
+        "filter_packed": {
+          "judgments": 200,
+          "requests": 8
+        },
+        "group_all_pairs": {
+          "judgments": 19900,
+          "requests": 398
+        },
+        "match_all_pairs": {
+          "judgments": 40000,
+          "requests": 800
+        },
+        "group_blocked": {
+          "judgments": 1200,
+          "requests": 24
+        },
+        "match_blocked": {
+          "judgments": 1200,
+          "requests": 24
+        }
+      }
+    },
+    {
+      "n": 400,
+      "counted": {
+        "n": 400,
+        "filter_brute": {
+          "judgments": 400,
+          "requests": 400
+        },
+        "filter_packed": {
+          "judgments": 400,
+          "requests": 16
+        },
+        "group_all_pairs": {
+          "judgments": 79800,
+          "requests": 1596
+        },
+        "match_all_pairs": {
+          "judgments": 160000,
+          "requests": 3200
+        },
+        "group_blocked": {
+          "judgments": 2400,
+          "requests": 48
+        },
+        "match_blocked": {
+          "judgments": 2400,
+          "requests": 48
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 400,
+          "requests": 400
+        },
+        "filter_packed": {
+          "judgments": 400,
+          "requests": 16
+        },
+        "group_all_pairs": {
+          "judgments": 79800,
+          "requests": 1596
+        },
+        "match_all_pairs": {
+          "judgments": 160000,
+          "requests": 3200
+        },
+        "group_blocked": {
+          "judgments": 2400,
+          "requests": 48
+        },
+        "match_blocked": {
+          "judgments": 2400,
+          "requests": 48
+        }
+      }
+    },
+    {
+      "n": 600,
+      "counted": {
+        "n": 600,
+        "filter_brute": {
+          "judgments": 600,
+          "requests": 600
+        },
+        "filter_packed": {
+          "judgments": 600,
+          "requests": 24
+        },
+        "group_all_pairs": {
+          "judgments": 179700,
+          "requests": 3594
+        },
+        "match_all_pairs": {
+          "judgments": 360000,
+          "requests": 7200
+        },
+        "group_blocked": {
+          "judgments": 3600,
+          "requests": 72
+        },
+        "match_blocked": {
+          "judgments": 3600,
+          "requests": 72
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 600,
+          "requests": 600
+        },
+        "filter_packed": {
+          "judgments": 600,
+          "requests": 24
+        },
+        "group_all_pairs": {
+          "judgments": 179700,
+          "requests": 3594
+        },
+        "match_all_pairs": {
+          "judgments": 360000,
+          "requests": 7200
+        },
+        "group_blocked": {
+          "judgments": 3600,
+          "requests": 72
+        },
+        "match_blocked": {
+          "judgments": 3600,
+          "requests": 72
+        }
+      }
+    },
+    {
+      "n": 2000,
+      "counted": {
+        "n": 2000,
+        "filter_brute": {
+          "judgments": 2000,
+          "requests": 2000
+        },
+        "filter_packed": {
+          "judgments": 2000,
+          "requests": 80
+        },
+        "group_blocked": {
+          "judgments": 12000,
+          "requests": 240
+        },
+        "match_blocked": {
+          "judgments": 12000,
+          "requests": 240
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 2000,
+          "requests": 2000
+        },
+        "filter_packed": {
+          "judgments": 2000,
+          "requests": 80
+        },
+        "group_all_pairs": {
+          "judgments": 1999000,
+          "requests": 39980
+        },
+        "match_all_pairs": {
+          "judgments": 4000000,
+          "requests": 80000
+        },
+        "group_blocked": {
+          "judgments": 12000,
+          "requests": 240
+        },
+        "match_blocked": {
+          "judgments": 12000,
+          "requests": 240
+        }
+      }
+    },
+    {
+      "n": 10000,
+      "counted": {
+        "n": 10000,
+        "filter_brute": {
+          "judgments": 10000,
+          "requests": 10000
+        },
+        "filter_packed": {
+          "judgments": 10000,
+          "requests": 400
+        },
+        "group_blocked": {
+          "judgments": 60000,
+          "requests": 1200
+        },
+        "match_blocked": {
+          "judgments": 60000,
+          "requests": 1200
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 10000,
+          "requests": 10000
+        },
+        "filter_packed": {
+          "judgments": 10000,
+          "requests": 400
+        },
+        "group_all_pairs": {
+          "judgments": 49995000,
+          "requests": 999900
+        },
+        "match_all_pairs": {
+          "judgments": 100000000,
+          "requests": 2000000
+        },
+        "group_blocked": {
+          "judgments": 60000,
+          "requests": 1200
+        },
+        "match_blocked": {
+          "judgments": 60000,
+          "requests": 1200
+        }
+      }
+    },
+    {
+      "n": 100000,
+      "counted": {
+        "n": 100000,
+        "filter_brute": {
+          "judgments": 100000,
+          "requests": 100000
+        },
+        "filter_packed": {
+          "judgments": 100000,
+          "requests": 4000
+        },
+        "group_blocked": {
+          "judgments": 600000,
+          "requests": 12000
+        },
+        "match_blocked": {
+          "judgments": 600000,
+          "requests": 12000
+        }
+      },
+      "formula": {
+        "filter_brute": {
+          "judgments": 100000,
+          "requests": 100000
+        },
+        "filter_packed": {
+          "judgments": 100000,
+          "requests": 4000
+        },
+        "group_all_pairs": {
+          "judgments": 4999950000,
+          "requests": 99999000
+        },
+        "match_all_pairs": {
+          "judgments": 10000000000,
+          "requests": 200000000
+        },
+        "group_blocked": {
+          "judgments": 600000,
+          "requests": 12000
+        },
+        "match_blocked": {
+          "judgments": 600000,
+          "requests": 12000
+        }
+      }
+    }
+  ]
+}

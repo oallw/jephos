@@ -1,0 +1,78 @@
+{
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_pairs": 1200,
+  "n_gold": 99,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 1200,
+      "input_tokens": 642986,
+      "wall_time_s": 27.1,
+      "auroc_vs_gold": 0.9568
+    },
+    "pack_1_run_b": {
+      "requests": 1200,
+      "input_tokens": 642986,
+      "wall_time_s": 28.6,
+      "auroc_vs_gold": 0.9575,
+      "flip_rate": 0.0083,
+      "mean_abs_p_shift": 0.0082,
+      "decision_credit_ratio": 0.9995
+    },
+    "pack_5": {
+      "requests": 240,
+      "input_tokens": 394346,
+      "wall_time_s": 5.8,
+      "auroc_vs_gold": 0.9573,
+      "flip_rate": 0.0067,
+      "mean_abs_p_shift": 0.0084,
+      "decision_credit_ratio": 0.9997
+    },
+    "pack_25": {
+      "requests": 48,
+      "input_tokens": 344618,
+      "wall_time_s": 1.4,
+      "auroc_vs_gold": 0.9579,
+      "flip_rate": 0.0058,
+      "mean_abs_p_shift": 0.0085,
+      "decision_credit_ratio": 0.9998
+    },
+    "pack_100": {
+      "requests": 12,
+      "input_tokens": 335294,
+      "wall_time_s": 0.7,
+      "auroc_vs_gold": 0.9568,
+      "flip_rate": 0.0033,
+      "mean_abs_p_shift": 0.0084,
+      "decision_credit_ratio": 1.0
+    },
+    "pack_25_reversed": {
+      "requests": 48,
+      "input_tokens": 344618,
+      "wall_time_s": 1.6,
+      "auroc_vs_gold": 0.9567,
+      "flip_rate": 0.0033,
+      "mean_abs_p_shift": 0.0083,
+      "decision_credit_ratio": 0.9999,
+      "vs_forward_same_pack": {
+        "flip_rate": 0.0025,
+        "mean_abs_p_shift": 0.0081,
+        "decision_credit_ratio": 0.9999
+      }
+    },
+    "pack_100_reversed": {
+      "requests": 12,
+      "input_tokens": 335294,
+      "wall_time_s": 0.7,
+      "auroc_vs_gold": 0.9584,
+      "flip_rate": 0.0058,
+      "mean_abs_p_shift": 0.0082,
+      "decision_credit_ratio": 0.9997,
+      "vs_forward_same_pack": {
+        "flip_rate": 0.0058,
+        "mean_abs_p_shift": 0.0084,
+        "decision_credit_ratio": 0.9997
+      }
+    }
+  },
+  "spent_usd_estimate": 0.1277
+}
