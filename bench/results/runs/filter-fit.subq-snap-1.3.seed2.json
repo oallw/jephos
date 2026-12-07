@@ -1,0 +1,98 @@
+{
+  "model": "subq-snap-1.3",
+  "vendor": "subq",
+  "seed": 2,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 4,
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_claims": 40,
+  "n_pairs": 400,
+  "n_gold": 32,
+  "fit_slice_claims": 10,
+  "fit_slice_pairs": 100,
+  "tolerance": 0.97,
+  "fit": {
+    "requests": 175,
+    "input_tokens": 136042,
+    "cost_usd": 0.0057,
+    "wall_time_s": 10.8
+  },
+  "plan": {
+    "knobs": {
+      "pack_size": 1
+    },
+    "quality_kept": 1.0,
+    "quality_lower": 1.0,
+    "cost_ratio": 1.0,
+    "metric": "decision_credit_ratio",
+    "sample_size": 100,
+    "candidates": [
+      {
+        "knobs": {
+          "pack_size": 1
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 0.5027,
+        "note": "chosen: no pack size passed, so one per request; noise floor: pack_size=1 asked again on 50 of 100 items; flip_rate=0.0000 flip_rate_upper=0.0513 mean_abs_p_shift=0.0000; repeat identical: a pack size may change P(yes) on at most about two of these items"
+      },
+      {
+        "knobs": {
+          "pack_size": 5
+        },
+        "quality_kept": 0.9916,
+        "quality_lower": 0.9799,
+        "cost_ratio": 0.8753,
+        "note": "moves P(yes) more than the repeat run; flip_rate=0.0300 mean_abs_p_shift=0.0282 shift_minus_repeat=0.0451 (lower 0.0182)"
+      },
+      {
+        "knobs": {
+          "pack_size": 25
+        },
+        "quality_kept": 0.986,
+        "quality_lower": 0.9714,
+        "cost_ratio": 0.8521,
+        "note": "moves P(yes) more than the repeat run; flip_rate=0.0400 mean_abs_p_shift=0.0367 shift_minus_repeat=0.0524 (lower 0.0256)"
+      },
+      {
+        "knobs": {
+          "pack_size": 100
+        },
+        "quality_kept": 0.976,
+        "quality_lower": 0.9532,
+        "cost_ratio": 0.8484,
+        "note": "lower bound below the tolerance; flip_rate=0.0500 mean_abs_p_shift=0.0430 shift_minus_repeat=0.0612 (lower 0.0320)"
+      }
+    ]
+  },
+  "runs": {
+    "pack_1_brute_force": {
+      "auroc_vs_gold": 0.9605,
+      "requests": 400,
+      "input_tokens": 131202,
+      "cost_usd": 0.0055,
+      "wall_time_s": 22.8
+    },
+    "with_fitted_plan": {
+      "auroc_vs_gold": 0.9605,
+      "requests": 400,
+      "input_tokens": 131202,
+      "cost_usd": 0.0055,
+      "wall_time_s": 23.4,
+      "flip_rate": 0,
+      "mean_abs_p_shift": 0.0,
+      "decision_credit_ratio": 1.0
+    }
+  },
+  "vs_hand_set": {
+    "compared_with": "filter-packing.subq-snap-1.3.seed2.json",
+    "fitted_pack_size": 1,
+    "noise_flip_rate": 0,
+    "by_repeat_flip_rate": null,
+    "by_fit_rule": null,
+    "matches_best_by_repeat_flip_rate": false,
+    "matches_best_by_fit_rule": false
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0167
+}

@@ -1,0 +1,134 @@
+{
+  "model": "subq-snap-1.3",
+  "vendor": "subq",
+  "seed": 3,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "clinc/clinc_oos/plus (test split)",
+  "intents": 8,
+  "per_intent": 12,
+  "items": 96,
+  "gold_clusters": 8,
+  "blocker_id": "BAAI/bge-small-en-v1.5",
+  "clustering": "local_search",
+  "pack_size": 50,
+  "tolerance": 0.9,
+  "anchors": 60,
+  "max_neighbours": 30,
+  "fit": {
+    "pairs_judged": 1183,
+    "requests": 24,
+    "input_tokens": 79130,
+    "cost_usd": 0.0033,
+    "wall_time_s": 1.3
+  },
+  "plan": {
+    "knobs": {
+      "neighbours": 6
+    },
+    "quality_kept": 0.9527,
+    "quality_lower": 0.9263,
+    "cost_ratio": 0.2031,
+    "metric": "clustering_agreement_with_max_neighbours",
+    "sample_size": 48,
+    "candidates": [
+      {
+        "knobs": {
+          "neighbours": 3
+        },
+        "quality_kept": 0.9488,
+        "quality_lower": 0.8359,
+        "cost_ratio": 0.1091,
+        "note": "agreement (adjusted Rand index) on 48 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 30; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 30 are not audited, and the reference is the clustering at 30, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 6
+        },
+        "quality_kept": 0.9527,
+        "quality_lower": 0.9263,
+        "cost_ratio": 0.2031,
+        "note": "agreement (adjusted Rand index) on 48 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 30; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 30 are not audited, and the reference is the clustering at 30, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 12
+        },
+        "quality_kept": 0.9527,
+        "quality_lower": 0.9263,
+        "cost_ratio": 0.3587,
+        "note": "agreement (adjusted Rand index) on 48 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 30; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 30 are not audited, and the reference is the clustering at 30, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 25
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 0.9764,
+        "cost_ratio": 0.8358,
+        "note": "agreement (adjusted Rand index) on 48 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 30; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 30 are not audited, and the reference is the clustering at 30, not the truth"
+      },
+      {
+        "knobs": {
+          "neighbours": 30
+        },
+        "quality_kept": 1.0,
+        "quality_lower": 1.0,
+        "cost_ratio": 1.0,
+        "note": "reference: agreement (adjusted Rand index) on 48 sampled anchors between the clustering from their pairs within rank k and from their pairs within rank 30; the lower bound is the second lowest of 20 draws of 80% of the anchors; only anchors are compared, pairs beyond rank 30 are not audited, and the reference is the clustering at 30, not the truth"
+      }
+    ]
+  },
+  "fitted_run": {
+    "neighbours": 6,
+    "adjusted_rand_index": 0.6847,
+    "clusters": 25,
+    "pairs_judged": 376,
+    "share_of_all_pairs": 0.082,
+    "unjudged_pairs": 4184,
+    "violations": 67,
+    "requests": 9,
+    "input_tokens": 25127,
+    "cost_usd": 0.0011,
+    "wall_time_s": 0.7
+  },
+  "reference": {
+    "compared_with": "group-clinc.subq-snap-1.3.seed3.json",
+    "note": "read from that file, not asked again; same items, seed, pack size and code path",
+    "fitted_k_has_row": true,
+    "all_pairs": {
+      "adjusted_rand_index": 0.9132,
+      "pairs_judged": 4560,
+      "requests": 92,
+      "input_tokens": 304634,
+      "cost_usd": 0.0128,
+      "wall_time_s": 4.3
+    },
+    "neighbours_3": {
+      "adjusted_rand_index": 0.5902,
+      "pairs_judged": 202,
+      "requests": 5,
+      "input_tokens": 13502,
+      "cost_usd": 0.0006,
+      "wall_time_s": 0.3
+    },
+    "neighbours_6": {
+      "adjusted_rand_index": 0.6595,
+      "pairs_judged": 376,
+      "requests": 8,
+      "input_tokens": 25076,
+      "cost_usd": 0.0011,
+      "wall_time_s": 0.4
+    },
+    "neighbours_12": {
+      "adjusted_rand_index": 0.8292,
+      "pairs_judged": 664,
+      "requests": 14,
+      "input_tokens": 44178,
+      "cost_usd": 0.0019,
+      "wall_time_s": 0.7
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0044
+}

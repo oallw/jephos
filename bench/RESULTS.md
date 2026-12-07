@@ -128,10 +128,19 @@ Every live benchmark ran on jev-1.14.0; three comparison models ran for part of 
 | `filter-packing` | jev-1.14.0 | 600 pairs | 2 (seeds 1, 2) | 0.950 [0.948, 0.953] | 5 per request 2/2, 25 per request 2/2, 100 per request 2/2 |
 | `filter-packing` | liquid/d1.2-ultra | 1200 pairs | 3 (seeds 0, 11, 12) | 0.959 [0.954, 0.965] | 5 per request 3/3, 25 per request 3/3, 100 per request 3/3 |
 | `filter-packing` | perplexity/pplx-decider-v1.2 | 1200 pairs | 3 (seeds 0, 11, 12) | 0.957 [0.949, 0.965] | 5 per request 3/3, 25 per request 3/3, 100 per request 3/3 |
+| `filter-packing` | subq-snap-1.3 | 400 pairs | 5 (seeds 1, 2, 3, 4, 5) | 0.959 [0.942, 0.975] | 5 per request 5/5, 25 per request 5/5, 100 per request 5/5 |
+| `label-fit` | subq-snap-1.3 | 300 eval items, 100 fit slice | 5 (seeds 1, 2, 3, 4, 5) | 0.921 [0.909, 0.951] | 5 options 0/5, 10 options 3/5, 20 options 4/5, 40 options 4/5, 80 options 5/5 |
 | `scifact-rank` | jev-1.14.0 | 50 claims, N=100 | 3 (seeds 0, 11, 12) | 0.725 [0.678, 0.757] | one Choice 3/3, windows 3/3 |
 | `scifact-rank` | jev-1.14.0 | 30 claims, N=100 | 2 (seeds 1, 2) | 0.787 [0.761, 0.814] | one Choice 2/2, windows 2/2 |
+| `scifact-rank` | subq-snap-1.3 | 25 claims, N=50 | 5 (seeds 1, 2, 3, 4, 5) | 0.762 [0.670, 0.820] | one Choice 5/5 |
 | `group-clinc` | jev-1.14.0 | 192 items | 2 (seeds 0, 1) | 0.631 [0.571, 0.691] | 3 neighbours 0/2, 6 neighbours 2/2, 12 neighbours 2/2 |
+| `group-clinc` | subq-snap-1.3 | 96 items | 5 (seeds 0, 1, 2, 3, 4) | 0.949 [0.913, 0.978] | 3 neighbours 0/5, 6 neighbours 0/5, 12 neighbours 0/5 |
 | `group-criteria` | jev-1.14.0 | 192 items | 3 (seeds 0, 2, 3) | 0.978 [0.960, 1.000] | 3 neighbours 0/3, 6 neighbours 3/3, 12 neighbours 3/3 |
+| `group-criteria` | subq-snap-1.3 | 96 items | 5 (seeds 0, 1, 2, 3, 4) | 0.993 [0.988, 1.000] | 3 neighbours 0/5, 6 neighbours 2/5, 12 neighbours 2/5 |
+| `match-abtbuy` | subq-snap-1.3 | 60 left, 100 right | 5 (seeds 0, 1, 2, 3, 4) | 0.967 [0.949, 0.983] | 1 nearest 3/5, 3 nearest 5/5, 5 nearest 5/5, 10 nearest 5/5 |
+| `match-amazon-google` | subq-snap-1.3 | 60 left, 200 right | 5 (seeds 0, 1, 2, 3, 4) | 0.967 [0.897, 1.000] | 1 nearest 1/5, 3 nearest 4/5, 5 nearest 5/5, 10 nearest 4/5 |
+| `onet-questions` | subq-snap-1.3 | 3 documents | 5 (seeds 0, 1, 2, 3, 4) | 0.821 [0.780, 0.860] | 5 per request 5/5, 10 per request 4/5, 25 per request 4/5, 50 per request 4/5 |
+| `when2call-pack` | subq-snap-1.3 | 60 tasks | 5 (seeds 0, 1, 2, 3, 4) | 0.713 [0.617, 0.767] | 5 per request 4/5, 25 per request 5/5 |
 
 <!-- /generated: iterations -->
 
@@ -242,7 +251,7 @@ The `filter` SciFact row and the figure use the 40-claim sample (400 pairs) the 
 
 ★ = cheapest reshape whose score is at least 97% of the brute force's. Sample sizes are in the figure's notes and the sections below.
 
-On the shared 400-pair SciFact sample this model scores 0.963 with one question per request, like pplx-decider-v1.2 (0.971) and d1.2-ultra (0.966), and it repeats itself exactly. Its input token counts match pplx-decider-v1.2's almost to the token (O*NET brute force 282,119 for both, `group` 496,154 against 496,246), and the two models' P(yes) on the same pairs differ by 0.023 on average, so the two are closely related, though not the same model. Packing saves 15% of the tokens at 100 questions per request, because the per-request overhead is small (a 90-token probe costs Jev 280), and moves 1.5% to 2.8% of the decisions; the filter fit therefore asks one question per request, as it does on the other two comparison models.
+Every row above is its first sample; the model ran on five samples of each benchmark (seeds in the iterations table of section 2.2), and the headline rows are optimistic: 6 neighbours for `group` with the improved question stay within 3% on 2 of 5 samples (0 of 5 with the plain question), 10 options for CLINC150 `label` on 3 of 5, and 1 nearest for Abt-Buy on 3 of 5 and for Amazon-Google on 1 of 5. On the shared 400-pair SciFact samples it scores 0.959 on average with one question per request (range 0.942 to 0.975), and it repeats itself exactly. Its input token counts match pplx-decider-v1.2's almost to the token (O*NET brute force 282,119 for both, `group` 496,154 against 496,246), and the two models' P(yes) on the same pairs differ by 0.023 on average, so the two are closely related, though not the same model. Packing saves 15% of the tokens at 100 questions per request, because the per-request overhead is small (a 90-token probe costs Jev 280), and moves 2.1% to 3.8% of the decisions (200 claims pooled), more than d1.2-ultra's and fewer than pplx-decider-v1.2's; its AUROC stays within 3% of the brute force at every pack size on all five samples, which shows that the 3% score tolerance does not catch the flips. The filter fit therefore asks one question per request, as it does on the other two comparison models.
 
 Details for each primitive follow in sections 4.1 to 4.9.
 
@@ -297,6 +306,10 @@ More runs (different samples; the comparison models' are smaller). Flip rate (wi
 | perplexity/pplx-decider-v1.2 | 11 | 1200 | 0.949 → 0.939 | 0.00% (0) / 5.42% (65) | 0.0000 / 0.0595 | 1200 → 12 | -16% | 44.6 s → 3.1 s |
 | perplexity/pplx-decider-v1.2 | 12 | 1200 | 0.958 → 0.938 | 0.00% (0) / 6.25% (75) | 0.0000 / 0.0667 | 1200 → 12 | -16% | 44.2 s → 3.0 s |
 | subq-snap-1.3 | 1 | 400 | 0.963 → 0.973 | 0.00% (0) / 2.50% (10) | 0.0000 / 0.0343 | 400 → 4 | -15% | 15.1 s → 1.0 s |
+| subq-snap-1.3 | 2 | 400 | 0.961 → 0.981 | 0.00% (0) / 3.25% (13) | 0.0000 / 0.0470 | 400 → 4 | -15% | 12.1 s → 1.6 s |
+| subq-snap-1.3 | 3 | 400 | 0.975 → 0.979 | 0.00% (0) / 2.25% (9) | 0.0000 / 0.0388 | 400 → 4 | -16% | 23.4 s → 0.9 s |
+| subq-snap-1.3 | 4 | 400 | 0.958 → 0.971 | 0.00% (0) / 5.50% (22) | 0.0000 / 0.0561 | 400 → 4 | -15% | 12.0 s → 0.9 s |
+| subq-snap-1.3 | 5 | 400 | 0.942 → 0.934 | 0.00% (0) / 4.00% (16) | 0.0000 / 0.0488 | 400 → 4 | -15% | 19.0 s → 1.0 s |
 
 <!-- /generated: filter-more-runs -->
 
@@ -323,6 +336,18 @@ On Jev, AUROC holds on every seed and the decision flips stay within a few pairs
 | subq-snap-1.3 | 1 per request (brute force, 400 pairs) | 0.963 | - | 400 | 132,512 | $0.0056 | 14.8 s |
 | subq-snap-1.3 | with the fitted plan (1 per request) | 0.963 | 0.00% (0 pairs) | 400 | 132,512 | $0.0056 | 19.3 s |
 | subq-snap-1.3 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 132,901 | $0.0056 | 8.2 s |
+| subq-snap-1.3 | 1 per request (brute force, 400 pairs) | 0.961 | - | 400 | 131,202 | $0.0055 | 22.8 s |
+| subq-snap-1.3 | with the fitted plan (1 per request) | 0.961 | 0.00% (0 pairs) | 400 | 131,202 | $0.0055 | 23.4 s |
+| subq-snap-1.3 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 136,042 | $0.0057 | 10.8 s |
+| subq-snap-1.3 | 1 per request (brute force, 400 pairs) | 0.975 | - | 400 | 130,478 | $0.0055 | 23.2 s |
+| subq-snap-1.3 | with the fitted plan (1 per request) | 0.975 | 0.00% (0 pairs) | 400 | 130,478 | $0.0055 | 22.9 s |
+| subq-snap-1.3 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 140,217 | $0.0059 | 10.9 s |
+| subq-snap-1.3 | 1 per request (brute force, 400 pairs) | 0.958 | - | 400 | 132,079 | $0.0055 | 23.0 s |
+| subq-snap-1.3 | with the fitted plan (1 per request) | 0.958 | 0.00% (0 pairs) | 400 | 132,079 | $0.0055 | 26.8 s |
+| subq-snap-1.3 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 129,307 | $0.0054 | 10.6 s |
+| subq-snap-1.3 | 1 per request (brute force, 400 pairs) | 0.942 | - | 400 | 132,236 | $0.0056 | 22.8 s |
+| subq-snap-1.3 | with the fitted plan (1 per request) | 0.942 | 0.00% (0 pairs) | 400 | 132,236 | $0.0056 | 23.0 s |
+| subq-snap-1.3 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 131,067 | $0.0055 | 10.8 s |
 
 <!-- /generated: filter-fitted-plan -->
 
@@ -347,9 +372,9 @@ The per-seed table above compares aggregates. A sharper test pools several sampl
 | perplexity/pplx-decider-v1.2 | 360 (3,600) | 5 | +0.002 [-0.002, +0.006] | 3.5% vs 0.0% | +0.035 [+0.028, +0.042] | - | - | -13% |
 | perplexity/pplx-decider-v1.2 | 360 (3,600) | 25 | -0.003 [-0.008, +0.003] | 4.5% vs 0.0% | +0.045 [+0.037, +0.054] | -0.006 [-0.015, +0.002] | +0.001 [-0.011, +0.011] | -15% |
 | perplexity/pplx-decider-v1.2 | 360 (3,600) | 100 | -0.012 [-0.021, -0.004] | 5.8% vs 0.0% | +0.058 [+0.050, +0.068] | -0.008 [-0.020, +0.005] | +0.013 [-0.001, +0.027] | -16% |
-| subq-snap-1.3 | 40 (400) | 5 | +0.005 [-0.003, +0.013] | 1.5% vs 0.0% | +0.015 [+0.005, +0.028] | - | - | -13% |
-| subq-snap-1.3 | 40 (400) | 25 | +0.013 [+0.001, +0.027] | 2.8% vs 0.0% | +0.028 [+0.015, +0.043] | -0.016 [-0.029, -0.006] | +0.006 [-0.013, +0.027] | -15% |
-| subq-snap-1.3 | 40 (400) | 100 | +0.011 [-0.001, +0.023] | 2.5% vs 0.0% | +0.025 [+0.013, +0.040] | -0.030 [-0.051, -0.007] | -0.005 [-0.020, +0.008] | -15% |
+| subq-snap-1.3 | 200 (2,000) | 5 | +0.007 [+0.002, +0.011] | 2.1% vs 0.0% | +0.021 [+0.015, +0.029] | - | - | -13% |
+| subq-snap-1.3 | 200 (2,000) | 25 | +0.008 [+0.003, +0.013] | 3.8% vs 0.0% | +0.037 [+0.028, +0.048] | -0.011 [-0.018, -0.004] | -0.009 [-0.024, +0.005] | -15% |
+| subq-snap-1.3 | 200 (2,000) | 100 | +0.007 [-0.002, +0.015] | 3.5% vs 0.0% | +0.035 [+0.026, +0.046] | -0.017 [-0.024, -0.009] | +0.006 [-0.011, +0.020] | -15% |
 
 <!-- /generated: pooled-packing -->
 
@@ -423,6 +448,10 @@ Other runs of this benchmark (smaller samples; the plan column is what the fit c
 | liquid/d1.2-ultra | 1 | 100 / 300 | 0.976 | 0.947 (20% of the cost) | all options (none passed) |
 | perplexity/pplx-decider-v1.2 | 1 | 100 / 300 | 0.959 | 0.939 (18% of the cost) | 80 options |
 | subq-snap-1.3 | 1 | 100 / 300 | 0.951 | 0.935 (18% of the cost) | all options (none passed) |
+| subq-snap-1.3 | 2 | 100 / 300 | 0.916 | 0.933 (18% of the cost) | 80 options |
+| subq-snap-1.3 | 3 | 100 / 300 | 0.910 | 0.865 (18% of the cost) | all options (none passed) |
+| subq-snap-1.3 | 4 | 100 / 300 | 0.909 | 0.909 (18% of the cost) | 80 options |
+| subq-snap-1.3 | 5 | 100 / 300 | 0.920 | 0.900 (18% of the cost) | 40 options |
 
 <!-- /generated: label-more-runs -->
 
@@ -471,6 +500,18 @@ The starred row's "within 3%" is borderline: 20 nearest options keep 97.6% of th
 | subq-snap-1.3 | 0 | 300 (247) | repeat of the original order | 100.0% (0 of 300 changed) | 0.895 → 0.895 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
 | subq-snap-1.3 | 0 | 300 (247) | shuffle 1 | 100.0% (0 of 300 changed) | 0.895 → 0.895 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
 | subq-snap-1.3 | 0 | 300 (247) | shuffle 2 | 100.0% (0 of 300 changed) | 0.895 → 0.895 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 1 | 300 (246) | repeat of the original order | 100.0% (0 of 300 changed) | 0.951 → 0.951 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 1 | 300 (246) | shuffle 1 | 100.0% (0 of 300 changed) | 0.951 → 0.951 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 1 | 300 (246) | shuffle 2 | 100.0% (0 of 300 changed) | 0.951 → 0.951 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 2 | 300 (239) | repeat of the original order | 100.0% (0 of 300 changed) | 0.916 → 0.916 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 2 | 300 (239) | shuffle 1 | 100.0% (0 of 300 changed) | 0.916 → 0.916 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 2 | 300 (239) | shuffle 2 | 100.0% (0 of 300 changed) | 0.916 → 0.916 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 3 | 300 (244) | repeat of the original order | 100.0% (0 of 300 changed) | 0.910 → 0.910 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 3 | 300 (244) | shuffle 1 | 100.0% (0 of 300 changed) | 0.910 → 0.910 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 3 | 300 (244) | shuffle 2 | 100.0% (0 of 300 changed) | 0.910 → 0.910 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 4 | 300 (253) | repeat of the original order | 100.0% (0 of 300 changed) | 0.909 → 0.909 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 4 | 300 (253) | shuffle 1 | 100.0% (0 of 300 changed) | 0.909 → 0.909 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 4 | 300 (253) | shuffle 2 | 100.0% (0 of 300 changed) | 0.909 → 0.909 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
 
 <!-- /generated: label-order -->
 
@@ -547,6 +588,14 @@ More runs (smaller samples; the second model has no N=100 run). *Change* is the 
 | perplexity/pplx-decider-v1.2 | 1 | 25 | 50 | one Choice | 0.800 | 0.820 | +0.020 [-0.010, +0.066] | 50 → 25 | -23% |
 | subq-snap-1.3 | 1 | 25 | 10 | one Choice | 0.750 | 0.731 | -0.020 [-0.055, +0.000] | 25 → 25 | -20% |
 | subq-snap-1.3 | 1 | 25 | 50 | one Choice | 0.820 | 0.796 | -0.024 [-0.068, +0.008] | 50 → 25 | -22% |
+| subq-snap-1.3 | 2 | 25 | 10 | one Choice | 0.700 | 0.715 | +0.015 [+0.000, +0.044] | 25 → 25 | -21% |
+| subq-snap-1.3 | 2 | 25 | 50 | one Choice | 0.778 | 0.783 | +0.005 [-0.018, +0.040] | 50 → 25 | -22% |
+| subq-snap-1.3 | 3 | 25 | 10 | one Choice | 0.765 | 0.759 | -0.005 [-0.060, +0.044] | 25 → 25 | -20% |
+| subq-snap-1.3 | 3 | 25 | 50 | one Choice | 0.745 | 0.759 | +0.015 [-0.016, +0.060] | 50 → 25 | -22% |
+| subq-snap-1.3 | 4 | 25 | 10 | one Choice | 0.787 | 0.754 | -0.033 [-0.081, -0.001] | 25 → 25 | -20% |
+| subq-snap-1.3 | 4 | 25 | 50 | one Choice | 0.798 | 0.786 | -0.012 [-0.060, +0.021] | 50 → 25 | -23% |
+| subq-snap-1.3 | 5 | 25 | 10 | one Choice | 0.725 | 0.723 | -0.003 [-0.068, +0.060] | 25 → 25 | -20% |
+| subq-snap-1.3 | 5 | 25 | 50 | one Choice | 0.670 | 0.729 | +0.059 [-0.001, +0.130] | 50 → 25 | -22% |
 
 <!-- /generated: rank-more-runs -->
 
@@ -636,6 +685,10 @@ More runs: ARI for all pairs and for k nearest neighbours (local-search clusteri
 | jev-1.14.0 | 1 | 192 | 0.691 | 0.621 | 0.682 | 0.699 | 367 → 29 |
 | liquid/d1.2-ultra | 0 | 96 | 0.942 | 0.791 | 0.942 | 0.955 | 92 → 14 |
 | subq-snap-1.3 | 0 | 96 | 0.945 | 0.592 | 0.835 | 0.893 | 92 → 14 |
+| subq-snap-1.3 | 1 | 96 | 0.938 | 0.699 | 0.772 | 0.847 | 92 → 13 |
+| subq-snap-1.3 | 2 | 96 | 0.970 | 0.723 | 0.833 | 0.869 | 92 → 13 |
+| subq-snap-1.3 | 3 | 96 | 0.913 | 0.590 | 0.659 | 0.829 | 92 → 14 |
+| subq-snap-1.3 | 4 | 96 | 0.978 | 0.817 | 0.917 | 0.941 | 92 → 14 |
 
 <!-- /generated: group-more-runs -->
 
@@ -656,10 +709,22 @@ Jev's low ARI here comes from the wording of the question, not from the reshapin
 | subq-snap-1.3 | all pairs (brute force, 96 items) | 0.945 | 100% | 92 | 318,314 | $0.0134 | 4.7 s |
 | subq-snap-1.3 | with the fitted plan (6 neighbours) | 0.841 | 8.2% | 9 | 26,021 | $0.0011 | 0.8 s |
 | subq-snap-1.3 | fitting the plan (once, 60 anchors) | - | 1,146 pairs | 23 | 80,404 | $0.0034 | 1.5 s |
+| subq-snap-1.3 | all pairs (brute force, 96 items) | 0.938 | 100% | 92 | 288,313 | $0.0121 | 4.3 s |
+| subq-snap-1.3 | with the fitted plan (12 neighbours) | 0.855 | 14.0% | 14 | 40,248 | $0.0017 | 1.0 s |
+| subq-snap-1.3 | fitting the plan (once, 60 anchors) | - | 1,190 pairs | 24 | 75,052 | $0.0032 | 1.2 s |
+| subq-snap-1.3 | all pairs (brute force, 96 items) | 0.970 | 100% | 92 | 290,544 | $0.0122 | 4.3 s |
+| subq-snap-1.3 | with the fitted plan (3 neighbours) | 0.736 | 4.5% | 6 | 13,185 | $0.0006 | 0.6 s |
+| subq-snap-1.3 | fitting the plan (once, 60 anchors) | - | 1,117 pairs | 23 | 71,407 | $0.0030 | 1.2 s |
+| subq-snap-1.3 | all pairs (brute force, 96 items) | 0.913 | 100% | 92 | 304,634 | $0.0128 | 4.3 s |
+| subq-snap-1.3 | with the fitted plan (6 neighbours) | 0.685 | 8.2% | 9 | 25,127 | $0.0011 | 0.7 s |
+| subq-snap-1.3 | fitting the plan (once, 60 anchors) | - | 1,183 pairs | 24 | 79,130 | $0.0033 | 1.3 s |
+| subq-snap-1.3 | all pairs (brute force, 96 items) | 0.978 | 100% | 92 | 325,344 | $0.0137 | 4.3 s |
+| subq-snap-1.3 | with the fitted plan (3 neighbours) | 0.801 | 4.5% | 6 | 14,929 | $0.0006 | 0.6 s |
+| subq-snap-1.3 | fitting the plan (once, 60 anchors) | - | 1,192 pairs | 24 | 85,184 | $0.0036 | 1.5 s |
 
 <!-- /generated: group-fitted-plan -->
 
-On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. On subq-snap-1.3 it was the opposite: the fit asked for only 6 neighbours, and the fitted run scored 0.841 against 0.945 for all pairs (89%, outside the 3% tolerance), because that model's pair answers need more neighbours than the anchors' agreement with the maximum suggests (fixed k=12 reaches 0.893, section 4.4.1 shows the improved question fixing most of it). Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
+On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. On subq-snap-1.3 it was the opposite, on all five samples: the fit asked for 6, 12, 3, 6 and 3 neighbours, and the fitted runs kept only 76%, 91%, 75%, 89% and 82% of the all-pairs ARI (none within the 3% tolerance; all pairs score 0.91 to 0.98), because the anchors' agreement with the clustering at the maximum number of neighbours does not bound the loss against all pairs, and this model's pair answers need more neighbours than that agreement suggests (a fixed 12 neighbours keeps 90% to 96%). With the improved question of section 4.4.1, 6 neighbours stay within 3% on only 2 of the 5 samples. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
 
 #### 4.4.1 With the improved question
 
@@ -675,6 +740,10 @@ The same comparison with the question and criteria that fixed Jev's low scores (
 | liquid/d1.2-ultra | 0 | 96 (8 intents) | 0.976 | 0.865 | 0.976 | 0.976 | 92 → 8 |
 | perplexity/pplx-decider-v1.2 | 0 | 96 (8 intents) | 0.988 | 0.874 | 0.988 | 0.988 | 92 → 8 |
 | subq-snap-1.3 | 0 | 96 (8 intents) | 0.988 | 0.860 | 0.988 | 0.976 | 92 → 8 |
+| subq-snap-1.3 | 1 | 96 (8 intents) | 0.988 | 0.925 | 0.907 | 0.938 | 92 → 8 |
+| subq-snap-1.3 | 2 | 96 (8 intents) | 1.000 | 0.909 | 0.970 | 0.970 | 92 → 8 |
+| subq-snap-1.3 | 3 | 96 (8 intents) | 1.000 | 0.877 | 0.942 | 0.961 | 92 → 8 |
+| subq-snap-1.3 | 4 | 96 (8 intents) | 0.988 | 0.859 | 0.941 | 0.929 | 92 → 8 |
 
 <!-- /generated: group-improved -->
 
@@ -718,6 +787,10 @@ More runs (F1 of the brute force, of 3 nearest neighbours, and of the fitted pla
 | liquid/d1.2-ultra | 60 x 100 | 0.949 | 0.949 (3.0% of pairs) | 3 neighbours: 0.949 (3.0% of pairs) | 120 → 4 | 521,880 → 15,468 |
 | perplexity/pplx-decider-v1.2 | 60 x 100 | 0.931 | 0.957 (3.0% of pairs) | 3 neighbours: 0.966 (3.0% of pairs) | 120 → 4 | 555,860 → 16,509 |
 | subq-snap-1.3 | 60 x 100 | 0.949 | 0.957 (3.0% of pairs) | 3 neighbours: 0.922 (3.0% of pairs) | 120 → 4 | 555,740 → 16,505 |
+| subq-snap-1.3 | 60 x 100 | 0.957 | 0.957 (3.0% of pairs) | 3 neighbours: 0.957 (3.0% of pairs) | 120 → 4 | 565,540 → 17,072 |
+| subq-snap-1.3 | 60 x 100 | 0.983 | 0.974 (3.0% of pairs) | 6 neighbours: 0.983 (6.0% of pairs) | 120 → 4 | 565,940 → 17,135 |
+| subq-snap-1.3 | 60 x 100 | 0.966 | 0.957 (3.0% of pairs) | 3 neighbours: 0.957 (3.0% of pairs) | 120 → 4 | 541,640 → 16,105 |
+| subq-snap-1.3 | 60 x 100 | 0.983 | 0.983 (3.0% of pairs) | 3 neighbours: 0.974 (3.0% of pairs) | 120 → 4 | 546,640 → 16,228 |
 
 <!-- /generated: match-more-runs -->
 
@@ -739,6 +812,18 @@ Assignment variants on the same pair probabilities (recomputed from each all-pai
 | subq-snap-1.3 | optimal one-to-one | 0.966 | 0.933 | 0.949 | 58 |
 | subq-snap-1.3 | greedy one-to-one | 1.000 | 0.967 | 0.983 | 58 |
 | subq-snap-1.3 | many-to-one | 0.983 | 0.950 | 0.966 | 58 |
+| subq-snap-1.3 | optimal one-to-one | 1.000 | 0.917 | 0.957 | 55 |
+| subq-snap-1.3 | greedy one-to-one | 1.000 | 0.917 | 0.957 | 55 |
+| subq-snap-1.3 | many-to-one | 1.000 | 0.917 | 0.957 | 55 |
+| subq-snap-1.3 | optimal one-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| subq-snap-1.3 | greedy one-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| subq-snap-1.3 | many-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| subq-snap-1.3 | optimal one-to-one | 1.000 | 0.933 | 0.966 | 56 |
+| subq-snap-1.3 | greedy one-to-one | 1.000 | 0.933 | 0.966 | 56 |
+| subq-snap-1.3 | many-to-one | 1.000 | 0.933 | 0.966 | 56 |
+| subq-snap-1.3 | optimal one-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| subq-snap-1.3 | greedy one-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| subq-snap-1.3 | many-to-one | 0.983 | 0.967 | 0.975 | 59 |
 
 <!-- /generated: match-assignment -->
 
@@ -834,6 +919,26 @@ Six further experiments, chosen to test the findings above on data from outside 
 | subq-snap-1.3 | 5 per request | 10.1% | 0.804 | 28 | 76,979 | $0.0032 | 3.2 s |
 | subq-snap-1.3 | 25 per request | 16.7% | 0.739 | 6 | 36,029 | $0.0015 | 2.2 s |
 | subq-snap-1.3 | 50 per request | 21.0% | 0.790 | 3 | 30,123 | $0.0013 | 1.4 s |
+| subq-snap-1.3 | 1 per request (brute force, 150 questions) | - | 0.813 | 150 | 496,525 | $0.0209 | 11.8 s |
+| subq-snap-1.3 | 1 per request again (first 50 questions) | 0.0% | 0.760 | 50 | 328,232 | - | - |
+| subq-snap-1.3 | 5 per request | 6.7% | 0.807 | 30 | 114,245 | $0.0048 | 3.0 s |
+| subq-snap-1.3 | 25 per request | 12.0% | 0.847 | 6 | 37,879 | $0.0016 | 1.4 s |
+| subq-snap-1.3 | 50 per request | 10.7% | 0.853 | 3 | 28,352 | $0.0012 | 1.3 s |
+| subq-snap-1.3 | 1 per request (brute force, 150 questions) | - | 0.840 | 150 | 453,066 | $0.0190 | 11.3 s |
+| subq-snap-1.3 | 1 per request again (first 50 questions) | 0.0% | 0.760 | 50 | 328,232 | - | - |
+| subq-snap-1.3 | 5 per request | 8.0% | 0.847 | 30 | 106,426 | $0.0045 | 2.9 s |
+| subq-snap-1.3 | 25 per request | 10.7% | 0.833 | 6 | 37,188 | $0.0016 | 1.2 s |
+| subq-snap-1.3 | 50 per request | 9.3% | 0.833 | 3 | 28,552 | $0.0012 | 1.3 s |
+| subq-snap-1.3 | 1 per request (brute force, 150 questions) | - | 0.860 | 150 | 239,122 | $0.0100 | 10.2 s |
+| subq-snap-1.3 | 1 per request again (first 50 questions) | 0.0% | 0.820 | 50 | 43,814 | - | - |
+| subq-snap-1.3 | 5 per request | 6.7% | 0.853 | 30 | 62,722 | $0.0026 | 2.6 s |
+| subq-snap-1.3 | 25 per request | 8.0% | 0.840 | 6 | 27,532 | $0.0012 | 1.3 s |
+| subq-snap-1.3 | 50 per request | 8.0% | 0.833 | 3 | 23,152 | $0.0010 | 1.2 s |
+| subq-snap-1.3 | 1 per request (brute force, 150 questions) | - | 0.780 | 150 | 342,014 | $0.0144 | 11.3 s |
+| subq-snap-1.3 | 1 per request again (first 50 questions) | 0.0% | 0.780 | 50 | 126,848 | - | - |
+| subq-snap-1.3 | 5 per request | 10.7% | 0.807 | 30 | 85,054 | $0.0036 | 3.4 s |
+| subq-snap-1.3 | 25 per request | 16.0% | 0.780 | 6 | 33,752 | $0.0014 | 1.3 s |
+| subq-snap-1.3 | 50 per request | 18.0% | 0.787 | 3 | 27,358 | $0.0011 | 1.3 s |
 
 <!-- /generated: onet-questions -->
 
@@ -867,6 +972,22 @@ Six further experiments, chosen to test the findings above on data from outside 
 | subq-snap-1.3 | 1 per request again | 0.0% | 0.717 | 60 | 19,689 | $0.0008 | 2.0 s |
 | subq-snap-1.3 | 5 per request | 11.7% | 0.683 | 12 | 17,193 | $0.0007 | 0.5 s |
 | subq-snap-1.3 | 25 per request | 13.3% | 0.733 | 3 | 16,755 | $0.0007 | 1.8 s |
+| subq-snap-1.3 | 1 per request (brute force, 60 tasks) | - | 0.733 | 60 | 20,923 | $0.0009 | 2.1 s |
+| subq-snap-1.3 | 1 per request again | 0.0% | 0.733 | 60 | 20,923 | $0.0009 | 2.0 s |
+| subq-snap-1.3 | 5 per request | 8.3% | 0.750 | 12 | 18,427 | $0.0008 | 0.6 s |
+| subq-snap-1.3 | 25 per request | 10.0% | 0.817 | 3 | 17,989 | $0.0008 | 0.4 s |
+| subq-snap-1.3 | 1 per request (brute force, 60 tasks) | - | 0.733 | 60 | 18,789 | $0.0008 | 2.0 s |
+| subq-snap-1.3 | 1 per request again | 0.0% | 0.733 | 60 | 18,789 | $0.0008 | 2.0 s |
+| subq-snap-1.3 | 5 per request | 8.3% | 0.783 | 12 | 16,293 | $0.0007 | 0.5 s |
+| subq-snap-1.3 | 25 per request | 13.3% | 0.767 | 3 | 15,855 | $0.0007 | 0.3 s |
+| subq-snap-1.3 | 1 per request (brute force, 60 tasks) | - | 0.767 | 60 | 19,525 | $0.0008 | 2.1 s |
+| subq-snap-1.3 | 1 per request again | 0.0% | 0.767 | 60 | 19,525 | $0.0008 | 2.0 s |
+| subq-snap-1.3 | 5 per request | 6.7% | 0.767 | 12 | 17,029 | $0.0007 | 0.5 s |
+| subq-snap-1.3 | 25 per request | 15.0% | 0.817 | 3 | 16,591 | $0.0007 | 0.4 s |
+| subq-snap-1.3 | 1 per request (brute force, 60 tasks) | - | 0.617 | 60 | 19,308 | $0.0008 | 2.0 s |
+| subq-snap-1.3 | 1 per request again | 0.0% | 0.617 | 60 | 19,308 | $0.0008 | 2.0 s |
+| subq-snap-1.3 | 5 per request | 13.3% | 0.717 | 12 | 16,812 | $0.0007 | 0.5 s |
+| subq-snap-1.3 | 25 per request | 18.3% | 0.750 | 3 | 16,374 | $0.0007 | 0.4 s |
 
 <!-- /generated: when2call -->
 
@@ -1046,7 +1167,7 @@ With 100 to 300 items the intervals are 5 to 15 points wide. The 3% tolerance th
 Done:
 
 - Every item's answer is saved in the `filter` packing results, so packing is tested as paired differences with a paired bootstrap (`bench/lib/paired.py`, `bench/analysis/packing_paired.py`; section 4.1.1), and the `label` journals give paired comparisons too (`bench/analysis/paired_label.py`; section 4.2.1).
-- Repeats and more samples for `filter` (four Jev samples, three samples each on d1.2-ultra and pplx-decider-v1.2, one on subq-snap-1.3), `rank` (more Jev samples, with shuffled-order repeats) and `group` (three Jev samples with the improved question, and repeats of the fit).
+- Repeats and more samples for `filter` (four Jev samples, three samples each on d1.2-ultra and pplx-decider-v1.2, five on subq-snap-1.3), `rank` (more Jev samples, with shuffled-order repeats) and `group` (three Jev samples with the improved question, and repeats of the fit).
 - Option order for `label` and `rank` on all four models, each shuffled run set against a repeat of the identical question (sections 4.2.1 and 4.3.1).
 
 Still open:
@@ -1078,7 +1199,7 @@ All pairs grows with n squared and the reshaped runs grow with n, so the saving 
 
 **Where the savings come from.** Packing saves requests: 100x fewer at 100 claims per request (section 4.1). Fewer options and blocked pairs save tokens: the label shortlist is 82% cheaper at the same request count (section 4.2), and blocking judges 4.2% of the pairs in `group` (section 4.4) and 1.5% in `match` (section 4.5). Packing saves tokens only as far as per-request overhead goes: about 48% at 100 claims per request on Jev, 2% on d1.2-ultra and 16% on pplx-decider-v1.2 (section 4.1.1), and on When2Call's independent tasks it is a latency and request-count saving, not a token saving (section 4.8.2).
 
-**Packing is not safe on the other three models.** All repeat themselves exactly, so every flip is packing's: d1.2-ultra flips 1.5% to 1.8%, subq-snap-1.3 1.5% to 2.8% (one sample of 400 pairs) and pplx-decider-v1.2 3.5% to 5.8% of the filter decisions where a repeat flips none (section 4.1.1), and on O*NET every packed run changed 8.7% to 13.0% of d1.2-ultra's answers and 10.1% to 21.0% of subq-snap-1.3's, growing with the pack size (section 4.8.1). The same reshape is nearly free on Jev and not on these models, so the fit has to be run per model.
+**Packing is not safe on the other three models.** All repeat themselves exactly, so every flip is packing's: d1.2-ultra flips 1.5% to 1.8%, subq-snap-1.3 2.1% to 3.8% (five samples, 2,000 pairs) and pplx-decider-v1.2 3.5% to 5.8% of the filter decisions where a repeat flips none (section 4.1.1), and on O*NET every packed run changed 8.7% to 13.0% of d1.2-ultra's answers and 6.7% to 21.0% of subq-snap-1.3's across five samples (section 4.8.1). The same reshape is nearly free on Jev and not on these models, so the fit has to be run per model.
 
 **Wording moved `group` more than any reshape.** With the plain question Jev's all-pairs ARI is 0.571 (section 4.4); with the improved question and criteria it is 0.960 (section 4.4.1), and on the same 96 utterances the wording alone moved Jev from 0.52 to 0.95 (section 4.8.5). Under the improved question blocking at 6 to 12 neighbours matches all pairs but never meaningfully beats it, so the blocked rows that score above the brute force in section 4.4 come from the weak wording. `filter` and `match` show no such swing (section 4.8.6).
 

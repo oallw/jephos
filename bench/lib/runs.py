@@ -10,7 +10,7 @@ from pathlib import Path
 
 from paths import RESULTS
 
-from jephos import CostCappedBackend
+from jephos import CostCappedBackend, Limits
 from jephos.backend.base import Backend
 from jephos.backend.direct_http import DirectHttpBackend
 from jephos.backend.vendors import VENDORS
@@ -36,7 +36,9 @@ def make_backend(args: argparse.Namespace) -> CostCappedBackend:
     if args.vendor == "typesafe" and args.model is None:
         inner = DirectHttpBackend()
     else:
-        inner = DirectHttpBackend(vendor=args.vendor, model=args.model)
+        # SubQ allows 1,200 requests a minute; eight in flight on one-question requests goes over it.
+        limits = Limits(max_in_flight=4) if args.vendor == "subq" else None
+        inner = DirectHttpBackend(vendor=args.vendor, model=args.model, limits=limits)
     return CostCappedBackend(inner, max_usd=args.max_usd, price_per_mtok=args.price_per_mtok)
 
 

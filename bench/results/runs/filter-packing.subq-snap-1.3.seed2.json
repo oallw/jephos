@@ -1,0 +1,92 @@
+{
+  "model": "subq-snap-1.3",
+  "vendor": "subq",
+  "seed": 2,
+  "n_claims": 40,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "BeIR/scifact (BM25 top 10 per claim)",
+  "n_pairs": 400,
+  "n_gold": 32,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 400,
+      "input_tokens": 131202,
+      "wall_time_s": 12.1,
+      "cost_usd": 0.0055,
+      "auroc_vs_gold": 0.9605
+    },
+    "pack_1_run_b": {
+      "requests": 400,
+      "input_tokens": 131202,
+      "wall_time_s": 11.8,
+      "cost_usd": 0.0055,
+      "auroc_vs_gold": 0.9605,
+      "flip_rate": 0,
+      "mean_abs_p_shift": 0.0,
+      "decision_credit_ratio": 1.0
+    },
+    "pack_5": {
+      "requests": 80,
+      "input_tokens": 114562,
+      "wall_time_s": 2.6,
+      "cost_usd": 0.0048,
+      "auroc_vs_gold": 0.9777,
+      "flip_rate": 0.0225,
+      "mean_abs_p_shift": 0.0252,
+      "decision_credit_ratio": 0.9889
+    },
+    "pack_25": {
+      "requests": 16,
+      "input_tokens": 111474,
+      "wall_time_s": 1.5,
+      "cost_usd": 0.0047,
+      "auroc_vs_gold": 0.9781,
+      "flip_rate": 0.035,
+      "mean_abs_p_shift": 0.0421,
+      "decision_credit_ratio": 0.9811
+    },
+    "pack_100": {
+      "requests": 4,
+      "input_tokens": 110970,
+      "wall_time_s": 1.6,
+      "cost_usd": 0.0047,
+      "auroc_vs_gold": 0.9811,
+      "flip_rate": 0.0325,
+      "mean_abs_p_shift": 0.047,
+      "decision_credit_ratio": 0.9813
+    },
+    "pack_25_reversed": {
+      "requests": 16,
+      "input_tokens": 111474,
+      "wall_time_s": 2.1,
+      "cost_usd": 0.0047,
+      "auroc_vs_gold": 0.9789,
+      "flip_rate": 0.0275,
+      "mean_abs_p_shift": 0.0373,
+      "decision_credit_ratio": 0.9843,
+      "vs_forward_same_pack": {
+        "flip_rate": 0.0175,
+        "mean_abs_p_shift": 0.019,
+        "decision_credit_ratio": 0.9937
+      }
+    },
+    "pack_100_reversed": {
+      "requests": 4,
+      "input_tokens": 110970,
+      "wall_time_s": 1.1,
+      "cost_usd": 0.0047,
+      "auroc_vs_gold": 0.9711,
+      "flip_rate": 0.035,
+      "mean_abs_p_shift": 0.0421,
+      "decision_credit_ratio": 0.9817,
+      "vs_forward_same_pack": {
+        "flip_rate": 0.0125,
+        "mean_abs_p_shift": 0.0198,
+        "decision_credit_ratio": 0.996
+      }
+    }
+  },
+  "spent_usd_estimate": 0.0345,
+  "errors": {}
+}

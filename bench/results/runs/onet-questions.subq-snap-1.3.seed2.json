@@ -1,0 +1,108 @@
+{
+  "model": "subq-snap-1.3",
+  "vendor": "subq",
+  "seed": 2,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "dataset": "typesafeAI/evalsafe-onet",
+  "documents": 3,
+  "questions": 150,
+  "kinds": {
+    "noul": 81,
+    "choice": 21,
+    "score": 48
+  },
+  "repeat_documents": 1,
+  "runs": {
+    "pack_1_run_a": {
+      "requests": 150,
+      "input_tokens": 453066,
+      "wall_time_s": 11.3,
+      "cost_usd": 0.019,
+      "answered": 150,
+      "agreement_with_reference": 0.84
+    },
+    "pack_1_run_b": {
+      "requests": 50,
+      "input_tokens": 328232,
+      "wall_time_s": 2.2,
+      "cost_usd": 0.0138,
+      "answered": 50,
+      "agreement_with_reference": 0.76,
+      "questions": 50,
+      "flip_rate": 0,
+      "flip_rate_by_kind": {
+        "choice": 0,
+        "noul": 0,
+        "score": 0
+      },
+      "mean_tv_distance": 0.0
+    },
+    "pack_5": {
+      "requests": 30,
+      "input_tokens": 106426,
+      "wall_time_s": 2.9,
+      "cost_usd": 0.0045,
+      "answered": 150,
+      "agreement_with_reference": 0.8467,
+      "questions": 150,
+      "flip_rate": 0.08,
+      "flip_rate_by_kind": {
+        "choice": 0.0952,
+        "noul": 0.0617,
+        "score": 0.1042
+      },
+      "mean_tv_distance": 0.0753
+    },
+    "pack_10": {
+      "requests": 15,
+      "input_tokens": 63096,
+      "wall_time_s": 1.8,
+      "cost_usd": 0.0027,
+      "answered": 150,
+      "agreement_with_reference": 0.8267,
+      "questions": 150,
+      "flip_rate": 0.0733,
+      "flip_rate_by_kind": {
+        "choice": 0.1429,
+        "noul": 0.0494,
+        "score": 0.0833
+      },
+      "mean_tv_distance": 0.0855
+    },
+    "pack_25": {
+      "requests": 6,
+      "input_tokens": 37188,
+      "wall_time_s": 1.2,
+      "cost_usd": 0.0016,
+      "answered": 150,
+      "agreement_with_reference": 0.8333,
+      "questions": 150,
+      "flip_rate": 0.1067,
+      "flip_rate_by_kind": {
+        "choice": 0.2381,
+        "noul": 0.0617,
+        "score": 0.125
+      },
+      "mean_tv_distance": 0.1097
+    },
+    "pack_50": {
+      "requests": 3,
+      "input_tokens": 28552,
+      "wall_time_s": 1.3,
+      "cost_usd": 0.0012,
+      "answered": 150,
+      "agreement_with_reference": 0.8333,
+      "questions": 150,
+      "flip_rate": 0.0933,
+      "flip_rate_by_kind": {
+        "choice": 0.1905,
+        "noul": 0.0741,
+        "score": 0.0833
+      },
+      "mean_tv_distance": 0.1214
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0427
+}

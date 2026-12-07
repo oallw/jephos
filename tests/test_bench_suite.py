@@ -530,5 +530,5 @@ def test_committed_per_item_data_lives_in_sidecars():
     for path in sorted((RESULTS / "runs").glob("filter-packing.*.json")):
         assert "per_item" not in json.loads(path.read_text())
     sidecars = sorted(p.name for p in (RESULTS / "runs").glob("filter-packing.*.items.json.gz"))
-    assert len(sidecars) == 12
+    assert len(sidecars) == 16
     assert runs.read_items(RESULTS / "runs" / "filter-packing.jev-1.14.0.seed11.json")["gold"].count(True) == 95

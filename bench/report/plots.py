@@ -473,6 +473,8 @@ def group_fig() -> None:
         if MODEL_KEY[SECOND] in str(r.get("model")):
             series.append((f"{SECOND} ({r['items']} items)", r, GREEN, "square", True))
         elif MODEL_KEY[FOURTH] in str(r.get("model")):
+            if any(name.startswith(FOURTH) for name, *_ in series):
+                continue  # one SubQ sample is drawn; its other seeds are in the tables
             series.append((f"{FOURTH} ({r['items']} items)", r, ORANGE, "diamond", True))
         elif not is_other_model(r):
             series.append((f"Jev, seed {r.get('seed')} ({r['items']} items)", r, next(other_jev), "circle", False))
@@ -1092,7 +1094,7 @@ def match_fig() -> None:
     d = json.loads((RESULTS / "match-abtbuy.json").read_text())
     series = [("jev-1.14.0 (100 x 200)", d, BLUE, "circle")]
     for model, colour, shape in ((SECOND, GREEN, "square"), (THIRD, PINK, "diamond"), (FOURTH, ORANGE, "triangle-up")):
-        for r in model_runs("match-abtbuy", model):
+        for r in model_runs("match-abtbuy", model)[: 1 if model == FOURTH else None]:
             series.append((f"{r.get('model')} ({r.get('left')} x {r.get('right')})", r, colour, shape))
     xs = alt.Scale(type="log", domain=[0.3, 150])
     ys = alt.Scale(domain=[93, 104.5])
@@ -1197,7 +1199,7 @@ def onet_fig() -> None:
     series = [(JEV, load("onet-questions"), BLUE, "circle", "solid")]
     series += [(SECOND, r, GREEN, "square", "dashed") for r in model_runs("onet-questions", SECOND)]
     series += [(THIRD, r, PINK, "diamond", "dotted") for r in model_runs("onet-questions", THIRD)]
-    series += [(FOURTH, r, ORANGE, "triangle-up", "dashdot") for r in model_runs("onet-questions", FOURTH)]
+    series += [(FOURTH, r, ORANGE, "triangle-up", "dashdot") for r in model_runs("onet-questions", FOURTH)[:1]]
     xs = alt.Scale(type="log", domain=[3.5, 80])
     ys = alt.Scale(domain=[-0.5, 15])
     rows, noise, share = [], [], []
