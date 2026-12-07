@@ -9,7 +9,7 @@ pip install "jephos[typesafe]"     # or "jephos[cli]" for the command line
 export TYPESAFE_API_KEY=...
 ```
 
-A *backend* sends requests to a decision model. `TypeSafeBackend()` uses TypeSafe's SDK and is pinned to an exact Jev version. `DirectHttpBackend(vendor="openrouter", model="<maker>/<model>")` reaches other services that accept the same request body, with the key from `OPENROUTER_API_KEY`. `CostCappedBackend(backend, max_usd=0.05)` wraps any backend and stops before a request could cross the cap. For tests, `ReplayBackend("fixture.jsonl")` answers from a recorded journal with no network.
+A *backend* sends requests to a decision model. `TypeSafeBackend()` uses TypeSafe's SDK and is pinned to an exact Jev version. `DirectHttpBackend(vendor="openrouter", model="<maker>/<model>")` reaches other services that accept the same request body, with the key from `OPENROUTER_API_KEY`; `vendor="subq"` reaches SubQ's decisions API (default model `subq-snap-1.3`, key from `SUBQ_API_KEY`). `CostCappedBackend(backend, max_usd=0.05)` wraps any backend and stops before a request could cross the cap. For tests, `ReplayBackend("fixture.jsonl")` answers from a recorded journal with no network.
 
 Questions are built with `noul` (yes/no, answered as P(yes)), `choice` (pick one of named options) and `score` (an ordered rubric of two to ten levels):
 

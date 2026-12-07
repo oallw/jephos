@@ -15,6 +15,7 @@
   - [3.1 jev-1.14.0](#31-jev-1140)
   - [3.2 liquid/d1.2-ultra](#32-liquidd12-ultra)
   - [3.3 perplexity/pplx-decider-v1.2](#33-perplexitypplx-decider-v12)
+  - [3.4 subq-snap-1.3](#34-subq-snap-13)
 - [4. Results by primitive](#4-results-by-primitive)
   - [4.1 filter: does packing questions into fewer requests change the answers?](#41-filter-does-packing-questions-into-fewer-requests-change-the-answers)
     - [4.1.1 Pooled, paired runs](#411-pooled-paired-runs)
@@ -67,7 +68,7 @@ jephos works with *decision models*: small, fast models that answer a short ques
 
 <!-- /generated: summary-table -->
 
-How these numbers were produced and how far to trust them is in [Methodology](#2-methodology); [Model comparison](#3-model-comparison) repeats this figure and gives the same comparison for all three models; sections 4.1 to 4.9 ([Results by primitive](#4-results-by-primitive)) give the details for each primitive.
+How these numbers were produced and how far to trust them is in [Methodology](#2-methodology); [Model comparison](#3-model-comparison) repeats this figure and gives the same comparison for all four models; sections 4.1 to 4.9 ([Results by primitive](#4-results-by-primitive)) give the details for each primitive.
 
 ## 2. Methodology
 
@@ -103,7 +104,7 @@ Sources:
 
 ### 2.2 Models and cost
 
-Every live benchmark ran on jev-1.14.0; two comparison models ran through OpenRouter for part of the benchmarks: liquid/d1.2-ultra and perplexity/pplx-decider-v1.2. Cost is input tokens at the model's price (Jev: $0.042 per million; output is free). The cost columns of d1.2-ultra apply Jev's price to its token counts, so they show token savings, not its real bill; pplx-decider-v1.2's use its own price ($0.02 per million input tokens, output $0). The second and third models ran on smaller samples, given in each section. Both comparison models give identical answers when the same questions are asked twice (no decision flips between two identical runs, section 4.1.1; in the option-order runs every repeat was identical too, except one d1.2-ultra `label` pick in 300, sections 4.2.1 and 4.3.1), where Jev's own repeat changed 0.75% of the filter decisions (section 4.1); a comparison that uses a repeat run as its noise yardstick therefore has a yardstick of zero on those two models.
+Every live benchmark ran on jev-1.14.0; three comparison models ran for part of the benchmarks: liquid/d1.2-ultra and perplexity/pplx-decider-v1.2 through OpenRouter, and subq-snap-1.3 through SubQ's own API. Cost is input tokens at the model's price (Jev: $0.042 per million; output is free). The cost columns of d1.2-ultra apply Jev's price to its token counts, so they show token savings, not its real bill; pplx-decider-v1.2's use its own price ($0.02 per million input tokens, output $0); subq-snap-1.3's apply Jev's price to its token counts, since SubQ listed its price as free when these runs were made. The comparison models ran on smaller samples, given in each section. All three comparison models give identical answers when the same questions are asked twice (no decision flips between two identical runs, section 4.1.1; in the option-order runs every repeat was identical too, except one d1.2-ultra `label` pick in 300, sections 4.2.1 and 4.3.1), where Jev's own repeat changed 0.75% of the filter decisions (section 4.1); a comparison that uses a repeat run as its noise yardstick therefore has a yardstick of zero on those three models.
 
 ### 2.3 Metrics, the brute force and the tolerance
 
@@ -115,7 +116,7 @@ Every live benchmark ran on jev-1.14.0; two comparison models ran through OpenRo
 
 ### 2.4 Iterations and how far to trust the numbers
 
-**How far to trust this.** Every live result is one run on one sample (some have extra seeds below) with one model, jev-1.14.0, plus two comparison models through OpenRouter for part of the benchmarks: liquid/d1.2-ultra and perplexity/pplx-decider-v1.2. `minimize` and `search` use simulated models. Where an interval is shown, read it: a difference whose interval includes 0 is not a difference these data can show. Several comparisons are also run as pooled or paired tests on the same items (packing in section 4.1.1, label in 4.2.1, rank's option order in 4.3.1), which are much sharper than comparing two intervals.
+**How far to trust this.** Every live result is one run on one sample (some have extra seeds below) with one model, jev-1.14.0, plus three comparison models for part of the benchmarks: liquid/d1.2-ultra and perplexity/pplx-decider-v1.2 through OpenRouter, and subq-snap-1.3 through SubQ's own API. `minimize` and `search` use simulated models. Where an interval is shown, read it: a difference whose interval includes 0 is not a difference these data can show. Several comparisons are also run as pooled or paired tests on the same items (packing in section 4.1.1, label in 4.2.1, rank's option order in 4.3.1), which are much sharper than comparing two intervals.
 
 **Iterations.** Every headline row is one iteration: one data sample (one seed) and one run. The exceptions are where a section lists extra samples: filter packing pools four Jev samples in section 4.1.1 and three samples each for d1.2-ultra and pplx-decider-v1.2; rank at N=100 has three Jev samples; group with the improved question has three Jev samples (section 4.4.1); the label paired analysis (section 4.2.1) re-analyses one journaled run rather than adding samples. The option-order runs are a single iteration on each sample they use (label: one sample, seed 0, 300 utterances; rank: seeds 11 and 12), and the Jev rank sample is only the first 20 claims of each seed because of a hard cap on the API budget (section 4.3.1). The model's own run-to-run noise is measured separately, by repeating the brute force inside a run. `bench/run.py run NAME --iterations N` (or `bench/run.py all --iterations N`) runs more iterations, each on its own seed and sample, so these numbers can be re-checked with more robust statistics. The benchmarks and models with more than one iteration so far (brute-force score over the iterations, and in how many of them each reshape stays within 3% of that iteration's brute force); every other benchmark and model has one:
 
@@ -140,7 +141,7 @@ Every number here comes from the committed result files and can be re-measured w
 
 ## 3. Model comparison
 
-For each model, the figure plots every primitive's brute force against the cheapest reshape that keeps 97% of its score, and the table lists the same pairs with their scores, input tokens and saving. Jev comes first; the other two models ran on smaller samples. How to read the scores, the ★ and the 3% tolerance is in [Metrics, the brute force and the tolerance](#23-metrics-the-brute-force-and-the-tolerance).
+For each model, the figure plots every primitive's brute force against the cheapest reshape that keeps 97% of its score, and the table lists the same pairs with their scores, input tokens and saving. Jev comes first; the other three models ran on smaller samples. How to read the scores, the ★ and the 3% tolerance is in [Metrics, the brute force and the tolerance](#23-metrics-the-brute-force-and-the-tolerance).
 
 ### 3.1 jev-1.14.0
 
@@ -218,6 +219,31 @@ The `filter` SciFact row and the figure use the 40-claim sample (400 pairs) the 
 
 The `filter` SciFact row and the figure use the 40-claim sample (400 pairs) the filter fit ran on; the fit kept one question per request there, so its diamond sits on the ringed marker. On the pooled samples of section 4.1.1, packing moves 3.5% to 5.8% of the filter decisions on this model and saves only about 16% of the input tokens at 100 claims per request, so the fit has to be run per model rather than carried over from another.
 
+### 3.4 subq-snap-1.3
+
+![subq-snap-1.3 (SubQ, direct API), on smaller samples. Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.](figures/pareto_subq.png)
+
+*subq-snap-1.3 (SubQ, direct API), on smaller samples. Every primitive on one model: absolute score against ground truth against total input tokens. Each ringed marker is a brute force; each arrow goes to the cheapest reshape that keeps 97% of its score, labelled with its setting. Moving left without dropping is the aim.*
+
+<!-- generated: model-comparison-subq -->
+
+| Primitive | Dataset (metric) | Brute force score | Brute force tokens | Cheapest within 3% | Score | Tokens | Saving |
+|---|---|---|---|---|---|---|---|
+| `filter` | O*NET (agreement) | 0.812 | 282,119 | ★ **50 per request** | **0.790** | **30,123** | **89% fewer** |
+| `filter` | SciFact (AUROC) | 0.963 | 132,512 | ★ **100 per request** | **0.973** | **112,280** | **15% fewer** |
+| `group` | CLINC150 (ARI) | 0.988 | 496,154 | ★ **6 neighbours** | **0.988** | **40,517** | **92% fewer** |
+| `label` | CLINC150 (accuracy) | 0.951 | 244,749 | ★ **10 options** | **0.923** | **28,430** | **88% fewer** |
+| `label` | When2Call (accuracy) | 0.717 | 19,689 | ★ **25 per request** | **0.733** | **16,755** | **15% fewer** |
+| `match` | Abt-Buy (F1) | 0.949 | 555,740 | ★ **1 nearest** | **0.929** | **5,533** | **99% fewer** |
+| `match` | Amazon-Google (F1) | 1.000 | 932,980 | ★ **3 nearest** | **0.983** | **13,812** | **99% fewer** |
+| `rank` | SciFact (nDCG@10) | 0.820 | 353,781 | ★ **one Choice** | **0.796** | **275,642** | **22% fewer** |
+
+<!-- /generated: model-comparison-subq -->
+
+★ = cheapest reshape whose score is at least 97% of the brute force's. Sample sizes are in the figure's notes and the sections below.
+
+On the shared 400-pair SciFact sample this model scores 0.963 with one question per request, like pplx-decider-v1.2 (0.971) and d1.2-ultra (0.966), and it repeats itself exactly. Its input token counts match pplx-decider-v1.2's almost to the token (O*NET brute force 282,119 for both, `group` 496,154 against 496,246), and the two models' P(yes) on the same pairs differ by 0.023 on average, so the two are closely related, though not the same model. Packing saves 15% of the tokens at 100 questions per request, because the per-request overhead is small (a 90-token probe costs Jev 280), and moves 1.5% to 2.8% of the decisions; the filter fit therefore asks one question per request, as it does on the other two comparison models.
+
 Details for each primitive follow in sections 4.1 to 4.9.
 
 ## 4. Results by primitive
@@ -250,7 +276,7 @@ One section per primitive, then the further datasets and the run-to-run spread; 
 
 *Packing cuts requests by two orders of magnitude while the answers change no more than a repeat run changes them.*
 
-More runs (different samples; the second and third models are smaller). Flip rate (with the number of pairs flipped) and change in P(yes) are shown as *repeat run / 100 per request*:
+More runs (different samples; the comparison models' are smaller). Flip rate (with the number of pairs flipped) and change in P(yes) are shown as *repeat run / 100 per request*:
 
 <!-- generated: filter-more-runs -->
 
@@ -270,6 +296,7 @@ More runs (different samples; the second and third models are smaller). Flip rat
 | perplexity/pplx-decider-v1.2 | 1 | 400 | 0.971 → 0.967 | 0.00% (0) / 2.75% (11) | 0.0000 / 0.0360 | 400 → 4 | -16% | 15.1 s → 1.9 s |
 | perplexity/pplx-decider-v1.2 | 11 | 1200 | 0.949 → 0.939 | 0.00% (0) / 5.42% (65) | 0.0000 / 0.0595 | 1200 → 12 | -16% | 44.6 s → 3.1 s |
 | perplexity/pplx-decider-v1.2 | 12 | 1200 | 0.958 → 0.938 | 0.00% (0) / 6.25% (75) | 0.0000 / 0.0667 | 1200 → 12 | -16% | 44.2 s → 3.0 s |
+| subq-snap-1.3 | 1 | 400 | 0.963 → 0.973 | 0.00% (0) / 2.50% (10) | 0.0000 / 0.0343 | 400 → 4 | -15% | 15.1 s → 1.0 s |
 
 <!-- /generated: filter-more-runs -->
 
@@ -293,6 +320,9 @@ On Jev, AUROC holds on every seed and the decision flips stay within a few pairs
 | perplexity/pplx-decider-v1.2 | 1 per request (brute force, 400 pairs) | 0.971 | - | 400 | 132,912 | $0.0027 | 15.3 s |
 | perplexity/pplx-decider-v1.2 | with the fitted plan (1 per request) | 0.971 | 0.00% (0 pairs) | 400 | 132,912 | $0.0027 | 15.2 s |
 | perplexity/pplx-decider-v1.2 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 133,076 | $0.0027 | 8.4 s |
+| subq-snap-1.3 | 1 per request (brute force, 400 pairs) | 0.963 | - | 400 | 132,512 | $0.0056 | 14.8 s |
+| subq-snap-1.3 | with the fitted plan (1 per request) | 0.963 | 0.00% (0 pairs) | 400 | 132,512 | $0.0056 | 19.3 s |
+| subq-snap-1.3 | fitting the plan (once, on 100 other pairs) | - | - | 175 | 132,901 | $0.0056 | 8.2 s |
 
 <!-- /generated: filter-fitted-plan -->
 
@@ -317,6 +347,9 @@ The per-seed table above compares aggregates. A sharper test pools several sampl
 | perplexity/pplx-decider-v1.2 | 360 (3,600) | 5 | +0.002 [-0.002, +0.006] | 3.5% vs 0.0% | +0.035 [+0.028, +0.042] | - | - | -13% |
 | perplexity/pplx-decider-v1.2 | 360 (3,600) | 25 | -0.003 [-0.008, +0.003] | 4.5% vs 0.0% | +0.045 [+0.037, +0.054] | -0.006 [-0.015, +0.002] | +0.001 [-0.011, +0.011] | -15% |
 | perplexity/pplx-decider-v1.2 | 360 (3,600) | 100 | -0.012 [-0.021, -0.004] | 5.8% vs 0.0% | +0.058 [+0.050, +0.068] | -0.008 [-0.020, +0.005] | +0.013 [-0.001, +0.027] | -16% |
+| subq-snap-1.3 | 40 (400) | 5 | +0.005 [-0.003, +0.013] | 1.5% vs 0.0% | +0.015 [+0.005, +0.028] | - | - | -13% |
+| subq-snap-1.3 | 40 (400) | 25 | +0.013 [+0.001, +0.027] | 2.8% vs 0.0% | +0.028 [+0.015, +0.043] | -0.016 [-0.029, -0.006] | +0.006 [-0.013, +0.027] | -15% |
+| subq-snap-1.3 | 40 (400) | 100 | +0.011 [-0.001, +0.023] | 2.5% vs 0.0% | +0.025 [+0.013, +0.040] | -0.030 [-0.051, -0.007] | -0.005 [-0.020, +0.008] | -15% |
 
 <!-- /generated: pooled-packing -->
 
@@ -389,6 +422,7 @@ Other runs of this benchmark (smaller samples; the plan column is what the fit c
 | jev-1.14.0 | 0 | 200 / 600 | 0.914 | 0.898 (18% of the cost) | 80 options |
 | liquid/d1.2-ultra | 1 | 100 / 300 | 0.976 | 0.947 (20% of the cost) | all options (none passed) |
 | perplexity/pplx-decider-v1.2 | 1 | 100 / 300 | 0.959 | 0.939 (18% of the cost) | 80 options |
+| subq-snap-1.3 | 1 | 100 / 300 | 0.951 | 0.935 (18% of the cost) | all options (none passed) |
 
 <!-- /generated: label-more-runs -->
 
@@ -434,6 +468,9 @@ The starred row's "within 3%" is borderline: 20 nearest options keep 97.6% of th
 | perplexity/pplx-decider-v1.2 | 0 | 300 (247) | repeat of the original order | 100.0% (0 of 300 changed) | 0.927 → 0.927 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
 | perplexity/pplx-decider-v1.2 | 0 | 300 (247) | shuffle 1 | 92.3% (23 of 300 changed) | 0.927 → 0.939 | +0.012 [-0.008, +0.032] | 2 / 5 | 0.453 |
 | perplexity/pplx-decider-v1.2 | 0 | 300 (247) | shuffle 2 | 92.0% (24 of 300 changed) | 0.927 → 0.935 | +0.008 [-0.004, +0.024] | 1 / 3 | 0.625 |
+| subq-snap-1.3 | 0 | 300 (247) | repeat of the original order | 100.0% (0 of 300 changed) | 0.895 → 0.895 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 0 | 300 (247) | shuffle 1 | 100.0% (0 of 300 changed) | 0.895 → 0.895 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
+| subq-snap-1.3 | 0 | 300 (247) | shuffle 2 | 100.0% (0 of 300 changed) | 0.895 → 0.895 | +0.000 [+0.000, +0.000] | 0 / 0 | 1.000 |
 
 <!-- /generated: label-order -->
 
@@ -508,6 +545,8 @@ More runs (smaller samples; the second model has no N=100 run). *Change* is the 
 | liquid/d1.2-ultra | 1 | 25 | 50 | one Choice | 0.815 | 0.805 | -0.010 [-0.063, +0.028] | 50 → 25 | -24% |
 | perplexity/pplx-decider-v1.2 | 1 | 25 | 10 | one Choice | 0.750 | 0.728 | -0.023 [-0.059, +0.000] | 25 → 25 | -21% |
 | perplexity/pplx-decider-v1.2 | 1 | 25 | 50 | one Choice | 0.800 | 0.820 | +0.020 [-0.010, +0.066] | 50 → 25 | -23% |
+| subq-snap-1.3 | 1 | 25 | 10 | one Choice | 0.750 | 0.731 | -0.020 [-0.055, +0.000] | 25 → 25 | -20% |
+| subq-snap-1.3 | 1 | 25 | 50 | one Choice | 0.820 | 0.796 | -0.024 [-0.068, +0.008] | 50 → 25 | -22% |
 
 <!-- /generated: rank-more-runs -->
 
@@ -554,6 +593,10 @@ Shuffling moves nDCG@10 by -0.027 to +0.013, and every interval includes 0 or on
 | perplexity/pplx-decider-v1.2 | 12 | 50 | repeat of the identical question | 100% (0 of 50 changed) | 0.843 → 0.843 | +0.000 [+0.000, +0.000] |
 | perplexity/pplx-decider-v1.2 | 12 | 50 | shuffle 1 | 84% (8 of 50 changed) | 0.843 → 0.842 | -0.001 [-0.025, +0.024] |
 | perplexity/pplx-decider-v1.2 | 12 | 50 | shuffle 2 | 88% (6 of 50 changed) | 0.843 → 0.835 | -0.008 [-0.032, +0.014] |
+| subq-snap-1.3 | 11 | 50 | repeat of the identical question | 100% (0 of 50 changed) | 0.695 → 0.695 | +0.000 [+0.000, +0.000] |
+| subq-snap-1.3 | 11 | 50 | shuffle 1 | 100% (0 of 50 changed) | 0.695 → 0.695 | +0.000 [+0.000, +0.000] |
+| subq-snap-1.3 | 11 | 50 | shuffle 2 | 100% (0 of 50 changed) | 0.695 → 0.695 | +0.000 [+0.000, +0.000] |
+| subq-snap-1.3 | 11 | 50 | shuffle 3 | 100% (0 of 50 changed) | 0.695 → 0.695 | +0.000 [+0.000, +0.000] |
 
 <!-- /generated: rank-order -->
 
@@ -592,6 +635,7 @@ More runs: ARI for all pairs and for k nearest neighbours (local-search clusteri
 | jev-1.14.0 | 0 | 96 | 0.505 | 0.399 | 0.552 | 0.519 | 92 → 14 |
 | jev-1.14.0 | 1 | 192 | 0.691 | 0.621 | 0.682 | 0.699 | 367 → 29 |
 | liquid/d1.2-ultra | 0 | 96 | 0.942 | 0.791 | 0.942 | 0.955 | 92 → 14 |
+| subq-snap-1.3 | 0 | 96 | 0.945 | 0.592 | 0.835 | 0.893 | 92 → 14 |
 
 <!-- /generated: group-more-runs -->
 
@@ -609,10 +653,13 @@ Jev's low ARI here comes from the wording of the question, not from the reshapin
 | liquid/d1.2-ultra | all pairs (brute force, 96 items) | 0.942 | 100% | 92 | 307,782 | $0.0129 | 4.6 s |
 | liquid/d1.2-ultra | with the fitted plan (25 neighbours) | 0.942 | 33.5% | 32 | 103,013 | $0.0043 | 1.6 s |
 | liquid/d1.2-ultra | fitting the plan (once, 60 anchors) | - | 1,146 pairs | 23 | 77,746 | $0.0033 | 2.1 s |
+| subq-snap-1.3 | all pairs (brute force, 96 items) | 0.945 | 100% | 92 | 318,314 | $0.0134 | 4.7 s |
+| subq-snap-1.3 | with the fitted plan (6 neighbours) | 0.841 | 8.2% | 9 | 26,021 | $0.0011 | 0.8 s |
+| subq-snap-1.3 | fitting the plan (once, 60 anchors) | - | 1,146 pairs | 23 | 80,404 | $0.0034 | 1.5 s |
 
 <!-- /generated: group-fitted-plan -->
 
-On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
+On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. On subq-snap-1.3 it was the opposite: the fit asked for only 6 neighbours, and the fitted run scored 0.841 against 0.945 for all pairs (89%, outside the 3% tolerance), because that model's pair answers need more neighbours than the anchors' agreement with the maximum suggests (fixed k=12 reaches 0.893, section 4.4.1 shows the improved question fixing most of it). Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
 
 #### 4.4.1 With the improved question
 
@@ -627,6 +674,7 @@ The same comparison with the question and criteria that fixed Jev's low scores (
 | jev-1.14.0 | 3 | 192 (12 intents) | 1.000 | 0.964 | 0.994 | 1.000 | 367 → 16 |
 | liquid/d1.2-ultra | 0 | 96 (8 intents) | 0.976 | 0.865 | 0.976 | 0.976 | 92 → 8 |
 | perplexity/pplx-decider-v1.2 | 0 | 96 (8 intents) | 0.988 | 0.874 | 0.988 | 0.988 | 92 → 8 |
+| subq-snap-1.3 | 0 | 96 (8 intents) | 0.988 | 0.860 | 0.988 | 0.976 | 92 → 8 |
 
 <!-- /generated: group-improved -->
 
@@ -669,6 +717,7 @@ More runs (F1 of the brute force, of 3 nearest neighbours, and of the fitted pla
 | jev-1.14.0 | 100 x 200 | 0.958 | 0.947 (1.5% of pairs) | 6 neighbours: 0.958 (3.0% of pairs) | 400 → 6 | 1,735,300 → 25,912 |
 | liquid/d1.2-ultra | 60 x 100 | 0.949 | 0.949 (3.0% of pairs) | 3 neighbours: 0.949 (3.0% of pairs) | 120 → 4 | 521,880 → 15,468 |
 | perplexity/pplx-decider-v1.2 | 60 x 100 | 0.931 | 0.957 (3.0% of pairs) | 3 neighbours: 0.966 (3.0% of pairs) | 120 → 4 | 555,860 → 16,509 |
+| subq-snap-1.3 | 60 x 100 | 0.949 | 0.957 (3.0% of pairs) | 3 neighbours: 0.922 (3.0% of pairs) | 120 → 4 | 555,740 → 16,505 |
 
 <!-- /generated: match-more-runs -->
 
@@ -687,6 +736,9 @@ Assignment variants on the same pair probabilities (recomputed from each all-pai
 | perplexity/pplx-decider-v1.2 | optimal one-to-one | 0.964 | 0.900 | 0.931 | 56 |
 | perplexity/pplx-decider-v1.2 | greedy one-to-one | 1.000 | 0.933 | 0.966 | 56 |
 | perplexity/pplx-decider-v1.2 | many-to-one | 0.982 | 0.917 | 0.948 | 56 |
+| subq-snap-1.3 | optimal one-to-one | 0.966 | 0.933 | 0.949 | 58 |
+| subq-snap-1.3 | greedy one-to-one | 1.000 | 0.967 | 0.983 | 58 |
+| subq-snap-1.3 | many-to-one | 0.983 | 0.950 | 0.966 | 58 |
 
 <!-- /generated: match-assignment -->
 
@@ -777,6 +829,11 @@ Six further experiments, chosen to test the findings above on data from outside 
 | perplexity/pplx-decider-v1.2 | 5 per request | 10.9% | 0.739 | 28 | 76,979 | $0.0015 | 3.3 s |
 | perplexity/pplx-decider-v1.2 | 25 per request | 10.1% | 0.746 | 6 | 36,029 | $0.0007 | 2.0 s |
 | perplexity/pplx-decider-v1.2 | 50 per request | 10.9% | 0.732 | 3 | 30,123 | $0.0006 | 2.8 s |
+| subq-snap-1.3 | 1 per request (brute force, 138 questions) | - | 0.812 | 138 | 282,119 | $0.0118 | 13.3 s |
+| subq-snap-1.3 | 1 per request again (first 38 questions) | 0.0% | 0.789 | 38 | 129,135 | - | - |
+| subq-snap-1.3 | 5 per request | 10.1% | 0.804 | 28 | 76,979 | $0.0032 | 3.2 s |
+| subq-snap-1.3 | 25 per request | 16.7% | 0.739 | 6 | 36,029 | $0.0015 | 2.2 s |
+| subq-snap-1.3 | 50 per request | 21.0% | 0.790 | 3 | 30,123 | $0.0013 | 1.4 s |
 
 <!-- /generated: onet-questions -->
 
@@ -806,6 +863,10 @@ Six further experiments, chosen to test the findings above on data from outside 
 | perplexity/pplx-decider-v1.2 | 1 per request again | 0.0% | 0.733 | 60 | 19,736 | $0.0004 | 2.3 s |
 | perplexity/pplx-decider-v1.2 | 5 per request | 6.7% | 0.733 | 12 | 17,192 | $0.0003 | 0.7 s |
 | perplexity/pplx-decider-v1.2 | 25 per request | 13.3% | 0.800 | 3 | 16,745 | $0.0003 | 0.6 s |
+| subq-snap-1.3 | 1 per request (brute force, 60 tasks) | - | 0.717 | 60 | 19,689 | $0.0008 | 1.9 s |
+| subq-snap-1.3 | 1 per request again | 0.0% | 0.717 | 60 | 19,689 | $0.0008 | 2.0 s |
+| subq-snap-1.3 | 5 per request | 11.7% | 0.683 | 12 | 17,193 | $0.0007 | 0.5 s |
+| subq-snap-1.3 | 25 per request | 13.3% | 0.733 | 3 | 16,755 | $0.0007 | 1.8 s |
 
 <!-- /generated: when2call -->
 
@@ -830,7 +891,7 @@ Six further experiments, chosen to test the findings above on data from outside 
 
 **Result.** This is harder than Abt-Buy: F1 plateaus at 0.92 where Abt-Buy reached 0.96, because the model declines some true pairs even when the partner is in the shortlist (the partner is among the 3 nearest for 99% of records, so blocking is not the limit). Judging 3 nearest neighbours reaches the same F1 as 10 at a third of the cost. The fit asked for the maximum it was allowed, 20, which scored 0.933 (one more match found) but judged twice as many pairs as 10, so on this data it is again the cautious choice. 100 of 1,100 right records are partners; the rest are distractors.
 
-**With the brute force.** The same data with a smaller right side, so that all pairs could be judged (Jev: 100 x 300; the second and third models: 60 x 200):
+**With the brute force.** The same data with a smaller right side, so that all pairs could be judged (Jev: 100 x 300; the other models: 60 x 200):
 
 <!-- generated: amazon-google-brute-force -->
 
@@ -894,6 +955,10 @@ On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, a
 | liquid/d1.2-ultra | plain, with criteria | 0.952 | 12 (gold: 8) | 70% | 74,020 |
 | liquid/d1.2-ultra | "Would a virtual assistant handle these two utterances with the same action?" | 0.964 | 11 (gold: 8) | 74% | 47,001 |
 | liquid/d1.2-ultra | same-action question, with criteria | 0.976 | 10 (gold: 8) | 73% | 76,656 |
+| subq-snap-1.3 | plain: "Do these two utterances express the same intent?" | 0.893 | 15 (gold: 8) | 60% | 45,889 |
+| subq-snap-1.3 | plain, with criteria | 0.945 | 11 (gold: 8) | 66% | 68,954 |
+| subq-snap-1.3 | "Would a virtual assistant handle these two utterances with the same action?" | 0.976 | 10 (gold: 8) | 71% | 48,525 |
+| subq-snap-1.3 | same-action question, with criteria | 0.976 | 10 (gold: 8) | 72% | 71,590 |
 
 <!-- /generated: group-prompts -->
 
@@ -913,6 +978,9 @@ On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, a
 | liquid/d1.2-ultra | plain | 0.957 | 12.5% | 0.949 | 0.966 / 0.933 |
 | liquid/d1.2-ultra | plain, with criteria | 0.953 | 9.2% | 0.940 | 0.965 / 0.917 |
 | liquid/d1.2-ultra | reworded | 0.915 | 12.5% | 0.940 | 0.965 / 0.917 |
+| subq-snap-1.3 | plain | 0.963 | 11.7% | 0.940 | 0.965 / 0.917 |
+| subq-snap-1.3 | plain, with criteria | 0.952 | 7.7% | 0.940 | 0.965 / 0.917 |
+| subq-snap-1.3 | reworded | 0.922 | 10.2% | 0.931 | 0.964 / 0.900 |
 
 <!-- /generated: wording-checks -->
 
@@ -978,8 +1046,8 @@ With 100 to 300 items the intervals are 5 to 15 points wide. The 3% tolerance th
 Done:
 
 - Every item's answer is saved in the `filter` packing results, so packing is tested as paired differences with a paired bootstrap (`bench/lib/paired.py`, `bench/analysis/packing_paired.py`; section 4.1.1), and the `label` journals give paired comparisons too (`bench/analysis/paired_label.py`; section 4.2.1).
-- Repeats and more samples for `filter` (four Jev samples, three samples each on the other two models), `rank` (more Jev samples, with shuffled-order repeats) and `group` (three Jev samples with the improved question, and repeats of the fit).
-- Option order for `label` and `rank` on all three models, each shuffled run set against a repeat of the identical question (sections 4.2.1 and 4.3.1).
+- Repeats and more samples for `filter` (four Jev samples, three samples each on d1.2-ultra and pplx-decider-v1.2, one on subq-snap-1.3), `rank` (more Jev samples, with shuffled-order repeats) and `group` (three Jev samples with the improved question, and repeats of the fit).
+- Option order for `label` and `rank` on all four models, each shuffled run set against a repeat of the identical question (sections 4.2.1 and 4.3.1).
 
 Still open:
 
@@ -1010,7 +1078,7 @@ All pairs grows with n squared and the reshaped runs grow with n, so the saving 
 
 **Where the savings come from.** Packing saves requests: 100x fewer at 100 claims per request (section 4.1). Fewer options and blocked pairs save tokens: the label shortlist is 82% cheaper at the same request count (section 4.2), and blocking judges 4.2% of the pairs in `group` (section 4.4) and 1.5% in `match` (section 4.5). Packing saves tokens only as far as per-request overhead goes: about 48% at 100 claims per request on Jev, 2% on d1.2-ultra and 16% on pplx-decider-v1.2 (section 4.1.1), and on When2Call's independent tasks it is a latency and request-count saving, not a token saving (section 4.8.2).
 
-**Packing is not safe on the other two models.** Both repeat themselves exactly, so every flip is packing's: d1.2-ultra flips 1.5% to 1.8% and pplx-decider-v1.2 3.5% to 5.8% of the filter decisions where a repeat flips none (section 4.1.1), and on O*NET every packed run changed 8.7% to 13.0% of d1.2-ultra's answers (section 4.8.1). The same reshape is nearly free on Jev and not on these models, so the fit has to be run per model.
+**Packing is not safe on the other three models.** All repeat themselves exactly, so every flip is packing's: d1.2-ultra flips 1.5% to 1.8%, subq-snap-1.3 1.5% to 2.8% (one sample of 400 pairs) and pplx-decider-v1.2 3.5% to 5.8% of the filter decisions where a repeat flips none (section 4.1.1), and on O*NET every packed run changed 8.7% to 13.0% of d1.2-ultra's answers and 10.1% to 21.0% of subq-snap-1.3's, growing with the pack size (section 4.8.1). The same reshape is nearly free on Jev and not on these models, so the fit has to be run per model.
 
 **Wording moved `group` more than any reshape.** With the plain question Jev's all-pairs ARI is 0.571 (section 4.4); with the improved question and criteria it is 0.960 (section 4.4.1), and on the same 96 utterances the wording alone moved Jev from 0.52 to 0.95 (section 4.8.5). Under the improved question blocking at 6 to 12 neighbours matches all pairs but never meaningfully beats it, so the blocked rows that score above the brute force in section 4.4 come from the weak wording. `filter` and `match` show no such swing (section 4.8.6).
 

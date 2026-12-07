@@ -19,6 +19,7 @@ from pareto_data import (
     MODEL_KEY,
     MODEL_NOTE,
     RESULTS,
+    FOURTH,
     SECOND,
     SERIES,
     THIRD,
@@ -34,6 +35,7 @@ from theme import BAND, BLUE, DARK_BLUE, GREEN, GREY, INK, LIGHT_BLUE, MUTED, ST
 
 OUT = FIGURES
 PINK = "#CC79A7"  # the third model in the per-primitive figures
+ORANGE = "#E69F00"  # the fourth
 
 
 def data(rows: list[dict]) -> alt.Data:
@@ -385,7 +387,9 @@ def rank_fig() -> None:
     others = []
     for run in runs("scifact-rank"):
         label = (
-            THIRD
+            FOURTH
+            if MODEL_KEY[FOURTH] in str(run.get("model"))
+            else THIRD
             if MODEL_KEY[THIRD] in str(run.get("model"))
             else SECOND
             if MODEL_KEY[SECOND] in str(run.get("model"))
@@ -404,7 +408,7 @@ def rank_fig() -> None:
             x=alt.X("mid:Q", scale=xs),
             color=alt.Color(
                 "who:N",
-                scale=alt.Scale(domain=["other Jev samples", SECOND, THIRD], range=[GREY, GREEN, PINK]),
+                scale=alt.Scale(domain=["other Jev samples", SECOND, THIRD, FOURTH], range=[GREY, GREEN, PINK, ORANGE]),
                 legend=alt.Legend(title=None, orient="top-right"),
             ),
             shape=alt.value("diamond"),
@@ -468,6 +472,8 @@ def group_fig() -> None:
     for r in runs("group-clinc"):
         if MODEL_KEY[SECOND] in str(r.get("model")):
             series.append((f"{SECOND} ({r['items']} items)", r, GREEN, "square", True))
+        elif MODEL_KEY[FOURTH] in str(r.get("model")):
+            series.append((f"{FOURTH} ({r['items']} items)", r, ORANGE, "diamond", True))
         elif not is_other_model(r):
             series.append((f"Jev, seed {r.get('seed')} ({r['items']} items)", r, next(other_jev), "circle", False))
     assert len({s[0] for s in series}) == len(series), "each series needs its own name, or Vega-Lite joins their lines"
@@ -906,7 +912,7 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
                 if only
                 else {
                     "strokeDash": alt.StrokeDash(
-                        "model:N", scale=alt.Scale(domain=[JEV, SECOND, THIRD], range=[[1, 0], [5, 3], [5, 3]]), legend=None
+                        "model:N", scale=alt.Scale(domain=[JEV, SECOND, THIRD, FOURTH], range=[[1, 0], [5, 3], [5, 3], [5, 3]]), legend=None
                     )
                 }
             ),
@@ -919,7 +925,7 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
     ]
     shape = alt.Shape(
         "model:N",
-        scale=alt.Scale(domain=[JEV, SECOND, THIRD], range=["circle", "square", "square"]),
+        scale=alt.Scale(domain=[JEV, SECOND, THIRD, FOURTH], range=["circle", "square", "square", "diamond"]),
         legend=alt.Legend(title="model", orient="right", symbolStrokeColor=INK, symbolFillColor="#ffffff")
         if top and only is None
         else None,
@@ -1085,7 +1091,7 @@ def pareto() -> None:
 def match_fig() -> None:
     d = json.loads((RESULTS / "match-abtbuy.json").read_text())
     series = [("jev-1.14.0 (100 x 200)", d, BLUE, "circle")]
-    for model, colour, shape in ((SECOND, GREEN, "square"), (THIRD, PINK, "diamond")):
+    for model, colour, shape in ((SECOND, GREEN, "square"), (THIRD, PINK, "diamond"), (FOURTH, ORANGE, "triangle-up")):
         for r in model_runs("match-abtbuy", model):
             series.append((f"{r.get('model')} ({r.get('left')} x {r.get('right')})", r, colour, shape))
     xs = alt.Scale(type="log", domain=[0.3, 150])
@@ -1184,13 +1190,14 @@ def match_fig() -> None:
     out(chart, "match")
 
 
-DASHES = {"solid": [1, 0], "dashed": [5, 3], "dotted": [2, 3]}
+DASHES = {"solid": [1, 0], "dashed": [5, 3], "dotted": [2, 3], "dashdot": [6, 2, 1, 2]}
 
 
 def onet_fig() -> None:
     series = [(JEV, load("onet-questions"), BLUE, "circle", "solid")]
     series += [(SECOND, r, GREEN, "square", "dashed") for r in model_runs("onet-questions", SECOND)]
     series += [(THIRD, r, PINK, "diamond", "dotted") for r in model_runs("onet-questions", THIRD)]
+    series += [(FOURTH, r, ORANGE, "triangle-up", "dashdot") for r in model_runs("onet-questions", FOURTH)]
     xs = alt.Scale(type="log", domain=[3.5, 80])
     ys = alt.Scale(domain=[-0.5, 15])
     rows, noise, share = [], [], []
@@ -1240,7 +1247,7 @@ def onet_fig() -> None:
         ),
     ]
     for n in noise:
-        if n["model"] == THIRD:
+        if n["model"] in (THIRD, FOURTH):
             continue  # its repeat run is identical to the brute force, as the second model's is
         c = BLUE if n["model"] == JEV else GREEN
         layers.append(
@@ -1249,7 +1256,7 @@ def onet_fig() -> None:
             .encode(y=alt.Y("y:Q", scale=ys))
         )
     for sh in share:
-        if sh["x"] in (5, 50) and sh["model"] != THIRD:
+        if sh["x"] in (5, 50) and sh["model"] not in (THIRD, FOURTH):
             layers.append(
                 text(
                     sh["x"],
@@ -1267,7 +1274,7 @@ def onet_fig() -> None:
         width=560,
         height=330,
         title=alt.TitleParams(
-            "Packing many questions about one document: safe on Jev, not on d1.2-ultra or pplx-decider-v1.2",
+            "Packing many questions about one document: safe on Jev, not on d1.2-ultra, pplx-decider-v1.2 or subq-snap-1.3",
             subtitle=[
                 "EvalSafe O*NET. Dotted lines: how much each model's answers differ between two identical brute-force runs.",
                 "Jev's 50-question requests differ no more than that and cost a tenth of the tokens.",

@@ -13,6 +13,7 @@ from paths import RESULTS
 from jephos import CostCappedBackend
 from jephos.backend.base import Backend
 from jephos.backend.direct_http import DirectHttpBackend
+from jephos.backend.vendors import VENDORS
 
 DEFAULT_MODEL = "jev-1.14.0"
 DEFAULT_PRICE_PER_MTOK = 0.042
@@ -20,14 +21,14 @@ DEFAULT_PRICE_PER_MTOK = 0.042
 
 def add_model_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--seed", type=int, default=0, help="selects which claims are sampled")
-    parser.add_argument("--vendor", default="typesafe", help="typesafe (default) or openrouter")
+    parser.add_argument("--vendor", default="typesafe", help="typesafe (default), subq or openrouter")
     parser.add_argument("--model", default=None, help="vendor model id; default is the TypeSafe Jev model")
     parser.add_argument("--price-per-mtok", type=float, default=DEFAULT_PRICE_PER_MTOK, help="USD per million input tokens")
     parser.add_argument("--out", type=Path, default=None, help="result file; default depends on bench, model and seed")
 
 
 def model_id(args: argparse.Namespace) -> str:
-    return args.model or (DEFAULT_MODEL if args.vendor == "typesafe" else "")
+    return args.model or (VENDORS[args.vendor].default_model or "")
 
 
 def make_backend(args: argparse.Namespace) -> CostCappedBackend:

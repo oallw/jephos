@@ -1,0 +1,101 @@
+{
+  "dataset": "clinc/clinc_oos/plus@155b9c710419136e17307b80d0a13e68cd46b4ec",
+  "model": "subq-snap-1.3",
+  "vendor": "subq",
+  "seed": 0,
+  "price_per_mtok": 0.042,
+  "max_in_flight": 8,
+  "n_items": 300,
+  "n_in_scope": 247,
+  "n_options": 150,
+  "pack_size": 25,
+  "shuffles": 2,
+  "option_order": "per utterance",
+  "runs": {
+    "orig_a": {
+      "accuracy_in_scope": 0.8947,
+      "answered": 300,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 244661,
+      "cost_usd": 0.01028,
+      "wall_time_s": 7.4
+    },
+    "orig_b": {
+      "accuracy_in_scope": 0.8947,
+      "answered": 300,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 244661,
+      "cost_usd": 0.01028,
+      "wall_time_s": 7.2
+    },
+    "shuffle_1": {
+      "accuracy_in_scope": 0.8947,
+      "answered": 300,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 244661,
+      "cost_usd": 0.01028,
+      "wall_time_s": 2.6
+    },
+    "shuffle_2": {
+      "accuracy_in_scope": 0.8947,
+      "answered": 300,
+      "failed": 0,
+      "requests": 12,
+      "input_tokens": 244661,
+      "cost_usd": 0.01028,
+      "wall_time_s": 2.3
+    }
+  },
+  "comparisons": {
+    "orig_b_vs_orig_a": {
+      "n_both_answered": 300,
+      "same_pick": 1,
+      "n_in_scope": 247,
+      "accuracy_a": 0.8947,
+      "accuracy_b": 0.8947,
+      "accuracy_b_minus_a_mean_ci95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only_a_right": 0,
+      "only_b_right": 0,
+      "mcnemar_exact_p": 1.0
+    },
+    "shuffle_1_vs_orig_a": {
+      "n_both_answered": 300,
+      "same_pick": 1,
+      "n_in_scope": 247,
+      "accuracy_a": 0.8947,
+      "accuracy_b": 0.8947,
+      "accuracy_b_minus_a_mean_ci95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only_a_right": 0,
+      "only_b_right": 0,
+      "mcnemar_exact_p": 1.0
+    },
+    "shuffle_2_vs_orig_a": {
+      "n_both_answered": 300,
+      "same_pick": 1,
+      "n_in_scope": 247,
+      "accuracy_a": 0.8947,
+      "accuracy_b": 0.8947,
+      "accuracy_b_minus_a_mean_ci95": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only_a_right": 0,
+      "only_b_right": 0,
+      "mcnemar_exact_p": 1.0
+    }
+  },
+  "errors": {},
+  "spent_usd_estimate": 0.0411
+}

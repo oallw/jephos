@@ -29,6 +29,12 @@ VENDORS: dict[str, Vendor] = {
         default_model="jev-1.14.0",
         request_id_header="x-typesafe-request-id",
     ),
+    "subq": Vendor(
+        base_url="https://api.subq.ai",
+        path="/v1/systemone",
+        api_key_env="SUBQ_API_KEY",
+        default_model="subq-snap-1.3",
+    ),
     # A gateway: model names are `<maker>/<model>`, e.g. `typesafe/jev-1.14`.
     "openrouter": Vendor(
         base_url="https://openrouter.ai",

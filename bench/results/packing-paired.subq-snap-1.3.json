@@ -1,0 +1,224 @@
+{
+  "files": [
+    "filter-packing.subq-snap-1.3.seed1.json"
+  ],
+  "n_pairs": 400,
+  "n_claims": 40,
+  "n_gold": 29,
+  "repeat_auroc_diff": {
+    "estimate": 0.0,
+    "low": 0.0,
+    "high": 0.0,
+    "excludes_zero": false
+  },
+  "pack_5": {
+    "auroc_minus_reference": {
+      "estimate": 0.0046,
+      "low": -0.0027,
+      "high": 0.0126,
+      "excludes_zero": false
+    },
+    "flip_rate_minus_repeat": {
+      "estimate": 0.015,
+      "low": 0.005,
+      "high": 0.0275,
+      "excludes_zero": true
+    },
+    "mean_abs_shift_minus_repeat": {
+      "estimate": 0.0211,
+      "low": 0.0149,
+      "high": 0.0275,
+      "excludes_zero": true
+    },
+    "flip_rate": 0.015,
+    "repeat_flip_rate": 0.0
+  },
+  "pack_25": {
+    "auroc_minus_reference": {
+      "estimate": 0.013,
+      "low": 0.0012,
+      "high": 0.0271,
+      "excludes_zero": true
+    },
+    "flip_rate_minus_repeat": {
+      "estimate": 0.0275,
+      "low": 0.015,
+      "high": 0.0425,
+      "excludes_zero": true
+    },
+    "mean_abs_shift_minus_repeat": {
+      "estimate": 0.0337,
+      "low": 0.0255,
+      "high": 0.0422,
+      "excludes_zero": true
+    },
+    "flip_rate": 0.0275,
+    "repeat_flip_rate": 0.0
+  },
+  "pack_25_reversed": {
+    "auroc_minus_reference": {
+      "estimate": 0.0138,
+      "low": 0.0051,
+      "high": 0.0255,
+      "excludes_zero": true
+    },
+    "flip_rate_minus_repeat": {
+      "estimate": 0.0275,
+      "low": 0.0125,
+      "high": 0.045,
+      "excludes_zero": true
+    },
+    "mean_abs_shift_minus_repeat": {
+      "estimate": 0.034,
+      "low": 0.0251,
+      "high": 0.043,
+      "excludes_zero": true
+    },
+    "flip_rate": 0.0275,
+    "repeat_flip_rate": 0.0
+  },
+  "position_pack_25": {
+    "forward_minus_reversed, late half minus early half": {
+      "estimate": -0.0163,
+      "low": -0.029,
+      "high": -0.0057,
+      "excludes_zero": true
+    },
+    "null: first minus second reference run, same split": {
+      "estimate": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "excludes_zero": false
+    },
+    "mean_abs_shift_by_slot_quarter": [
+      0.0322,
+      0.0194,
+      0.0171,
+      0.0072
+    ],
+    "drift_from_reference_by_own_slot": {
+      "forward": {
+        "mean_abs_drift_by_slot_quarter": [
+          0.0468,
+          0.0396,
+          0.0218,
+          0.0244
+        ],
+        "edge_quarters_minus_middle_quarters": {
+          "estimate": 0.0058,
+          "low": -0.0126,
+          "high": 0.027,
+          "excludes_zero": false
+        }
+      },
+      "reversed": {
+        "mean_abs_drift_by_slot_quarter": [
+          0.024,
+          0.033,
+          0.0392,
+          0.0412
+        ],
+        "edge_quarters_minus_middle_quarters": {
+          "estimate": -0.0041,
+          "low": -0.0257,
+          "high": 0.0211,
+          "excludes_zero": false
+        }
+      }
+    }
+  },
+  "pack_100": {
+    "auroc_minus_reference": {
+      "estimate": 0.0105,
+      "low": -0.0008,
+      "high": 0.0234,
+      "excludes_zero": false
+    },
+    "flip_rate_minus_repeat": {
+      "estimate": 0.025,
+      "low": 0.0125,
+      "high": 0.04,
+      "excludes_zero": true
+    },
+    "mean_abs_shift_minus_repeat": {
+      "estimate": 0.0343,
+      "low": 0.0258,
+      "high": 0.0441,
+      "excludes_zero": true
+    },
+    "flip_rate": 0.025,
+    "repeat_flip_rate": 0.0
+  },
+  "pack_100_reversed": {
+    "auroc_minus_reference": {
+      "estimate": 0.02,
+      "low": 0.0084,
+      "high": 0.0339,
+      "excludes_zero": true
+    },
+    "flip_rate_minus_repeat": {
+      "estimate": 0.0275,
+      "low": 0.0125,
+      "high": 0.0425,
+      "excludes_zero": true
+    },
+    "mean_abs_shift_minus_repeat": {
+      "estimate": 0.0407,
+      "low": 0.0314,
+      "high": 0.0501,
+      "excludes_zero": true
+    },
+    "flip_rate": 0.0275,
+    "repeat_flip_rate": 0.0
+  },
+  "position_pack_100": {
+    "forward_minus_reversed, late half minus early half": {
+      "estimate": -0.0296,
+      "low": -0.0513,
+      "high": -0.0067,
+      "excludes_zero": true
+    },
+    "null: first minus second reference run, same split": {
+      "estimate": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "excludes_zero": false
+    },
+    "mean_abs_shift_by_slot_quarter": [
+      0.0284,
+      0.0215,
+      0.0297,
+      0.0425
+    ],
+    "drift_from_reference_by_own_slot": {
+      "forward": {
+        "mean_abs_drift_by_slot_quarter": [
+          0.0293,
+          0.0393,
+          0.0347,
+          0.034
+        ],
+        "edge_quarters_minus_middle_quarters": {
+          "estimate": -0.0054,
+          "low": -0.0204,
+          "high": 0.008,
+          "excludes_zero": false
+        }
+      },
+      "reversed": {
+        "mean_abs_drift_by_slot_quarter": [
+          0.0494,
+          0.0456,
+          0.0327,
+          0.0353
+        ],
+        "edge_quarters_minus_middle_quarters": {
+          "estimate": 0.0032,
+          "low": -0.0149,
+          "high": 0.0209,
+          "excludes_zero": false
+        }
+      }
+    }
+  }
+}

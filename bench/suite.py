@@ -21,6 +21,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from jephos.backend.vendors import VENDORS
+
 BENCH = Path(__file__).resolve().parent
 # Folders that hold importable bench modules; run.py and the tests put each on sys.path so bare `from runs import ...` works.
 SEARCH_PATH = tuple(BENCH / d for d in ("lib", "benchmarks", "analysis", "report"))
@@ -817,8 +819,9 @@ def _value(ns: object, key: str) -> object:
 
 
 def model_of(ns: object) -> str:
-    """runs.model_id: the vendor model, or Jev for TypeSafe without one."""
-    return getattr(ns, "model", None) or (JEV_MODEL if getattr(ns, "vendor", "typesafe") == "typesafe" else "")
+    """runs.model_id: the vendor model, or the vendor's default model without one."""
+    vendor = getattr(ns, "vendor", None) or "typesafe"
+    return getattr(ns, "model", None) or (JEV_MODEL if vendor == "typesafe" else VENDORS[vendor].default_model or "")
 
 
 def is_headline(bench: Benchmark, ns: object) -> bool:

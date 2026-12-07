@@ -24,7 +24,7 @@ The scripts are meant to be run through `run.py`, which puts `bench/lib`, `bench
 
 ## Keys and prices
 
-Live benchmarks need `TYPESAFE_API_KEY` for Jev (the default) or `OPENROUTER_API_KEY` with `--vendor openrouter --model <id>`. Every script stops before it exceeds its `--max-usd`. The spend cap counts input tokens times `--price-per-mtok` (output tokens are free on Jev), with a default of Jev's $0.042 per million. For any other model, set its real input price: an OpenRouter price is on the model's page. A wrong price makes the cap and the reported cost wrong by the same factor. The service's own cost figure is used when the service reports one.
+Live benchmarks need `TYPESAFE_API_KEY` for Jev (the default) `SUBQ_API_KEY` with `--vendor subq` (model `subq-snap-1.3` unless `--model` is given), or `OPENROUTER_API_KEY` with `--vendor openrouter --model <id>`. Every script stops before it exceeds its `--max-usd`. The spend cap counts input tokens times `--price-per-mtok` (output tokens are free on Jev), with a default of Jev's $0.042 per million. For any other model, set its real input price: an OpenRouter price is on the model's page. A wrong price makes the cap and the reported cost wrong by the same factor. The service's own cost figure is used when the service reports one.
 
 The CLINC150 choice, reshape and shortlist benchmarks and the `label-estimators` capture run on Jev only: they journal through a fixed Jev backend, and `run.py` refuses `--vendor`/`--model` for them (`all` skips them).
 

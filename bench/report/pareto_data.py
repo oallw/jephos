@@ -27,19 +27,21 @@ def runs(bench: str) -> list[dict]:
 JEV = "jev-1.14.0"
 SECOND = "d1.2-ultra"
 THIRD = "pplx-decider-v1.2"
+FOURTH = "subq-snap-1.3"
 # comparison model -> substring of the model field in its result files
-MODEL_KEY = {SECOND: "liquid", THIRD: "perplexity"}
+MODEL_KEY = {SECOND: "liquid", THIRD: "perplexity", FOURTH: "subq"}
 # the model (and sample) behind each figure's title note
 MODEL_NOTE = {
     JEV: "jev-1.14.0",
     SECOND: "d1.2-ultra (Liquid AI, via OpenRouter), on smaller samples",
     THIRD: "pplx-decider-v1.2 (Perplexity, via OpenRouter), on smaller samples",
+    FOURTH: "subq-snap-1.3 (SubQ, direct API), on smaller samples",
 }
-FIGURE_NAME = {JEV: "pareto_jev", SECOND: "pareto_d12", THIRD: "pareto_pplx"}
+FIGURE_NAME = {JEV: "pareto_jev", SECOND: "pareto_d12", THIRD: "pareto_pplx", FOURTH: "pareto_subq"}
 # the full model id, as result files record it and RESULTS.md headings show it
-MODEL_ID = {JEV: "jev-1.14.0", SECOND: "liquid/d1.2-ultra", THIRD: "perplexity/pplx-decider-v1.2"}
+MODEL_ID = {JEV: "jev-1.14.0", SECOND: "liquid/d1.2-ultra", THIRD: "perplexity/pplx-decider-v1.2", FOURTH: "subq-snap-1.3"}
 # SciFact rank: the number of candidates per query behind each model's brute force
-RANK_N = {JEV: "100", SECOND: "50", THIRD: "50"}
+RANK_N = {JEV: "100", SECOND: "50", THIRD: "50", FOURTH: "50"}
 
 
 # series id -> (primitive, dataset, metric); a primitive with two datasets keeps one colour
@@ -57,7 +59,7 @@ SERIES = {
 
 
 # the third model's small Amazon-Google run was written without "small" in its file name
-ALIAS = {("match-amazon-google-small", THIRD): "match-amazon-google"}
+ALIAS = {("match-amazon-google-small", THIRD): "match-amazon-google", ("match-amazon-google-small", FOURTH): "match-amazon-google"}
 
 
 def slug(model_id: str) -> str:

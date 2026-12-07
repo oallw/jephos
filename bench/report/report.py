@@ -25,7 +25,7 @@ from pathlib import Path
 import blocks
 import iterations
 import pareto_data
-from pareto_data import JEV, MODEL_ID, SECOND, SERIES, THIRD, extra_models, run_groups
+from pareto_data import FOURTH, JEV, MODEL_ID, SECOND, SERIES, THIRD, extra_models, run_groups
 from paths import BENCH, COMMITTED_FIGURES
 
 RESULTS = BENCH / "results"
@@ -231,6 +231,7 @@ PAIRED_MODELS = [
     ("jev-1.14.0", "packing-paired.jev-1.14.0"),
     ("liquid/d1.2-ultra", "packing-paired.liquid-d1.2-ultra"),
     ("perplexity/pplx-decider-v1.2", "packing-paired.perplexity-pplx-decider-v1.2"),
+    ("subq-snap-1.3", "packing-paired.subq-snap-1.3"),
 ]
 
 
@@ -1321,6 +1322,7 @@ BLOCKS: dict[str, Callable[[], str]] = {
     "model-comparison-jev": model_comparison(JEV),
     "model-comparison-d12": model_comparison(SECOND),
     "model-comparison-pplx": model_comparison(THIRD),
+    "model-comparison-subq": model_comparison(FOURTH),
     "filter-packing": filter_packing,
     "filter-more-runs": filter_more_runs,
     "filter-fitted-plan": filter_fitted_plan,
