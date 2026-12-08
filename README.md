@@ -9,13 +9,22 @@ The name: _jev_ + _psēphos_ (_ψῆφος_ – a pebble used to cast a vote in 
 jephos optimizes problems for decision models:
 
 ```sh
+PROMPT="Does this abstract provide relevant evidence to support the claim?"
+
 # Brute force:
-jephos filter "does this abstract bear on the claim?" pairs_scifact_1200.txt --pack-size 1
-# 1,200 requests · $0.027 · 26.6 s · AUROC 0.956
+jephos filter "$PROMPT" pairs_scifact_1200.txt --pack-size 1
+# 1,200 requests · $0.027 · 27.4 s · AUROC 0.941
 
 # With jephos:
-jephos filter "does this abstract bear on the claim?" pairs_scifact_1200.txt
-#    48 requests · $0.014 ·  1.3 s · AUROC 0.957
+jephos filter "$PROMPT" pairs_scifact_1200.txt
+#    48 requests · $0.014 ·  1.5 s · AUROC 0.942
+
+# Fit first, to check packing is safe for the model
+# (the fit costs extra requests, so it pays off on bigger datasets):
+jephos filter "$PROMPT" pairs_scifact_1200.txt --warmup 30
+#    93 requests · $0.016 ·  7.4 s · AUROC 0.941
+jephos filter "$PROMPT" pairs_scifact_1200.txt --warmup 100
+#   186 requests · $0.020 · 18.9 s · AUROC 0.942
 ```
 
 

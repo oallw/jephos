@@ -138,6 +138,11 @@ uv run --group bench python bench/run.py report [--model SUBSTRING]
 ```
 
 For every model with results under `bench/results` (yours included, once you have run something), this prints one row per primitive and dataset: the brute force's score, the cheapest reshape that keeps 97% of it, that reshape's score, and the token saving. A list of iterations per benchmark and model follows.
+
+## The root README example
+
+`pairs_scifact_1200.txt` in the root README's `jephos filter` example is the benchmark's SciFact (claim, abstract) pairs, one per line. `PYTHONPATH=bench/lib:bench/benchmarks uv run --group bench python bench/export_scifact_pairs.py` writes it, and `pairs_scifact_1200.txt.gold` with the relevance labels, so the example's commands and AUROC can be reproduced from the file.
+
 ## Updating RESULTS.md
 
 `RESULTS.md` is a hand-written document with generated tables in it. Each table computed from the result files, and the Contents list, sits between two HTML comments, `<!-- generated: NAME -->` and `<!-- /generated: NAME -->`; `report/report.py` has one builder per NAME (its `BLOCKS` registry). Everything outside those markers is prose: edit it by hand like any markdown file, and never edit inside a block, since the next write replaces it. The 2.1 benchmarks table, the Sources list, the Discussion and Future work are prose too.
