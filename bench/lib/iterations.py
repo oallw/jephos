@@ -2,7 +2,8 @@
 
 An iteration is one result file: one seed, one sample, one run. Files of one benchmark and model count as iterations of the same
 setting only when they share a sample size. For each such group: the brute force's score over the iterations (mean, min, max)
-and, per reshape, the share of iterations in which it keeps at least `TOLERANCE` of that iteration's brute-force score.
+and, per reshape, the share of iterations in which it keeps at least `TOLERANCE` of that iteration's brute-force score, and the
+score share each iteration kept.
 """
 
 from __future__ import annotations
@@ -106,10 +107,13 @@ def summarize(results: Path = RESULTS, model: str | None = None) -> list[dict]:
                 row["brute_mean"] = statistics.mean(brute)
                 row["brute_min"], row["brute_max"] = min(brute), max(brute)
                 keeps: dict[str, list[bool]] = {}
-                for _, rows in members:
+                retained: dict[str, list[tuple[int, float]]] = {}
+                for seed, rows in members:
                     for label, score in rows[1:]:
                         keeps.setdefault(label, []).append(score >= TOLERANCE * rows[0][1])
+                        retained.setdefault(label, []).append((seed, score / rows[0][1]))
                 row["keeps"] = {label: (sum(k), len(k)) for label, k in keeps.items()}
+                row["retained"] = retained  # per reshape: (seed, its score as a share of that seed's brute force)
             out.append(row)
     return out
 

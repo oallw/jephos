@@ -13,6 +13,7 @@ import json
 import math
 
 import altair as alt
+import iterations
 from pareto_data import (
     FIGURE_NAME,
     JEV,
@@ -1286,8 +1287,50 @@ def onet_fig() -> None:
     out(chart, "onet")
 
 
+def spread_fig() -> None:
+    """Every iteration of the fourth model: each reshape's score as a share of its own brute force, one dot per seed."""
+    panels = []
+    for r in (r for r in iterations.summarize(RESULTS, FOURTH) if r["iterations"] > 1):
+        rows = [
+            {"label": label, "seed": seed, "share": share * 100}
+            for label, points in r["retained"].items()
+            for seed, share in points
+        ]
+        order = list(r["retained"])
+        spans = [
+            {
+                "label": label,
+                "lo": min(s for _, s in pts) * 100,
+                "hi": max(s for _, s in pts) * 100,
+                "mean": sum(s for _, s in pts) / len(pts) * 100,
+            }
+            for label, pts in r["retained"].items()
+        ]
+        xs = alt.Scale(domain=[30, 125])
+        ys = alt.Y("label:N", sort=order, title=None, axis=alt.Axis(labelLimit=160))
+        layers = [
+            vline(TOLERANCE * 100, xs, dash=[4, 3], color=MUTED),
+            alt.Chart(data(spans)).mark_rule(color=ORANGE, strokeWidth=3, opacity=0.45).encode(x=alt.X("lo:Q", scale=xs), x2="hi:Q", y=ys),
+            alt.Chart(data(spans)).mark_tick(color=INK, thickness=2, size=14).encode(x=alt.X("mean:Q", scale=xs), y=ys),
+            alt.Chart(data(rows)).mark_point(color=ORANGE, filled=True, size=45, opacity=0.9).encode(x=alt.X("share:Q", scale=xs, title="share of brute force kept (%)"), y=ys),
+        ]
+        title = f"{r['bench']} ({iterations.size_label(r['size'])})"
+        panels.append(panel(alt.layer(*layers), title, 300, 22 * len(order) + 10))
+    chart = (
+        alt.concat(*panels, columns=3, spacing=40)
+        .properties(
+            title=alt.TitleParams(
+                f"{FOURTH}: every iteration",
+                subtitle=["One dot per seed; orange bar: min to max; black tick: mean; dashed line: 97% of the brute force."],
+            )
+        )
+        .configure_view(stroke=None)
+    )
+    out(chart, "spread_subq")
+
+
 def main() -> None:
-    for fn in (pareto, filter_fig, match_fig, onet_fig, label_fig, rank_fig, group_fig, minimize_fig, search_fig):
+    for fn in (pareto, filter_fig, match_fig, onet_fig, label_fig, rank_fig, group_fig, minimize_fig, search_fig, spread_fig):
         fn()
         print("drew", fn.__name__)
 
