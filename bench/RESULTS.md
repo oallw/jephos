@@ -189,7 +189,7 @@ On this model, packing stays within the repeat run's noise at every pack size (s
 | Primitive | Dataset (metric) | Brute force score | Brute force tokens | Cheapest within 3% | Score | Tokens | Saving |
 |---|---|---|---|---|---|---|---|
 | `filter` | O*NET (agreement) | 0.775 | 265,427 | ★ **50 per request** | **0.761** | **28,338** | **89% fewer** |
-| `filter` | SciFact (AUROC) | 0.966 | 110,801 | ★ **100 per request** | **0.958** | **108,425** | **2% fewer** |
+| `filter` | SciFact (AUROC) | 0.966 | 110,801 | none within 3% | - | - | - |
 | `group` | CLINC150 (ARI) | 0.976 | 531,222 | ★ **6 neighbours** | **0.976** | **43,382** | **92% fewer** |
 | `label` | CLINC150 (accuracy) | 0.976 | 197,848 | ★ **20 options** | **0.947** | **40,155** | **80% fewer** |
 | `label` | When2Call (accuracy) | 0.683 | 16,961 | ★ **5 per request** | **0.683** | **16,673** | **2% fewer** |
@@ -214,7 +214,7 @@ The `filter` SciFact row and the figure use the 40-claim sample (400 pairs) the 
 | Primitive | Dataset (metric) | Brute force score | Brute force tokens | Cheapest within 3% | Score | Tokens | Saving |
 |---|---|---|---|---|---|---|---|
 | `filter` | O*NET (agreement) | 0.739 | 282,119 | ★ **50 per request** | **0.732** | **30,123** | **89% fewer** |
-| `filter` | SciFact (AUROC) | 0.971 | 132,912 | ★ **100 per request** | **0.967** | **112,284** | **16% fewer** |
+| `filter` | SciFact (AUROC) | 0.971 | 132,912 | none within 3% | - | - | - |
 | `group` | CLINC150 (ARI) | 0.988 | 496,246 | ★ **6 neighbours** | **0.988** | **40,525** | **92% fewer** |
 | `label` | CLINC150 (accuracy) | 0.959 | 244,761 | ★ **10 options** | **0.931** | **28,442** | **88% fewer** |
 | `label` | When2Call (accuracy) | 0.733 | 19,736 | ★ **25 per request** | **0.800** | **16,745** | **15% fewer** |
@@ -239,7 +239,7 @@ The `filter` SciFact row and the figure use the 40-claim sample (400 pairs) the 
 | Primitive | Dataset (metric) | Brute force score | Brute force tokens | Cheapest within 3% | Score | Tokens | Saving |
 |---|---|---|---|---|---|---|---|
 | `filter` | O*NET (agreement) | 0.812 | 282,119 | ★ **50 per request** | **0.790** | **30,123** | **89% fewer** |
-| `filter` | SciFact (AUROC) | 0.963 | 132,512 | ★ **100 per request** | **0.973** | **112,280** | **15% fewer** |
+| `filter` | SciFact (AUROC) | 0.963 | 132,512 | none within 3% | - | - | - |
 | `group` | CLINC150 (ARI) | 0.988 | 496,154 | ★ **6 neighbours** | **0.988** | **40,517** | **92% fewer** |
 | `label` | CLINC150 (accuracy) | 0.951 | 244,749 | ★ **10 options** | **0.923** | **28,430** | **88% fewer** |
 | `label` | When2Call (accuracy) | 0.717 | 19,689 | ★ **25 per request** | **0.733** | **16,755** | **15% fewer** |
@@ -725,6 +725,8 @@ Jev's low ARI here comes from the wording of the question, not from the reshapin
 <!-- /generated: group-fitted-plan -->
 
 On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. On subq-snap-1.3 it was the opposite, on all five samples: the fit asked for 6, 12, 3, 6 and 3 neighbours, and the fitted runs kept only 76%, 91%, 75%, 89% and 82% of the all-pairs ARI (none within the 3% tolerance; all pairs score 0.91 to 0.98), because the anchors' agreement with the clustering at the maximum number of neighbours does not bound the loss against all pairs, and this model's pair answers need more neighbours than that agreement suggests (a fixed 12 neighbours keeps 90% to 96%). With the improved question of section 4.4.1, 6 neighbours stay within 3% on only 2 of the 5 samples. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
+
+The same offline replay on the five subq-snap-1.3 samples does not reproduce the live losses: it chose 3 to 25 neighbours, and the chosen count's ARI against gold is at most 0.09 below the best count's. The replay answers every fit question from the saved all-pairs judgments, which assumes a pair gets the same answer whatever else shares its request. That holds on Jev and d1.2-ultra and not on subq-snap-1.3. `group-composition-offline` compares each pair's decision in the all-pairs run with its decision in the neighbour runs: it changes for 1.0% to 1.5% of pairs on Jev, 3.1% on d1.2-ultra and 10.2% to 19.2% on subq-snap-1.3. The fit's agreement estimate compares clusterings built from pairs judged in one composition, so it cannot see what a run that judges them in another composition loses. A guard against this has to compare answers across compositions (it would re-ask a sample of already judged pairs next to different pairs and refuse the plan when decisions flip more than they do on repeats), and it can only be validated with live runs on this model, which are free. The offline numbers separate the models cleanly (3.1% against 10.2%), so the signal exists.
 
 #### 4.4.1 With the improved question
 

@@ -696,6 +696,25 @@ SUITE: tuple[Benchmark, ...] = (
         limit=Limit(1, lambda n: ["--seeds", *map(str, range(n))], 5, power=0.0, unit="fit seeds"),
     ),
     Benchmark(
+        name="group-composition-offline",
+        script="analysis/group_composition_offline.py",
+        kind=OFFLINE,
+        description=(
+            "Group composition offline: does a pair keep its answer when it is judged next to different pairs?"
+        ),
+        tiers={"reference": Tier((), "results/group-composition-offline.json", 0.0)},
+        requires=(
+            Requirement("group-clinc", (".cache/group-clinc-pairs.json",)),
+            Requirement(
+                "group-clinc",
+                (".cache/group-clinc-pairs.subq-snap-1.3.seed0.json",),
+                how="run.py run group-clinc -- --vendor subq",
+            ),
+        ),
+        jev_only=True,
+        in_all=False,
+    ),
+    Benchmark(
         name="fit-noise-floor",
         script="analysis/fit_noise_floor.py",
         kind=OFFLINE,

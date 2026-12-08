@@ -27,6 +27,7 @@ SAMPLES = {
     "jev seed0": PAIRS,
     "jev seed1": PAIRS.with_name("group-clinc-pairs.jev-1.14.0.seed1.json"),
     "second model seed0": PAIRS.with_name("group-clinc-pairs.liquid-d1.2-ultra.seed0.json"),
+    **{f"subq seed{k}": PAIRS.with_name(f"group-clinc-pairs.subq-snap-1.3.seed{k}.json") for k in range(5)},
 }
 SAME_ABOVE = 0.5
 

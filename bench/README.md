@@ -83,7 +83,8 @@ Raw judgments are journaled under `bench/.cache` (git-ignored), keyed by questio
 | `paired-label` | journals of `clinc150-choice`, `clinc150-reshape`, `clinc150-shortlist` and `label-estimators` |
 | `label-estimators-analyze` | `label-estimators` capture (`.cache/label-estimators-raw.json.gz`) |
 | `group-clustering` | `group-clinc` reference (`.cache/group-clinc-pairs.json`) |
-| `group-fit-offline` | `group-clinc` pairs for Jev seed 0, Jev seed 1 and liquid/d1.2-ultra seed 0 |
+| `group-fit-offline` | `group-clinc` pairs for Jev seeds 0 and 1, liquid/d1.2-ultra seed 0 and subq-snap-1.3 seeds 0 to 4 |
+| `group-composition-offline` | the same saved `group-clinc` pairs |
 
 `all` orders its steps so that a prerequisite runs first. `paired-label` runs offline and needs CLINC150 and the embedding model already in the local caches.
 

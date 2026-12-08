@@ -135,12 +135,18 @@ def filter_packing_runs() -> list[tuple[str, dict, dict | None]]:
 
 
 def run_groups() -> list[dict]:
-    """One group per (primitive, model): brute force, reshapes, fitted plan if any, and the cheapest reshape within 3%."""
+    """One group per (primitive, model): brute force, reshapes, fitted plan if any, and the cheapest reshape within 3%.
+
+    A packed filter row is eligible only if it flips no more decisions than a repeat run does."""
     groups: list[dict] = []
 
     def add(prim: str, model: str, rows: list[dict]) -> None:
         bf = next(r for r in rows if r["kind"] == "brute")
-        ok = [r for r in rows if r["kind"] == "reshape" and r["score"] >= TOLERANCE * bf["score"] and r["tokens"] < bf["tokens"]]
+        ok = [
+            r
+            for r in rows
+            if r["kind"] == "reshape" and r["score"] >= TOLERANCE * bf["score"] and r["tokens"] < bf["tokens"] and r.get("steady", True)
+        ]
         best = min(ok, key=lambda r: r["tokens"]) if ok else None
         for r in rows:
             r["pick"] = r is best
@@ -162,6 +168,8 @@ def run_groups() -> list[dict]:
                 "kind": "reshape",
                 "tokens": r[f"pack_{n}"]["input_tokens"],
                 "score": r[f"pack_{n}"]["auroc_vs_gold"],
+                "steady": r[f"pack_{n}"]["flip_rate"] <= r["pack_1_run_b"]["flip_rate"] + 1 / d["n_pairs"]
+                and r[f"pack_{n}"]["mean_abs_p_shift"] <= r["pack_1_run_b"]["mean_abs_p_shift"] * 1.1,
             }
             for n in (5, 25, 100)
         ]
