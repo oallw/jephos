@@ -516,7 +516,12 @@ def test_filter_series_uses_the_packing_sample_its_fit_ran_on():
     import pareto_data
 
     picked = {model: (packing.get("seed"), packing["n_pairs"]) for model, packing, _ in pareto_data.filter_packing_runs()}
-    assert picked == {"jev-1.14.0": (None, 1200), "d1.2-ultra": (1, 400), "pplx-decider-v1.2": (1, 400), "subq-snap-1.3": (1, 400)}
+    assert picked == {
+        "jev-1.14.0": (None, 1200),
+        "d1.2-ultra": (1, 400),
+        "pplx-decider-v1.2": (1, 400),
+        "subq-snap-1.3": (1, 400),
+    }
     groups = {(g["prim"], g["model"]): g["rows"] for g in pareto_data.run_groups()}
     d12 = {r["kind"]: (r["tokens"], r["score"]) for r in groups[("filter", "d1.2-ultra")] if r["kind"] != "reshape"}
     assert d12 == {"brute": (110801, 0.9659), "fitted": (110801, 0.9659)}

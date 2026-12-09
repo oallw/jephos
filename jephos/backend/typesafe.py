@@ -1,6 +1,6 @@
 """Wraps typesafe-sdk's AsyncTypeSafeClient as a Backend.
 
-Requires the `typesafe` extra (`pip install jephos[typesafe]`): jephos's
+Requires the `typesafe` extra: jephos's
 core has no hard dependency on typesafe-sdk, so a caller using a different
 backend never installs it. The SDK's Noul/Choice/Score classes stay behind
 this module's private translation methods — jephos's own schema.py types
@@ -35,7 +35,7 @@ try:
 except ImportError as error:
     raise ImportError(
         "TypeSafeBackend requires the 'typesafe-sdk' package. Install it with "
-        "`pip install jephos[typesafe]` or `pip install typesafe-sdk`."
+        "`uv add typesafe-sdk` or `pip install typesafe-sdk`."
     ) from error
 
 logger = logging.getLogger(__name__)

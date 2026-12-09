@@ -45,7 +45,7 @@ class Plan:
     primitive: str
     knobs: Mapping[str, Any]
     tolerance: float
-    metric: str  # which estimate this is; each primitive documents its own
+    metric: str
     quality_kept: float
     quality_lower: float
     cost_ratio: float

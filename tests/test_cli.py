@@ -388,16 +388,9 @@ def test_filter_without_strict_exits_zero_even_when_a_judgment_fails(tmp_path):
 
 
 def test_filter_reports_failure_count_when_judgments_fail(tmp_path, caplog):
-    # An empty fixture means every judgment fails. Previously this produced
-    # empty stdout and exit 0 -- nothing told the user their requests were
-    # failing. Now a failure count is logged at WARNING, the CLI's default
-    # level. Checked via caplog, not result.stderr: logging.basicConfig()
-    # is a no-op once a handler is already attached to the root logger,
-    # which pytest's own logging plugin does before this runs, so nothing
-    # reaches CliRunner's captured stderr stream in-process (a real
-    # `jephos` invocation is its own process with no such pre-existing
-    # handler, and does see this on its real stderr -- verified separately
-    # in test_cli_subprocess.py's style of real-process test).
+    # An empty fixture means every judgment fails, and the failure count is logged at WARNING. Checked via caplog, not
+    # result.stderr: logging.basicConfig() is a no-op once pytest's logging plugin has attached a root handler, so nothing
+    # reaches CliRunner's captured stderr in-process.
     probe_path = _noul_probe_file(tmp_path)
     empty_fixture = tmp_path / "empty.jsonl"
     empty_fixture.write_text("")
@@ -814,9 +807,6 @@ def test_label_inline_question_with_outcomes_no_probe_file(tmp_path):
 def test_label_errors_with_fewer_than_two_outcomes():
     result = CliRunner().invoke(cli, ["label", "--outcome", "billing=payment issues", "which team?"], input="x\n")
     assert result.exit_code == 2
-
-
-# --- rank ---
 
 
 def _rank_fixture(tmp_path, choice_q, choice_answer, gate_records=()):

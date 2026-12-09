@@ -310,7 +310,7 @@ def count_violations(n: int, p_same: Mapping[tuple[int, int], float], same_above
 @dataclass(frozen=True)
 class ViolationCount:
     count: int
-    estimated: bool  # True when `count` is a sampled estimate
+    estimated: bool
     stderr: float | None  # standard error of the estimate; None when exact
 
 

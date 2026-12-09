@@ -92,10 +92,6 @@ def fit_runs(name: str) -> list[tuple[str, dict]]:
     return [(first.get("model", JEV), first)] + [(str(r.get("model")), r) for r in load_runs(name)]
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# filter
-
-
 def filter_choice() -> dict:
     """The packed row the ★ goes to: the cheapest that keeps AUROC within the tolerance and drifts no more than the repeat run."""
     d = load("filter-packing")
@@ -266,9 +262,6 @@ def pooled_packing() -> str:
     headers = ["Model", "Claims (pairs)", "Per request", "AUROC change ↑", "Decisions flipped", "Extra flips ↓"]
     return table([*headers, "Late minus early slot", "Edge minus middle slots", "Tokens"], rows)
 
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# label
 
 LABEL_HAND_SET = [
     ("options_per_judgment_5", "5 nearest options"),
@@ -463,9 +456,6 @@ def label_order() -> str:
     return table([*headers, "Difference [95%]", "Only original / only run right", "p"], rows)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# rank
-
 RANK_VARIANTS = {
     "bm25": "BM25 order (free; the starting order)",
     "one_judgment_per_pair": "one judgment per pair (brute force)",
@@ -593,10 +583,6 @@ def rank_order() -> str:
     return table([*headers, "Change [95%]"], rows)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# group
-
-
 def group_clinc() -> str:
     res = load("group-clinc")["results"]
     ref = res["all_pairs"]
@@ -705,10 +691,6 @@ def group_improved() -> str:
     return table(["Model", "Seed", "Items", "All pairs", "k=3", "k=6", "k=12", "Requests: all pairs → k=6"], rows)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# match
-
-
 def match_rows() -> tuple[dict, list[tuple[str, str]], list[list[object]], int | None]:
     """The Abt-Buy table's rows and the ★ row: the cheapest blocked row whose F1 is within the tolerance of all pairs'."""
     d = load("match-abtbuy")
@@ -796,10 +778,6 @@ def match_assignment() -> str:
     return table(["Model", "Assignment", "Precision ↑", "Recall ↑", "F1 ↑", "Pairs returned"], rows)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# minimize and search (simulated)
-
-
 def minimize_cells() -> dict[tuple[int, float], dict[int, dict]]:
     """The simulation's results by (lines, noise), then by votes."""
     cells: dict[tuple[int, float], dict[int, dict]] = {}
@@ -857,10 +835,6 @@ def search_sim() -> str:
             row = [error.replace("error=", "") + " per node", b, f"{r['leaf_accuracy'] * 100:.1f}%", r["judgments_per_item"]]
             rows.append(["★ **" + row[0] + "**", f"**{b}**", f"**{row[2]}**", f"**{row[3]}**"] if b == pick else row)
     return table(["Per-node error", "Beam", "Leaf accuracy ↑", "Judgments per item ↓"], rows)
-
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# more datasets
 
 
 def packed_keys(runs: dict) -> list[str]:
@@ -1099,10 +1073,6 @@ def wording_checks() -> str:
     )
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# how much the numbers move
-
-
 def group_repeats() -> str:
     """The repeated improved-question `group` runs: ARI range and mean per setting, and the neighbour counts the fit chose."""
     reps = [(str(r.get("model")), r) for r in load_runs("group-criteria-repeat")]
@@ -1154,7 +1124,7 @@ def proportion_intervals() -> str:
     for rr in load_runs("onet-questions"):
         if "liquid" in str(rr.get("model")):
             n = rr["runs"]["pack_50"]["questions"]
-            add("O*NET, second model: answers changed by 50 per request", round(rr["runs"]["pack_50"]["flip_rate"] * n), n)
+            add("O*NET, d1.2-ultra: answers changed by 50 per request", round(rr["runs"]["pack_50"]["flip_rate"] * n), n)
     w = load("when2call-pack")
     add("When2Call, Jev: brute-force accuracy", round(w["runs"]["pack_1_run_a"]["accuracy_vs_gold"] * w["tasks"]), w["tasks"])
     ng = load("search-newsgroups")
@@ -1188,10 +1158,6 @@ def scaling() -> str:
     )
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# summary, iterations, model comparison
-
-
 def summary_table() -> str:
     """Per primitive: did the cheapest reshape within the tolerance match the brute force, and what it saved."""
     f = filter_choice()
@@ -1214,7 +1180,7 @@ def summary_table() -> str:
         ],
         [
             "`label`: show fewer options",
-            f"Yes at {lab['k']} options: accuracy {lab['best_row']['accuracy_in_scope']:.3f} vs {lab['ref']['accuracy_in_scope']:.3f}; the automatic plan is more cautious than needed on CLINC"
+            f"Accuracy kept at {lab['k']} options ({lab['best_row']['accuracy_in_scope']:.3f} vs {lab['ref']['accuracy_in_scope']:.3f}), but {pct(1 - lab['best_row']['agreement_with_all_options'])} of the picks differ from the brute force's (a repeat of the brute force changes about 1%); the automatic plan is more cautious than needed on CLINC"
             if lab["best"]
             else "No setting stayed within 3%",
             f"{pct(1 - lab['best_row']['cost_usd'] / lab['ref']['cost_usd'])} cheaper (same request count)"
@@ -1240,11 +1206,11 @@ def summary_table() -> str:
         [
             "`minimize`: batch the candidates (simulated)",
             "Yes with a perfect judge; with noisy verdicts it needs repeated judgments",
-            f"With a perfect judge: {pct(1 - j_ratio)} fewer judgments and about {s_ratio:.0f}x fewer sequential steps; with repeated judgments (3 votes) it uses about 2 to 3 times the baseline's judgments",
+            f"With a perfect judge: {pct(1 - j_ratio)} fewer judgments and about {s_ratio:.0f}x fewer sequential steps; with repeated judgments (3 votes) it uses about 2 to 4 times the baseline's judgments",
         ],
         [
             "`search`: beam (simulated)",
-            "Cannot say against a brute force (none is possible); within the simulation a beam of 2 repairs most early errors",
+            "Not measurable against a brute force on a large tree; on a small real tree (20 Newsgroups, section 4.8.4) the flat Choice beat the tree walk; within the simulation a beam of 2 repairs most early errors",
             f"Costs {a2['judgments_per_item'] / a1['judgments_per_item']:.1f}x the judgments of beam 1 and finds the leaf {(a2['leaf_accuracy'] - a1['leaf_accuracy']) * 100:.0f} points more often (5% error)",
         ],
     ]
@@ -1312,9 +1278,6 @@ def model_comparison(model: str) -> Callable[[], str]:
 
     return build
 
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# the page
 
 BLOCKS: dict[str, Callable[[], str]] = {
     "summary-table": summary_table,

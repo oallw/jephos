@@ -1,12 +1,7 @@
 import itertools
 import time
 
-from dotenv import load_dotenv
-from rich import print
 from typesafe_sdk import Choice, TypeSafeClient
-
-load_dotenv()
-
 
 names = [
     "Jeff",
@@ -47,7 +42,6 @@ with TypeSafeClient(model="jev-1.14.0") as client:
             },
         )
         wins[a if r.choices["cmp"].choice == "a" else b] += 1
-        # print(a, b, r, wins)
     elapsed = time.monotonic() - start
     print(f"elapsed: {elapsed:.2f}s")
 

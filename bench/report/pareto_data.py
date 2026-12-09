@@ -59,7 +59,10 @@ SERIES = {
 
 
 # the third model's small Amazon-Google run was written without "small" in its file name
-ALIAS = {("match-amazon-google-small", THIRD): "match-amazon-google", ("match-amazon-google-small", FOURTH): "match-amazon-google"}
+ALIAS = {
+    ("match-amazon-google-small", THIRD): "match-amazon-google",
+    ("match-amazon-google-small", FOURTH): "match-amazon-google",
+}
 
 
 def slug(model_id: str) -> str:
@@ -145,7 +148,10 @@ def run_groups() -> list[dict]:
         ok = [
             r
             for r in rows
-            if r["kind"] == "reshape" and r["score"] >= TOLERANCE * bf["score"] and r["tokens"] < bf["tokens"] and r.get("steady", True)
+            if r["kind"] == "reshape"
+            and r["score"] >= TOLERANCE * bf["score"]
+            and r["tokens"] < bf["tokens"]
+            and r.get("steady", True)
         ]
         best = min(ok, key=lambda r: r["tokens"]) if ok else None
         for r in rows:

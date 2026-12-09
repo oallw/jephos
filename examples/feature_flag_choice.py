@@ -78,7 +78,7 @@ def main() -> None:
     if api_key:
         from jephos import TypeSafeBackend
 
-        backend = TypeSafeBackend()  # pinned to an exact Jev version by default
+        backend = TypeSafeBackend()
     else:
         backend = ReplayBackend(FIXTURE_PATH)
 

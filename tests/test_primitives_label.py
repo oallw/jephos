@@ -43,9 +43,6 @@ class _NeverCalledBackend:
         raise AssertionError("backend must not be called")
 
 
-# --- route ---
-
-
 def test_route_rounds_to_nearest_level_and_a_half_rounds_up():
     assert route(0.0, 3) == 0
     assert route(0.4, 3) == 0
@@ -57,9 +54,6 @@ def test_route_rounds_to_nearest_level_and_a_half_rounds_up():
 def test_route_clamps_above_the_top_level():
     assert route(5.0, 3) == 2
     assert route(2.999, 3) == 2
-
-
-# --- construction ---
 
 
 def test_mismatched_outcomes_length_raises_before_any_request():
@@ -80,9 +74,6 @@ def test_a_choice_rejects_outcomes_not_matching_its_criteria_keys():
 def test_a_shortlist_only_applies_to_a_choice():
     with pytest.raises(ValueError, match="Choice"):
         Label(_question(), shortlist=lambda item, k: [])
-
-
-# --- build_asks / route_answers: pure ---
 
 
 def test_build_asks_builds_a_score_ask_per_distinct_key_with_the_item_in_the_question():
@@ -153,9 +144,6 @@ def test_the_algorithm_runs_without_a_backend_when_driven_with_canned_answers():
     assert result.outcomes == ["old", "old"]
     assert result.model == "canned"
     assert result.run.judgments == 1
-
-
-# --- run: Score ---
 
 
 def test_label_score_aligns_outcomes_scores_confidences_and_routing_to_input_positions():
@@ -274,9 +262,6 @@ def test_label_accepts_an_executor_and_accumulates_its_totals():
     assert executor.totals().requests == 2
 
 
-# --- run: Choice and shortlist ---
-
-
 def test_label_choice_needs_no_outcomes_argument_and_leaves_scores_none():
     result = label(["Al", "Mildred", "Gertrude"], _choice_question(), backend=TableBackend(PICKS))
 
@@ -325,9 +310,6 @@ def test_label_shortlist_with_different_options_for_equal_items_makes_separate_j
 def test_fit_needs_a_choice_and_a_shortlist():
     with pytest.raises(ValueError, match="shortlist"):
         Label(_choice_question()).fit(["Al", "Mildred"], TableBackend(PICKS))
-
-
-# --- stream ---
 
 
 @pytest.mark.anyio

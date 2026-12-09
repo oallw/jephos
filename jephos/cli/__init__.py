@@ -1,1 +1,1 @@
-"""jephos's command-line interface. Opt-in: install with `pip install jephos[cli]`."""
+"""jephos's command-line interface. Opt-in: install jephos with the `cli` extra."""

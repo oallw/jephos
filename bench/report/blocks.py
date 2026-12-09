@@ -103,10 +103,6 @@ def inject(text: str, bodies: dict[str, str]) -> str:
     return "".join(out) + text[pos:]
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# headings, contents and links
-
-
 def anchor(heading: str) -> str:
     """GitHub's anchor for a heading: lowercase, punctuation other than hyphens and underscores dropped, spaces to hyphens."""
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
@@ -139,10 +135,6 @@ def contents(text: str) -> str:
 
 def section_numbers(text: str) -> set[str]:
     return {m[1] for _, title, _ in headings(text) if (m := NUMBERED.match(title))}
-
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# walking the prose
 
 
 def lines_with_heading(text: str) -> Iterator[tuple[str, str, bool]]:
@@ -204,10 +196,6 @@ def xrefs(text: str) -> Iterator[tuple[str, str, str]]:
 def bad_xrefs(text: str) -> list[tuple[str, str, str]]:
     known = section_numbers(text)
     return [x for x in xrefs(text) if x[2] not in known]
-
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# numbers in the prose
 
 
 def numbers(line: str) -> list[re.Match]:

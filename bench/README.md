@@ -26,6 +26,8 @@ The scripts are meant to be run through `run.py`, which puts `bench/lib`, `bench
 
 Live benchmarks need `TYPESAFE_API_KEY` for Jev (the default) `SUBQ_API_KEY` with `--vendor subq` (model `subq-snap-1.3` unless `--model` is given), or `OPENROUTER_API_KEY` with `--vendor openrouter --model <id>`. Every script stops before it exceeds its `--max-usd`. The spend cap counts input tokens times `--price-per-mtok` (output tokens are free on Jev), with a default of Jev's $0.042 per million. For any other model, set its real input price: an OpenRouter price is on the model's page. A wrong price makes the cap and the reported cost wrong by the same factor. The service's own cost figure is used when the service reports one.
 
+The benchmarks that shortlist or block by text embedding (`group`, `match`, `label` with a shortlist) download a small `fastembed` model on first use.
+
 The CLINC150 choice, reshape and shortlist benchmarks and the `label-estimators` capture run on Jev only: they journal through a fixed Jev backend, and `run.py` refuses `--vendor`/`--model` for them (`all` skips them).
 
 ## Running
@@ -96,7 +98,7 @@ uv run --group bench python bench/run.py run packing-paired --model liquid/d1.2-
 
 ## Cost
 
-Estimated USD per run at Jev pricing ($0.042 per million input tokens), from the `spent_usd_estimate` of the committed results. Small-tier estimates come from the comparison models' runs, converted to that price; another model's tokenizer may count differently, and `run.py` scales by `--price-per-mtok` when it is given.
+Estimated USD per run at Jev pricing ($0.042 per million input tokens, its listed price in late 2026), from the `spent_usd_estimate` of the committed results. Small-tier estimates come from the comparison models' runs, converted to that price; another model's tokenizer may count differently, and `run.py` scales by `--price-per-mtok` when it is given.
 
 | Benchmark | Reference | Small | Smoke |
 | --- | --- | --- | --- |
@@ -141,7 +143,11 @@ For every model with results under `bench/results` (yours included, once you hav
 
 ## The root README example
 
-`pairs_scifact_1200.txt` in the root README's `jephos filter` example is the benchmark's SciFact (claim, abstract) pairs, one per line. `PYTHONPATH=bench/lib:bench/benchmarks uv run --group bench python bench/export_scifact_pairs.py` writes it, and `pairs_scifact_1200.txt.gold` with the relevance labels, so the example's commands and AUROC can be reproduced from the file.
+`pairs_scifact_1200.txt` in the root README's `jephos filter` example is the benchmark's SciFact (claim, abstract) pairs, one per line. From the repository root, this writes it, and `pairs_scifact_1200.txt.gold` with the relevance labels:
+
+```sh
+PYTHONPATH=bench/lib:bench/benchmarks uv run --group bench python bench/export_scifact_pairs.py
+```
 
 ## Updating RESULTS.md
 

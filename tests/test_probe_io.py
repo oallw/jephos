@@ -118,27 +118,27 @@ def test_probe_outcomes_is_none_when_the_field_is_absent(tmp_path):
 
 
 def test_load_probe_missing_required_field_is_a_clean_value_error(tmp_path):
-    path = _write(tmp_path, "p.json", {"version": 1, "type": "noul", "instructions": "q"})  # no "name"
+    path = _write(tmp_path, "p.json", {"version": 1, "type": "noul", "instructions": "q"})
     with pytest.raises(ValueError, match=r"missing required field 'name'") as excinfo:
         load_probe(path)
     assert str(path) in str(excinfo.value)
 
 
 def test_load_probe_missing_version_field_is_a_clean_value_error(tmp_path):
-    path = _write(tmp_path, "p.json", {"name": "x", "type": "noul", "instructions": "q"})  # no "version"
+    path = _write(tmp_path, "p.json", {"name": "x", "type": "noul", "instructions": "q"})
     with pytest.raises(ValueError, match=r"missing required field 'version'") as excinfo:
         load_probe(path)
     assert str(path) in str(excinfo.value)
 
 
 def test_load_probe_missing_type_field_is_a_clean_value_error(tmp_path):
-    path = _write(tmp_path, "p.json", {"name": "x", "version": 1, "instructions": "q"})  # no "type"
+    path = _write(tmp_path, "p.json", {"name": "x", "version": 1, "instructions": "q"})
     with pytest.raises(ValueError, match=r"missing required field 'type'"):
         load_probe(path)
 
 
 def test_load_probe_missing_instructions_field_is_a_clean_value_error(tmp_path):
-    path = _write(tmp_path, "p.json", {"name": "x", "version": 1, "type": "noul"})  # no "instructions"
+    path = _write(tmp_path, "p.json", {"name": "x", "version": 1, "type": "noul"})
     with pytest.raises(ValueError, match=r"missing required field 'instructions'"):
         load_probe(path)
 

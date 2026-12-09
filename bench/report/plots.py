@@ -16,11 +16,11 @@ import altair as alt
 import iterations
 from pareto_data import (
     FIGURE_NAME,
+    FOURTH,
     JEV,
     MODEL_KEY,
     MODEL_NOTE,
     RESULTS,
-    FOURTH,
     SECOND,
     SERIES,
     THIRD,
@@ -75,10 +75,6 @@ def vline(x: float, scale: alt.Scale, dash: list[int] | None = None, color: str 
         .mark_rule(strokeDash=dash or [5, 4], color=color, strokeWidth=width)
         .encode(x=alt.X("x:Q", scale=scale))
     )
-
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# filter
 
 
 def filter_fig() -> None:
@@ -190,10 +186,6 @@ def filter_fig() -> None:
         ),
         "filter",
     )
-
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# label
 
 
 def label_fig() -> None:
@@ -320,10 +312,6 @@ def label_fig() -> None:
         ),
         "label",
     )
-
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# rank
 
 
 def rank_fig() -> None:
@@ -461,10 +449,6 @@ def rank_fig() -> None:
     )
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# group
-
-
 def group_fig() -> None:
     primary = load("group-clinc")
     main_name = f"Jev, seed 0 ({primary['items']} items)"
@@ -562,10 +546,6 @@ def group_fig() -> None:
     out(chart, "group")
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# minimize
-
-
 def wilson(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
     centre = (p + z * z / (2 * n)) / (1 + z * z / n)
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
@@ -655,10 +635,6 @@ def minimize_fig() -> None:
     )
 
 
-# ---------------------------------------------------------------------------------------------------------------------------
-# search
-
-
 def search_fig() -> None:
     d = load("search-sim")
     n = d["items"]
@@ -724,9 +700,6 @@ def search_fig() -> None:
     )
     out(chart, "search")
 
-
-# ---------------------------------------------------------------------------------------------------------------------------
-# all primitives on one Pareto-style chart: absolute score against ground truth versus total input tokens
 
 PRIMS = {
     "filter": BLUE,
@@ -915,7 +888,9 @@ def pareto_panel(ydom: tuple[float, float], h: int, top: bool, single: bool = Fa
                 if only
                 else {
                     "strokeDash": alt.StrokeDash(
-                        "model:N", scale=alt.Scale(domain=[JEV, SECOND, THIRD, FOURTH], range=[[1, 0], [5, 3], [5, 3], [5, 3]]), legend=None
+                        "model:N",
+                        scale=alt.Scale(domain=[JEV, SECOND, THIRD, FOURTH], range=[[1, 0], [5, 3], [5, 3], [5, 3]]),
+                        legend=None,
                     )
                 }
             ),
@@ -1251,7 +1226,7 @@ def onet_fig() -> None:
     ]
     for n in noise:
         if n["model"] in (THIRD, FOURTH):
-            continue  # its repeat run is identical to the brute force, as the second model's is
+            continue  # its repeat run is identical to the brute force, as d1.2-ultra's is
         c = BLUE if n["model"] == JEV else GREEN
         layers.append(
             alt.Chart(data([{"y": n["y"]}]))
@@ -1310,9 +1285,13 @@ def spread_fig() -> None:
         ys = alt.Y("label:N", sort=order, title=None, axis=alt.Axis(labelLimit=160))
         layers = [
             vline(TOLERANCE * 100, xs, dash=[4, 3], color=MUTED),
-            alt.Chart(data(spans)).mark_rule(color=ORANGE, strokeWidth=3, opacity=0.45).encode(x=alt.X("lo:Q", scale=xs), x2="hi:Q", y=ys),
+            alt.Chart(data(spans))
+            .mark_rule(color=ORANGE, strokeWidth=3, opacity=0.45)
+            .encode(x=alt.X("lo:Q", scale=xs), x2="hi:Q", y=ys),
             alt.Chart(data(spans)).mark_tick(color=INK, thickness=2, size=14).encode(x=alt.X("mean:Q", scale=xs), y=ys),
-            alt.Chart(data(rows)).mark_point(color=ORANGE, filled=True, size=45, opacity=0.9).encode(x=alt.X("share:Q", scale=xs, title="share of brute force kept (%)"), y=ys),
+            alt.Chart(data(rows))
+            .mark_point(color=ORANGE, filled=True, size=45, opacity=0.9)
+            .encode(x=alt.X("share:Q", scale=xs, title="share of brute force kept (%)"), y=ys),
         ]
         title = f"{r['bench']} ({iterations.size_label(r['size'])})"
         panels.append(panel(alt.layer(*layers), title, 300, 22 * len(order) + 10))

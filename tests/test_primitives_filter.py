@@ -38,9 +38,6 @@ def test_filter_rejects_a_non_noul_question():
         filter(["x"], score("How old-sounding is this name?", ["young", "old"]), backend=_NeverCalledBackend())
 
 
-# --- build_asks / route_answers: pure ---
-
-
 def test_build_asks_returns_one_ask_per_distinct_key_and_puts_the_item_in_the_question():
     question = noul("Is this fix safe?", true="mechanical rename only", false="changes behavior")
 
@@ -92,9 +89,6 @@ def test_the_algorithm_runs_without_a_backend_when_driven_with_canned_answers():
     assert result.kept == (0, 1, 2)
     assert result.model == "canned"
     assert result.run.judgments == 2
-
-
-# --- run ---
 
 
 def test_filter_aligns_results_to_input_positions_and_deduplicates_identical_items():
@@ -222,9 +216,6 @@ def test_filter_accepts_an_executor_in_place_of_a_backend_and_accumulates_its_to
 
     assert executor.totals().judgments == 3
     assert executor.totals().requests == 2
-
-
-# --- stream ---
 
 
 @pytest.mark.anyio

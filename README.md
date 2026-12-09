@@ -27,10 +27,12 @@ jephos filter "$PROMPT" pairs_scifact_1200.txt --warmup 100
 #   186 requests · $0.020 · 18.9 s · AUROC 0.942
 ```
 
+Reproduce: see [bench/README.md](bench/README.md#the-root-readme-example)
+
 
 ## What jephos does
 
-Decision models make a judgment per item cheap enough to run over datasets that are too large to send to an LLM item by item. For example, Jev answers one small judgment in ~100ms for about $0.00004.
+Decision models make a judgment per item cheap enough to run over datasets that are too large to send to an LLM item by item. For example, Jev answers one small judgment in ~100ms for well under a hundredth of a cent.
 
 At scale, real problems need thousands of decisions, and even the cheap inference gets too slow or expensive: all-pairs comparison grows quadratically, a 150-way choice repeats its options on every item, one request per item wastes round trips. Then the **problem has to be reshaped**, by packing many judgments into one request, showing a judgment fewer candidates, or blocking before matching. For example, [TypeSafe: Parallel questions](https://docs.typesafe.ai/cookbooks/parallel_questions) demonstrates batching all questions about a document into one Jev call without changing the answers.
 
@@ -55,6 +57,8 @@ Yes, we measure it. Better for some algorithms than for others. Note that the x-
 
 ![Jev: score against total input tokens for each primitive, from the brute force to the cheapest reshape that keeps 97% of its score](bench/figures/pareto_jev.png)
 
+The measurements are small (one to five samples of 60 to 1,200 items per row), the primitives are scored on different metrics, and `search` and `minimize` rest on simulations. [Details](bench/RESULTS.md).
+
 
 ## How jephos optimizes
 
@@ -78,8 +82,12 @@ See [docs/USAGE.md](docs/USAGE.md) for details.
 
 Install:
 
+jephos is not on PyPI yet; install it from the repository:
+
 ```sh
-pip install "jephos[typesafe]"     # or "jephos[cli]"
+uv add "jephos[typesafe,cli] @ git+https://github.com/oallw/jephos"   # into a uv project
+uv tool install "jephos[typesafe,cli] @ git+https://github.com/oallw/jephos"   # just the `jephos` command
+# or from a clone: git clone https://github.com/oallw/jephos && cd jephos && uv sync --extra typesafe --extra cli
 export TYPESAFE_API_KEY=...        # or OPENROUTER_API_KEY=...
 ```
 
@@ -103,7 +111,7 @@ result.run  # usage of the call: requests, judgments, tokens, wall time
 result.failed  # () -- positions whose judgment failed after split-on-failure
 ```
 
-`Filter(...).stream(items, backend)` and `Label(...).stream(...)` yield each item's result as its judgment completes. [`examples/`](examples) has runnable scripts for each primitive, with replay fixtures so they work without a key. The [usage guide](docs/USAGE.md) covers all primitives (`group`, `search` and `minimize` as well), keeping a big run cheap, and plugging in your own request layer.
+`Filter(...).stream(items, backend)` and `Label(...).stream(...)` yield each item's result as its judgment completes. [`examples/`](examples) has runnable scripts for `filter` and `label`, with replay fixtures so they work without a key. The [usage guide](docs/USAGE.md) covers all primitives (`group`, `search` and `minimize` as well), keeping a big run cheap, and plugging in your own request layer.
 
 ### CLI
 
@@ -166,11 +174,11 @@ More CLI features:
 
 ```sh
 # Set a spending limit
-jephos --max-usd 0.05 ...
+jephos filter --max-usd 0.05 ...
 
 # Use other models and providers
-OPENROUTER_API_KEY= ... jephos --vendor openrouter --model perplexity/pplx-decider-v1.2 ...
-SUBQ_API_KEY= ... jephos --vendor subq ...
+OPENROUTER_API_KEY= ... jephos filter --vendor openrouter --model perplexity/pplx-decider-v1.2 ...
+SUBQ_API_KEY= ... jephos filter --vendor subq ...
 ```
 
 
@@ -234,7 +242,23 @@ result = drive_with(Label(team).run_steps(tickets), send)
 `pack(round_)` and `unpack(request, ask_result)` give the exact requests jephos would have sent and turn a response back into answers. See [docs/USAGE.md](docs/USAGE.md#6-your-own-request-layer).
 
 
+## Benchmarks
+
+The measured results are in [bench/RESULTS.md](bench/RESULTS.md). For reproduction see [bench/README.md](bench/README.md). The known limits of the current measurements are listed in [docs/USAGE.md](docs/USAGE.md#9-measured-behavior).
+
 ## Roadmap
 
-[docs/STATUS.md](docs/STATUS.md) lists what is done and what remains, with the measured results behind each claim in [bench/RESULTS.md](bench/RESULTS.md).
+See [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Notes
+
+- Not affiliated with TypeSafe or any other vendor named here.
+- The benchmarks test how well request shaping preserves each model's own answers on public datasets, not the quality of the models.
+- Prices quoted are from late 2026.
+
+
+## License
+
+[MIT](LICENSE)
+
+Dataset licenses are listed in [bench/RESULTS.md](bench/RESULTS.md#21-benchmarks-and-datasets).

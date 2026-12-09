@@ -432,7 +432,7 @@ def gather(*algorithms: Algorithm[Any]) -> Algorithm[list[Any]]:
             if rounds:
                 pending[i] = (False, rounds)
                 return
-            send_value = []  # an empty list of rounds has nothing to wait for
+            send_value = []
 
     try:
         for i in range(len(algorithms)):

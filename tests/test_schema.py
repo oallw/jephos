@@ -21,14 +21,14 @@ def test_score_q_criteria_is_immutable_tuple():
     q = ScoreQ(instructions="rate it", criteria=["low", "high"])
     assert q.criteria == ("low", "high")
     with pytest.raises(AttributeError):
-        q.criteria = ("changed",)  # frozen dataclass
+        q.criteria = ("changed",)
 
 
 def test_choice_q_criteria_is_immutable_mapping():
     q = ChoiceQ(instructions="pick one", criteria={"a": None, "b": "desc"})
     assert isinstance(q.criteria, MappingProxyType)
     with pytest.raises(TypeError):
-        q.criteria["c"] = "new"  # mapping proxy rejects writes
+        q.criteria["c"] = "new"
 
 
 def test_noul_q_criteria_defaults_to_none():

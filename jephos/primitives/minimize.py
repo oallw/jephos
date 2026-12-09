@@ -80,9 +80,9 @@ class LineChunker:
 @dataclass(frozen=True)
 class MinimizeResult(Result[T]):
     minimal: T
-    removed: Sequence[T]  # pieces removed, in the order they were removed
+    removed: Sequence[T]
     rounds: int  # rounds sent, the confirmation round included; a step whose candidates were all asked before sends none
-    confirmed: bool  # False when `confirm` was off
+    confirmed: bool
 
 
 class Candidate(NamedTuple, Generic[T]):

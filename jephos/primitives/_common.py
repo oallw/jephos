@@ -1,5 +1,3 @@
-"""Helpers the primitives share: per-position keys, blocking-call wrappers, and per-item streaming."""
-
 from __future__ import annotations
 
 import asyncio

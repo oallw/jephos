@@ -65,9 +65,6 @@ async def slow_source(first, pause, then):
         yield item
 
 
-# --- Filter -----------------------------------------------------------------------------------------------------------
-
-
 @pytest.mark.anyio
 async def test_warmup_items_come_first_from_the_reference_and_the_rest_follow_under_the_fitted_plan():
     backend = NoulBackend()
@@ -403,9 +400,6 @@ def test_warmup_arguments_are_refused_when_the_stream_is_made():
     assert backend.asked == []
 
 
-# --- Label ------------------------------------------------------------------------------------------------------------
-
-
 class TruthBackend:
     """Each item's text is 'item-<i>=o<j>': o<j> is the option the model believes in, given 0.8 when shown. `shown` keeps
     how many options each question showed, in order."""
@@ -473,9 +467,6 @@ async def test_a_label_warmup_yields_reference_picks_then_shows_later_items_the_
 def test_a_label_warmup_without_a_shortlist_is_refused_when_the_stream_is_made():
     with pytest.raises(ValueError, match="fit needs a Choice question and a shortlist"):
         Label(LABEL_QUESTION).stream(label_items(30), TruthBackend(), warmup=20)
-
-
-# --- streams and a resumed journal ------------------------------------------------------------------------------------
 
 
 class NeverCalled:

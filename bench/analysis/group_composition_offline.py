@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from group_clinc import PAIRS
 from runs import RESULTS
@@ -27,12 +28,11 @@ MODELS = {
 }
 
 
-def path_for(model: str, seed: int):
+def path_for(model: str, seed: int) -> Path:
     return PAIRS.with_name(f"group-clinc-pairs.{model}.seed{seed}.json")
 
 
 def flips(saved: dict) -> dict:
-    gold = saved["gold"]
     reference = {(i, j): p > SAME_ABOVE for i, j, p in saved["runs"]["all_pairs"]["pairs"]}
     shared = changed = 0
     for name, run in saved["runs"].items():

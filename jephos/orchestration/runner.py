@@ -343,16 +343,8 @@ async def stream_judgments(
                 body_exc = exc
             finally:
                 tg.cancel_scope.cancel()
-        # (A FatalBackendError raised in a child task is unwrapped below.)
-        # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through
-        # it - even from the host body, not just child tasks - into an
-        # ExceptionGroup. Letting the caller's exception propagate straight
-        # through the `async with tg:` above would mean a plain
-        # BrokenPipeError or KeyboardInterrupt raised by the caller comes
-        # back as ExceptionGroup([BrokenPipeError(...)]), which a plain
-        # `except BrokenPipeError:` downstream (e.g. a CLI) can't catch. So
-        # instead we catch it above, let the task group exit cleanly, and
-        # re-raise the original exception here, unwrapped.
+        # anyio wraps any exception leaving a task group in an ExceptionGroup, which would hide a caller's BrokenPipeError or
+        # KeyboardInterrupt from a plain `except` downstream; it is stashed above and re-raised here unwrapped.
         if body_exc is not None:
             raise body_exc
     except BaseExceptionGroup as group:

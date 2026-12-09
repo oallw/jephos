@@ -38,9 +38,6 @@ CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 
 
 def _common_options(f: Callable[..., Any]) -> Callable[..., Any]:
-    # Ordered most-to-least relevant to someone running a one-off command;
-    # a primitive's own options (--threshold, --true/--false, --outcome)
-    # are added on top of this list, appearing before all of it.
     options = [
         click.option(
             "--probe",
@@ -260,13 +257,8 @@ async def _run_stream(kind: str, opts: dict[str, Any]) -> bool:
     except (ValueError, TypeError) as exc:
         raise click.ClickException(str(exc)) from exc
     except ExceptionGroup as exc:
-        # The real (non-dry-run) path's ValueError (malformed --json, or a
-        # line missing --key-field) is raised from *inside* the stream's
-        # own internal task group (input parsing happens in its feeding
-        # child task) -- so anyio has
-        # already wrapped it in a single-exception ExceptionGroup by the
-        # time it reaches us. Unwrap it so this failure looks the same,
-        # clean way regardless of dry-run vs. a real run.
+        # A malformed --json or missing --key-field raises inside the stream's own task group, so anyio hands it over wrapped
+        # in a single-exception ExceptionGroup; unwrap it so dry-run and real runs fail the same way.
         inner: BaseException = exc
         while isinstance(inner, ExceptionGroup) and len(inner.exceptions) == 1:
             inner = inner.exceptions[0]
@@ -440,13 +432,10 @@ async def _run_with_sigint(kind: str, opts: dict[str, Any]) -> int:
                 # SIGINT exit into an unhandled CancelledError traceback.
                 raise
             body_exc = exc
-        tg.cancel_scope.cancel()  # stop the signal watcher once the main work is done (or has failed)
+        tg.cancel_scope.cancel()
 
-    # anyio 4's TaskGroup.__aexit__ wraps ANY exception exiting through it,
-    # including a plain BrokenPipeError from _run_stream, into an
-    # ExceptionGroup -- which run()'s `except BrokenPipeError` downstream
-    # could never catch if left wrapped. Stash it above, let the task group
-    # exit cleanly, and re-raise it unwrapped here.
+    # anyio wraps any exception leaving a task group, so `except BrokenPipeError` in run() would never match; it is stashed
+    # above and re-raised here unwrapped.
     if body_exc is not None:
         raise body_exc
 

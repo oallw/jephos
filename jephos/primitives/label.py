@@ -234,8 +234,6 @@ class Label(Generic[T]):
         clone.options_per_judgment = plan.knobs.get("options_per_judgment")
         return clone
 
-    # -- running ---------------------------------------------------------------------------------------------------
-
     def run(self, items: Iterable[T], executor: ExecutorLike) -> LabelResult[T]:
         return run_blocking(lambda: self.run_async(items, executor))
 
@@ -394,8 +392,6 @@ class Label(Generic[T]):
         async with contextlib.aclosing(produced) as results:
             async for position, item, answer in results:
                 yield self._labeled(item, answer, position)
-
-    # -- fitting ---------------------------------------------------------------------------------------------------
 
     def fit(self, sample: Sequence[T], executor: ExecutorLike, *, tolerance: float = DEFAULT_TOLERANCE, seed: int = 0) -> Self:
         return run_blocking(lambda: self.fit_async(sample, executor, tolerance=tolerance, seed=seed))

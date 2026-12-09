@@ -59,12 +59,12 @@ jephos works with *decision models*: small, fast models that answer a short ques
 | What is reshaped | Did it match the brute force? | What it saved |
 |---|---|---|
 | `filter`: pack questions into fewer requests | Yes: AUROC 0.957 vs 0.956; changed decisions 0.58% vs 0.75% between two identical brute-force runs (on Jev; d1.2-ultra and pplx-decider-v1.2 change more answers than their own noise, so check it per model) | 100x fewer requests, 48% fewer tokens, 38x faster |
-| `label`: show fewer options | Yes at 20 options: accuracy 0.898 vs 0.914; the automatic plan is more cautious than needed on CLINC | 82% cheaper (same request count) |
+| `label`: show fewer options | Accuracy kept at 20 options (0.898 vs 0.914), but 14% of the picks differ from the brute force's (a repeat of the brute force changes about 1%); the automatic plan is more cautious than needed on CLINC | 82% cheaper (same request count) |
 | `rank`: one question over all candidates | Yes, no measurable loss: 0.772 vs 0.740 nDCG@10 at N=100 (interval includes 0); windows: no gain | 4x fewer requests, 17% cheaper, 2.5x faster |
 | `group`: judge only near neighbours | With the improved question, yes on 3 of 3 Jev samples: 6 neighbours score 0.971 vs 0.960, 0.964 vs 0.975, 0.994 vs 1.000 ARI against all pairs. With the plain wording the brute force itself is weak (0.571), which is why section 4.4 looks different ([4.4.1](#441-with-the-improved-question), [4.8.5](#485-does-the-wording-of-the-question-matter-group)) | 4.2% of the pairs, 23x fewer requests |
 | `match`: judge only near candidates | Yes: F1 0.947 vs 0.958 at 300 of 20,000 pairs (an easy benchmark) | 1.5% of the pairs, 67x fewer requests |
-| `minimize`: batch the candidates (simulated) | Yes with a perfect judge; with noisy verdicts it needs repeated judgments | With a perfect judge: 30% fewer judgments and about 6x fewer sequential steps; with repeated judgments (3 votes) it uses about 2 to 3 times the baseline's judgments |
-| `search`: beam (simulated) | Cannot say against a brute force (none is possible); within the simulation a beam of 2 repairs most early errors | Costs 1.7x the judgments of beam 1 and finds the leaf 6 points more often (5% error) |
+| `minimize`: batch the candidates (simulated) | Yes with a perfect judge; with noisy verdicts it needs repeated judgments | With a perfect judge: 30% fewer judgments and about 6x fewer sequential steps; with repeated judgments (3 votes) it uses about 2 to 4 times the baseline's judgments |
+| `search`: beam (simulated) | Not measurable against a brute force on a large tree; on a small real tree (20 Newsgroups, section 4.8.4) the flat Choice beat the tree walk; within the simulation a beam of 2 repairs most early errors | Costs 1.7x the judgments of beam 1 and finds the leaf 6 points more often (5% error) |
 
 <!-- /generated: summary-table -->
 
@@ -101,16 +101,17 @@ Sources:
 - **EvalSafe O*NET:** Hugging Face [typesafeAI/evalsafe-onet](https://huggingface.co/datasets/typesafeAI/evalsafe-onet) (Apache-2.0).
 - **When2Call:** Hugging Face [nvidia/When2Call](https://huggingface.co/datasets/nvidia/When2Call), config `test`, split `mcq` (CC BY 4.0 per the dataset tag); paper: Ross et al., [When2Call: When (not) to Call Tools](https://aclanthology.org/2025.naacl-long.174/), NAACL 2025; [NVIDIA/When2Call](https://github.com/NVIDIA/When2Call) on GitHub.
 - **20 Newsgroups:** loaded with scikit-learn's [fetch_20newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html) (test split, headers, footers and quotes removed); the CMU Text Learning Group's [data archive page](https://www.cs.cmu.edu/afs/cs/project/theo-20/www/data/news20.html) says the collection was assembled by Ken Lang and states no licence.
+- **Embedding model:** the shortlists and blockers use [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) (MIT per its model card), run locally through [fastembed](https://github.com/qdrant/fastembed) (Apache-2.0).
 
 ### 2.2 Models and cost
 
-Every live benchmark ran on jev-1.14.0; three comparison models ran for part of the benchmarks: liquid/d1.2-ultra and perplexity/pplx-decider-v1.2 through OpenRouter, and subq-snap-1.3 through SubQ's own API. Cost is input tokens at the model's price (Jev: $0.042 per million; output is free). The cost columns of d1.2-ultra apply Jev's price to its token counts, so they show token savings, not its real bill; pplx-decider-v1.2's use its own price ($0.02 per million input tokens, output $0); subq-snap-1.3's apply Jev's price to its token counts, since SubQ listed its price as free when these runs were made. The comparison models ran on smaller samples, given in each section. All three comparison models give identical answers when the same questions are asked twice (no decision flips between two identical runs, section 4.1.1; in the option-order runs every repeat was identical too, except one d1.2-ultra `label` pick in 300, sections 4.2.1 and 4.3.1), where Jev's own repeat changed 0.75% of the filter decisions (section 4.1); a comparison that uses a repeat run as its noise yardstick therefore has a yardstick of zero on those three models.
+Every live benchmark ran on jev-1.14.0 in late 2026; three comparison models ran for part of the benchmarks: liquid/d1.2-ultra and perplexity/pplx-decider-v1.2 through OpenRouter, and subq-snap-1.3 through SubQ's own API. Cost is input tokens at the model's price (Jev: $0.042 per million; output is free). The cost columns of d1.2-ultra apply Jev's price to its token counts, so they show token savings, not its real bill; pplx-decider-v1.2's use its own price ($0.02 per million input tokens, output $0); subq-snap-1.3's apply Jev's price to its token counts, since SubQ listed its price as free when these runs were made. The comparison models ran on smaller samples, given in each section. All three comparison models give identical answers when the same questions are asked twice (no decision flips between two identical runs, section 4.1.1; in the option-order runs every repeat was identical too, except one d1.2-ultra `label` pick in 300, sections 4.2.1 and 4.3.1), where Jev's own repeat changed 0.75% of the filter decisions (section 4.1); a comparison that uses a repeat run as its noise yardstick therefore has a yardstick of zero on those three models.
 
 ### 2.3 Metrics, the brute force and the tolerance
 
 - **Brute force** is named in each section: it is the run with no reshaping, so its score is what the cheaper rows are compared with. In `filter` it is one question per request; elsewhere the questions are still packed, so only the thing being studied differs.
 - **Arrows** after a column name say which way is better (↑ higher, ↓ lower).
-- **★** marks the best row that is not the brute force: the cheapest one that stays within 3% of the brute force's score (and, where an interval or a repeat run exists, is not significantly worse). When no row qualifies, no row is marked. The "match" verdicts use the same tolerance of 3%: a cheaper row counts as matching when its score is at least 97% of the brute force's and it is no worse than the model's own repeatability allows.
+- **★** marks the best row that is not the brute force: the cheapest one that stays within 3% of the brute force's score (and, where an interval or a repeat run exists, is not significantly worse). When no row qualifies, no row is marked. The ★ rows for O*NET and When2Call packing on d1.2-ultra, pplx-decider-v1.2 and subq-snap-1.3 rest on the score alone, and those runs changed far more answers than their repeats did (section 5); the same holds for `label` (see its *Agrees with all options* column).
 - **Noise.** The model is not perfectly repeatable: asking the same questions twice gives slightly different probabilities. Where a brute force was run twice, the difference between the two is the yardstick for any other difference.
 - **Cost** is input tokens at the model's price (Jev: $0.042 per million; output is free; the comparison models' prices are in [Models and cost](#22-models-and-cost)). **Wall time** is the whole batch with 8 requests in flight, so it is comparable only inside one table.
 
@@ -257,7 +258,7 @@ With five seeds a percentile or a confidence interval would say more than the da
 
 ★ = cheapest reshape whose score is at least 97% of the brute force's. Sample sizes are in the figure's notes and the sections below.
 
-Every row above is its first sample; the model ran on five samples of each benchmark (seeds in the iterations table of section 2.2), and the headline rows are optimistic: 6 neighbours for `group` with the improved question stay within 3% on 2 of 5 samples (0 of 5 with the plain question), 10 options for CLINC150 `label` on 3 of 5, and 1 nearest for Abt-Buy on 3 of 5 and for Amazon-Google on 1 of 5. On the shared 400-pair SciFact samples it scores 0.959 on average with one question per request (range 0.942 to 0.975), and it repeats itself exactly. Its input token counts match pplx-decider-v1.2's almost to the token (O*NET brute force 282,119 for both, `group` 496,154 against 496,246), and the two models' P(yes) on the same pairs differ by 0.023 on average, so the two are closely related, though not the same model. Packing saves 15% of the tokens at 100 questions per request, because the per-request overhead is small (a 90-token probe costs Jev 280), and moves 2.1% to 3.8% of the decisions (200 claims pooled), more than d1.2-ultra's and fewer than pplx-decider-v1.2's; its AUROC stays within 3% of the brute force at every pack size on all five samples, which shows that the 3% score tolerance does not catch the flips. The filter fit therefore asks one question per request, as it does on the other two comparison models.
+Every row above is its first sample; the model ran on five samples of each benchmark (seeds in the iterations table of section 2.4), and the headline rows are optimistic: 6 neighbours for `group` with the improved question stay within 3% on 2 of 5 samples (0 of 5 with the plain question), 10 options for CLINC150 `label` on 3 of 5, and 1 nearest for Abt-Buy on 3 of 5 and for Amazon-Google on 1 of 5. On the shared 400-pair SciFact samples it scores 0.959 on average with one question per request (range 0.942 to 0.975), and it repeats itself exactly. Its input token counts match pplx-decider-v1.2's almost to the token (O*NET brute force 282,119 for both, `group` 496,154 against 496,246), and the two models' P(yes) on the same pairs differ by 0.023 on average, so the two are closely related, though not the same model. Packing saves 15% of the tokens at 100 questions per request, because the per-request overhead is small (a 90-token probe costs Jev 280), and moves 2.1% to 3.8% of the decisions (200 claims pooled), more than d1.2-ultra's and fewer than pplx-decider-v1.2's; its AUROC stays within 3% of the brute force at every pack size on all five samples, which shows that the 3% score tolerance does not catch the flips. The filter fit therefore asks one question per request, as it does on the other two comparison models.
 
 Details for each primitive follow in sections 4.1 to 4.9.
 
@@ -285,7 +286,7 @@ One section per primitive, then the further datasets and the run-to-run spread; 
 
 ★ = cheapest packed row that keeps AUROC within 3% of the brute force and drifts no more than the repeat run does.
 
-**Result.** Putting 100 questions into each request kept quality: AUROC 0.957 against 0.956 for one per request. It also changed 0.58% of the keep/discard decisions, no more than asking the same one-per-request questions a second time (0.75%), so the packing changed nothing the model does not already change by itself. It used 100x fewer requests (1,200 to 12), 48% fewer input tokens and finished in 0.7 s instead of 26.6 s (with 8 requests in flight; more parallelism would shrink the brute force's time, but not its request count). One run on 1,200 pairs of which 99 are relevant; the extra seeds and the second model are below.
+**Result.** Putting 100 questions into each request kept quality: AUROC 0.957 against 0.956 for one per request. It also changed 0.58% of the keep/discard decisions, no more than asking the same one-per-request questions a second time (0.75%), so the packing changed nothing the model does not already change by itself. It used 100x fewer requests (1,200 to 12), 48% fewer input tokens and finished in 0.7 s instead of 26.6 s (with 8 requests in flight; more parallelism would shrink the brute force's time, but not its request count). One run on 1,200 pairs of which 99 are relevant; the extra seeds and d1.2-ultra are below.
 
 ![Packing cuts requests by two orders of magnitude while the answers change no more than a repeat run changes them.](figures/filter.png)
 
@@ -319,7 +320,7 @@ More runs (different samples; the comparison models' are smaller). Flip rate (wi
 
 <!-- /generated: filter-more-runs -->
 
-On Jev, AUROC holds on every seed and the decision flips stay within a few pairs of the repeat run (flip counts are in the *Flip rate* column). The second model gives identical answers when asked twice, so its repeat run shows no change at all; packing moved its probabilities by about 0.03 on average, flipped a handful of decisions and lowered AUROC by 0.7 to 0.9 points, and saved almost no tokens because its per-request overhead is small. The third model also repeats itself exactly; at 100 per request it flipped 2.8% to 6.2% of decisions, lowered AUROC by 0.4 to 2.0 points and saved 16% of the tokens. Packing is safe on Jev and not on the other two models: it changes more answers than their own noise does, and section 4.1.1 tests that on pooled samples. Check it per model, not assume it.
+On Jev, AUROC holds on every seed and the decision flips stay within a few pairs of the repeat run (flip counts are in the *Flip rate* column). d1.2-ultra gives identical answers when asked twice, so its repeat run shows no change at all; packing moved its probabilities by about 0.03 on average, flipped a handful of decisions and lowered AUROC by 0.7 to 0.9 points, and saved almost no tokens because its per-request overhead is small. The third model also repeats itself exactly; at 100 per request it flipped 2.8% to 6.2% of decisions, lowered AUROC by 0.4 to 2.0 points and saved 16% of the tokens. Packing is safe on Jev and not on the other two models: it changes more answers than their own noise does, and section 4.1.1 tests that on pooled samples. Check it per model, not assume it.
 
 **With a fitted plan.** `Filter.fit` runs the questions at 1 per request on a slice of other pairs as the reference, then at each candidate pack size, and keeps the largest pack size that changes no more decisions than the model does when asked twice. Flip rate is against the brute force run:
 
@@ -357,7 +358,7 @@ On Jev, AUROC holds on every seed and the decision flips stay within a few pairs
 
 <!-- /generated: filter-fitted-plan -->
 
-On Jev the fit picked 100 per request, the same as the best hand-set row, and the fitted run's flip rate stays within the repeat run's. On the second model the earlier rule also picked 100, but its fitted run flipped 1% of decisions where a repeat of the brute force flipped none: the earlier fit estimated the model's own noise from a repeat run on only half of a small slice, which cannot tell a 1% change from none, so on a model whose repeat runs are identical it was too permissive. The fit costs about as much as a quarter to a half of one brute-force run of this size. On the third model it chose 25 per request, and its fitted run flipped 3.25% of decisions where a repeat of the brute force flipped none, for 15% fewer input tokens and AUROC 0.969 against 0.971. Those two fitted runs came from the earlier rule, which measured noise against an identical repeat and so accepted packing that changes answers. The fit now also compares how far a pack size moves P(yes) with how far the repeat run moves it, and refuses a pack size that moves it more; when none passes it asks one question per request. The table's fitted rows for the second and third model are re-runs with that rule: both choose one per request, so the fitted run equals the brute force (400 requests, no flips, no saving), and a Jev run on another sample (seed 11) still chooses 100 per request. An offline replay on 300 resampled slices of 100 pairs per model (`bench/results/fit-noise-floor.json`) agrees: the earlier rule picked packing that flipped on average 1.6% (d1.2-ultra) and 4.5% (pplx-decider-v1.2) of the held-out decisions; the new rule refused packing on every slice of both, and on Jev picked 100 per request on 92% of slices, 25 on 7% and refused on 0.3%.
+On Jev the fit picked 100 per request, the same as the best hand-set row, and the fitted run's flip rate stays within the repeat run's. On d1.2-ultra the earlier rule also picked 100, but its fitted run flipped 1% of decisions where a repeat of the brute force flipped none: the earlier fit estimated the model's own noise from a repeat run on only half of a small slice, which cannot tell a 1% change from none, so on a model whose repeat runs are identical it was too permissive. The fit costs about as much as a quarter to a half of one brute-force run of this size. On the third model it chose 25 per request, and its fitted run flipped 3.25% of decisions where a repeat of the brute force flipped none, for 15% fewer input tokens and AUROC 0.969 against 0.971. Those two fitted runs came from the earlier rule, which measured noise against an identical repeat and so accepted packing that changes answers. The fit now also compares how far a pack size moves P(yes) with how far the repeat run moves it, and refuses a pack size that moves it more; when none passes it asks one question per request. The table's fitted rows for the second and third model are re-runs with that rule: both choose one per request, so the fitted run equals the brute force (400 requests, no flips, no saving), and a Jev run on another sample (seed 11) still chooses 100 per request. An offline replay on 300 resampled slices of 100 pairs per model (`bench/results/fit-noise-floor.json`) agrees: the earlier rule picked packing that flipped on average 1.6% (d1.2-ultra) and 4.5% (pplx-decider-v1.2) of the held-out decisions; the new rule refused packing on every slice of both, and on Jev picked 100 per request on 92% of slices, 25 on 7% and refused on 0.3%.
 
 #### 4.1.1 Pooled, paired runs
 
@@ -566,7 +567,7 @@ The repeat changed 3 of Jev's 300 picks, 1 of d1.2-ultra's and none of pplx-deci
 
 *One question over all candidates matches one judgment per candidate, at a quarter of the requests at N=100; windows are slower than either.*
 
-More runs (smaller samples; the second model has no N=100 run). *Change* is the variant's nDCG@10 minus the per-pair run's, with its 95% interval:
+More runs (smaller samples; d1.2-ultra has no N=100 run). *Change* is the variant's nDCG@10 minus the per-pair run's, with its 95% interval:
 
 <!-- generated: rank-more-runs -->
 
@@ -605,7 +606,7 @@ More runs (smaller samples; the second model has no N=100 run). *Change* is the 
 
 <!-- /generated: rank-more-runs -->
 
-One Choice is ahead at N=100 on every Jev seed (+0.018 to +0.086), but most intervals touch or include zero: only 2 of 20 intervals in this table exclude zero (the largest gain is seed 12). On the second model the difference is within noise. On the third model it is -0.023 at N=10 and +0.020 at N=50, with intervals that include zero or only touch it. Windows cost more than the per-pair run on every seed. Earlier runs of this benchmark put the claim in the question text instead of in each item and scored the per-pair run lower, which had made the single Choice look better; the per-pair prompt matters as much as the method.
+One Choice is ahead at N=100 on every Jev seed (+0.018 to +0.086), but most intervals touch or include zero: only 2 of 20 intervals in this table exclude zero (the largest gain is seed 12). On d1.2-ultra the difference is within noise. On the third model it is -0.023 at N=10 and +0.020 at N=50, with intervals that include zero or only touch it. Windows cost more than the per-pair run on every seed. Earlier runs of this benchmark put the claim in the question text instead of in each item and scored the per-pair run lower, which had made the single Choice look better; the per-pair prompt matters as much as the method.
 
 #### 4.3.1 Does the order of the candidates matter?
 
@@ -674,13 +675,13 @@ On both comparison models the repeat gave the same top pick and the same nDCG@10
 
 <!-- /generated: group-clinc -->
 
-**Result.** Judging only each item's 6 nearest neighbours scored 0.635 against 0.571 for all pairs, while judging 4.2% of the pairs, in 16 requests instead of 367 and 0.4 s instead of 8.5 s. A blocked run can score above the brute force because a pair that was never judged cannot vote against a cluster, while the model's "different" answers are often wrong (the all-pairs run splits the true groups into many more clusters than there are intents). Blocking at 6 to 12 neighbours is about as good as all pairs; the order among those rows is within the spread between samples (see below), so do not read 6 as better than 12. Fewer neighbours lost more. The brute force is itself weak: it finds 79 clusters for 12 true intents, with this clustering step and threshold, which means the yes/no question "do these express the same intent?" answers "different" for many truly-same pairs. So the table shows how well blocking preserves a mediocre baseline, not how good grouping is (a different clustering step or threshold scores differently; see the design doc). One run on 192 utterances; the clustering step (local search, see the design doc) was recomputed offline from the saved pair judgments.
+**Result.** Judging only each item's 6 nearest neighbours scored 0.635 against 0.571 for all pairs, while judging 4.2% of the pairs, in 16 requests instead of 367 and 0.4 s instead of 8.5 s. A blocked run can score above the brute force because a pair that was never judged cannot vote against a cluster, while the model's "different" answers are often wrong (the all-pairs run splits the true groups into many more clusters than there are intents). Blocking at 6 to 12 neighbours is about as good as all pairs; the order among those rows is within the spread between samples (see below), so do not read 6 as better than 12. Fewer neighbours lost more. The brute force is itself weak: it finds 79 clusters for 12 true intents, with this clustering step and threshold, which means the yes/no question "do these express the same intent?" answers "different" for many truly-same pairs. So the table shows how well blocking preserves a mediocre baseline, not how good grouping is (a different clustering step or threshold scores differently). One run on 192 utterances; the clustering step (local search) was recomputed offline from the saved pair judgments.
 
 ![Judging a few percent of the pairs recovers about as much as judging every pair.](figures/group.png)
 
 *Judging a few percent of the pairs recovers about as much as judging every pair.*
 
-More runs: ARI for all pairs and for k nearest neighbours (local-search clustering). The second model's sample is smaller (8 intents of 12 utterances), so its numbers are not directly comparable:
+More runs: ARI for all pairs and for k nearest neighbours (local-search clustering). d1.2-ultra's sample is smaller (8 intents of 12 utterances), so its numbers are not directly comparable:
 
 <!-- generated: group-more-runs -->
 
@@ -698,7 +699,7 @@ More runs: ARI for all pairs and for k nearest neighbours (local-search clusteri
 
 <!-- /generated: group-more-runs -->
 
-Jev's low ARI here comes from the wording of the question, not from the reshaping: with a description of what "same" means it matches the second model (section 4.8.5). The second model's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers.
+Jev's low ARI here comes from the wording of the question, not from the reshaping: with a description of what "same" means it matches d1.2-ultra (section 4.8.5). d1.2-ultra's pair answers cluster far better (ARI 0.94 on its sample), and blocking at 12 neighbours then matches it, but the sample is half the size. Across the two Jev samples the all-pairs score moves from 0.57 to 0.69, which shows how much a single sample can shift these numbers.
 
 **With a fitted plan.** `Group.fit` runs the blocker on all items, judges a sample of anchor items against their neighbours up to the largest count it may ask for (50, or 30 for the smaller sample), clusters the anchors with only the nearest k neighbours and with all of them, and keeps the smallest k whose clustering agrees with the larger one (adjusted Rand index at least 0.9, by a conservative lower bound over resampled anchors):
 
@@ -730,13 +731,13 @@ Jev's low ARI here comes from the wording of the question, not from the reshapin
 
 <!-- /generated: group-fitted-plan -->
 
-On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On the second model it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. On subq-snap-1.3 it was the opposite, on all five samples: the fit asked for 6, 12, 3, 6 and 3 neighbours, and the fitted runs kept only 76%, 91%, 75%, 89% and 82% of the all-pairs ARI (none within the 3% tolerance; all pairs score 0.91 to 0.98), because the anchors' agreement with the clustering at the maximum number of neighbours does not bound the loss against all pairs, and this model's pair answers need more neighbours than that agreement suggests (a fixed 12 neighbours keeps 90% to 96%). With the improved question of section 4.4.1, 6 neighbours stay within 3% on only 2 of the 5 samples. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
+On Jev the fit asked for 25 neighbours (the 12-neighbour estimate, 0.895 with a lower bound of 0.862, fell just under the 0.9 bar), so the fitted run judged 16% of all pairs instead of the 33% the earlier pair-recall estimator needed, and scored 0.595 against 0.571 for all pairs; a fixed 12 neighbours scores the same on 7% of the pairs and a fixed 6 scores 0.636 on 4%. On d1.2-ultra it asked for 25 of the 30 it was allowed and judged a third of all pairs for the same ARI as all pairs. So the fit now costs about half what it did, but it still asks for about twice the neighbours that clustering needs: agreement with the clustering at the maximum is a safe guide, not a tight one. On subq-snap-1.3 it was the opposite, on all five samples: the fit asked for 6, 12, 3, 6 and 3 neighbours, and the fitted runs kept only 76%, 91%, 75%, 89% and 82% of the all-pairs ARI (none within the 3% tolerance; all pairs score 0.91 to 0.98), because the anchors' agreement with the clustering at the maximum number of neighbours does not bound the loss against all pairs, and this model's pair answers need more neighbours than that agreement suggests (a fixed 12 neighbours keeps 90% to 96%). With the improved question of section 4.4.1, 6 neighbours stay within 3% on only 2 of the 5 samples. Run offline on the saved judgments of the three samples with five fit seeds each, the same estimator chose 6 or 12 every time, so the live picks here are within its seed-to-seed spread (and the tolerance of 0.9 was tuned on those three samples).
 
 The same offline replay on the five subq-snap-1.3 samples does not reproduce the live losses: it chose 3 to 25 neighbours, and the chosen count's ARI against gold is at most 0.09 below the best count's. The replay answers every fit question from the saved all-pairs judgments, which assumes a pair gets the same answer whatever else shares its request. That holds on Jev and d1.2-ultra and not on subq-snap-1.3. `group-composition-offline` compares each pair's decision in the all-pairs run with its decision in the neighbour runs: it changes for 1.0% to 1.5% of pairs on Jev, 3.1% on d1.2-ultra and 10.2% to 19.2% on subq-snap-1.3. The fit's agreement estimate compares clusterings built from pairs judged in one composition, so it cannot see what a run that judges them in another composition loses. A guard against this has to compare answers across compositions (it would re-ask a sample of already judged pairs next to different pairs and refuse the plan when decisions flip more than they do on repeats), and it can only be validated with live runs on this model, which are free. The offline numbers separate the models cleanly (3.1% against 10.2%), so the signal exists.
 
 #### 4.4.1 With the improved question
 
-The same comparison with the question and criteria that fixed Jev's low scores (section 4.8.5): ARI for all pairs and for 3, 6 and 12 nearest neighbours, on 192 utterances (Jev) or 96 (the two other models; the third model was not run with the plain question).
+The same comparison with the question and criteria that fixed Jev's low scores (section 4.8.5): ARI for all pairs and for 3, 6 and 12 nearest neighbours, on 192 utterances (Jev) or 96 (d1.2-ultra and subq-snap-1.3; pplx-decider-v1.2 was not run with the plain question).
 
 <!-- generated: group-improved -->
 
@@ -779,13 +780,13 @@ With this question the brute force is no longer weak (ARI 0.96 to 1.00 on Jev), 
 
 ★ = cheapest blocked row whose F1 is within 3% of the brute force's.
 
-**Result.** Judging only each record's 3 nearest candidates (by text embedding) found the same matches as judging all 20,000 pairs (0.947 F1 against 0.958), in 300 pairs, 6 requests and 0.2 s instead of 400 requests and 9.8 s, at 1.5% of the tokens. The fit chose 6 neighbours and matched the brute force's F1 exactly at 3.0% of the pairs; fitting itself cost $0.0043. This benchmark is easy: product names usually carry the model code on both sides, so the true partner is already among the 5 nearest by embedding for every record, and the brute force itself is limited by recall (it declines 8 of 100 pairs the gold says match), not by wrong matches. The assignment step makes no difference when no two left records compete for a partner, which was the case here for Jev; on the second model's smaller sample greedy and optimal one-to-one assignment picked different pairs (optimal maximises the total of P(match) minus the threshold, which is not the same as the number of correct pairs). One run on a 100 by 200 subsample; a second model on 60 by 100.
+**Result.** Judging only each record's 3 nearest candidates (by text embedding) found the same matches as judging all 20,000 pairs (0.947 F1 against 0.958), in 300 pairs, 6 requests and 0.2 s instead of 400 requests and 9.8 s, at 1.5% of the tokens. The fit chose 6 neighbours and matched the brute force's F1 exactly at 3.0% of the pairs; fitting itself cost $0.0043. This benchmark is easy: product names usually carry the model code on both sides, so the true partner is already among the 5 nearest by embedding for every record, and the brute force itself is limited by recall (it declines 8 of 100 pairs the gold says match), not by wrong matches. The assignment step makes no difference when no two left records compete for a partner, which was the case here for Jev; on d1.2-ultra's smaller sample greedy and optimal one-to-one assignment picked different pairs (optimal maximises the total of P(match) minus the threshold, which is not the same as the number of correct pairs). One run on a 100 by 200 subsample; a d1.2-ultra on 60 by 100.
 
 ![Matching: blocking to the nearest few candidates loses nothing here at a few percent of the pairs.](figures/match.png)
 
 *Matching: blocking to the nearest few candidates loses nothing here at a few percent of the pairs.*
 
-More runs (F1 of the brute force, of 3 nearest neighbours, and of the fitted plan; the second model's sample is smaller):
+More runs (F1 of the brute force, of 3 nearest neighbours, and of the fitted plan; d1.2-ultra's sample is smaller):
 
 <!-- generated: match-more-runs -->
 
@@ -954,7 +955,7 @@ Six further experiments, chosen to test the findings above on data from outside 
 
 *Packing 50 questions per request costs a tenth of the tokens and moves no more answers on Jev than a repeat run does; on d1.2-ultra it moves about one in eight.*
 
-**Result.** On Jev, packing all 50 questions of a document into one request kept 83% agreement with the reference (the same as the brute force), changed 2.1% of top answers (a repeat of the brute force changed 2.2%) and used 11% of the input tokens: 6 requests instead of 288 for six documents. The second model behaves differently: a repeat of its brute force changed none of 38 answers, but every packed run changed 8% to 13% of 138, the agreement with the reference fell by up to three points, and the answers' probabilities moved more (total-variation distance 0.07 to 0.11 against 0.01 on Jev). So the same reshape is nearly free on one model and not on another, which is why the fit has to be run per model. Small samples: 138 to 288 questions, 3 to 6 documents.
+**Result.** On Jev, packing all 50 questions of a document into one request kept 83% agreement with the reference (the same as the brute force), changed 2.1% of top answers (a repeat of the brute force changed 2.2%) and used 11% of the input tokens: 6 requests instead of 288 for six documents. d1.2-ultra behaves differently: a repeat of its brute force changed none of 38 answers, but every packed run changed 8% to 13% of 138, the agreement with the reference fell by up to three points, and the answers' probabilities moved more (total-variation distance 0.07 to 0.11 against 0.01 on Jev). So the same reshape is nearly free on one model and not on another, which is why the fit has to be run per model. Small samples: 138 to 288 questions, 3 to 6 documents.
 
 #### 4.8.2 Independent tasks (When2Call)
 
@@ -999,7 +1000,7 @@ Six further experiments, chosen to test the findings above on data from outside 
 
 <!-- /generated: when2call -->
 
-**Result.** Packing 5 or 25 tasks per request kept accuracy on Jev (0.73 to 0.75, the range of the two brute-force runs) and changed 1% to 3% of answers, within the repeat run's 5%, but saved 36% to 44% of the tokens rather than 89%, because the tool lists dominate and are not shared. The wall time fell by more than the tokens did (3.3 s to 0.2 s) because far fewer requests were needed. On the second model (60 tasks) the token count barely changed (16,961 to 16,619) and 7% of answers moved. Packing independent tasks is a latency and request-count saving, not a token saving.
+**Result.** Packing 5 or 25 tasks per request kept accuracy on Jev (0.73 to 0.75, the range of the two brute-force runs) and changed 1% to 3% of answers, within the repeat run's 5%, but saved 36% to 44% of the tokens rather than 89%, because the tool lists dominate and are not shared. The wall time fell by more than the tokens did (3.3 s to 0.2 s) because far fewer requests were needed. On d1.2-ultra (60 tasks) the token count barely changed (16,961 to 16,619) and 7% of answers moved. Packing independent tasks is a latency and request-count saving, not a token saving.
 
 #### 4.8.3 A harder match (Amazon-Google)
 
@@ -1047,7 +1048,7 @@ Six further experiments, chosen to test the findings above on data from outside 
 
 <!-- /generated: amazon-google-brute-force -->
 
-On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, at 1.7% of the tokens, and the fit chose 6 neighbours at the brute force's score. The second model matched the brute force at every neighbour count, including one. With 300 right records F1 is 0.96, with 1,100 it was 0.92: the extra distractors cost precision (0.957 against 1.000), which blocking does not remove, since the distractors that fool the model are also the nearest ones. One run per sample; see section 4.9 for how much such numbers move.
+On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, at 1.7% of the tokens, and the fit chose 6 neighbours at the brute force's score. d1.2-ultra matched the brute force at every neighbour count, including one. With 300 right records F1 is 0.96, with 1,100 it was 0.92: the extra distractors cost precision (0.957 against 1.000), which blocking does not remove, since the distractors that fool the model are also the nearest ones. One run per sample; see section 4.9 for how much such numbers move.
 
 #### 4.8.4 A real hierarchy (20 Newsgroups)
 
@@ -1070,7 +1071,7 @@ On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, a
 
 #### 4.8.5 Does the wording of the question matter? (group)
 
-**Setup.** Jev's score on `group` is far below the second model's (ARI 0.57 and 0.69 on 192 utterances against 0.94 on 96). The question is our own: [CLINC150](https://huggingface.co/datasets/clinc/clinc_oos) provides utterances and intent names, no prompts. To separate the model from the wording, four wordings were asked on the same 96 utterances (8 intents), each utterance against its 12 nearest neighbours (659 pairs), on both models. The criteria are Noul criteria: "true: Both utterances ask a virtual assistant for the same kind of help, even if the wording, names or details differ." and "false: They ask for different kinds of help, even if they share words or a topic."
+**Setup.** Jev's score on `group` is far below d1.2-ultra's (ARI 0.57 and 0.69 on 192 utterances against 0.94 on 96). The question is our own: [CLINC150](https://huggingface.co/datasets/clinc/clinc_oos) provides utterances and intent names, no prompts. To separate the model from the wording, four wordings were asked on the same 96 utterances (8 intents), each utterance against its 12 nearest neighbours (659 pairs), on both models. The criteria are Noul criteria: "true: Both utterances ask a virtual assistant for the same kind of help, even if the wording, names or details differ." and "false: They ask for different kinds of help, even if they share words or a topic."
 
 <!-- generated: group-prompts -->
 
@@ -1091,7 +1092,7 @@ On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, a
 
 <!-- /generated: group-prompts -->
 
-**Result.** Jev is very sensitive to the wording and the second model is not. With the plain question Jev judges only 32% of neighbouring pairs the same and splits the 8 intents into 45 clusters (ARI 0.52); with criteria it reaches 0.90 and with the same-action question plus criteria 0.95, matching the second model, which scores between 0.95 and 0.98 on every wording. So the low Jev numbers in the `group` section are a property of that prompt, not of the reshaping (the all-pairs brute force is equally low) and not of the sample. Criteria cost tokens, since the descriptions travel with every question: about 1.9 times the input tokens for Jev. Caveats: one sample, four wordings tried and picked by their score against the gold intents, so the best wording's 0.95 is optimistic; section 4.4 and its figure still use the plain question, so they show the weaker setting; the overview chart and the Model comparison tables use the improved question (section 4.4.1).
+**Result.** Jev is very sensitive to the wording and d1.2-ultra is not. With the plain question Jev judges only 32% of neighbouring pairs the same and splits the 8 intents into 45 clusters (ARI 0.52); with criteria it reaches 0.90 and with the same-action question plus criteria 0.95, matching d1.2-ultra, which scores between 0.95 and 0.98 on every wording. So the low Jev numbers in the `group` section are a property of that prompt, not of the reshaping (the all-pairs brute force is equally low) and not of the sample. Criteria cost tokens, since the descriptions travel with every question: about 1.9 times the input tokens for Jev. Caveats: one sample, four wordings tried and picked by their score against the gold intents, so the best wording's 0.95 is optimistic; section 4.4 and its figure still use the plain question, so they show the weaker setting; the overview chart and the Model comparison tables use the improved question (section 4.4.1).
 
 #### 4.8.6 Does the wording matter for `filter` and `match`?
 
@@ -1113,14 +1114,14 @@ On Jev, judging 5 nearest candidates scored 0.969 against 0.964 for all pairs, a
 
 <!-- /generated: wording-checks -->
 
-**Result.** Neither primitive shows the large swing `group` did. `filter` AUROC stays within 0.005 of the plain question for both models except the second model's reworded question (0.915 against 0.957). `match` F1 moves by 0.01 to 0.035, which is one or two pairs of 60, and the sign differs by model (criteria help Jev, slightly hurt the second model), so it is within noise on this sample size. So the sensitivity is specific to `group`'s task (deciding whether two short utterances are the same intent, with no definition of the intent), not a general property of the model. Criteria add 12% to 55% more input tokens (the descriptions travel with every question).
+**Result.** Neither primitive shows the large swing `group` did. `filter` AUROC stays within 0.005 of the plain question for both models except d1.2-ultra's reworded question (0.915 against 0.957). `match` F1 moves by 0.01 to 0.035, which is one or two pairs of 60, and the sign differs by model (criteria help Jev, slightly hurt d1.2-ultra), so it is within noise on this sample size. So the sensitivity is specific to `group`'s task (deciding whether two short utterances are the same intent, with no definition of the intent), not a general property of the model. Criteria add 12% to 55% more input tokens (the descriptions travel with every question).
 
 #### 4.8.7 Not run
 
 - **Hard knowledge and reasoning sets (HLE multiple choice, AA-Omniscience):** one question per item, about 500 items, answers need reasoning, so there is nothing to pack, sort, group or match. Not a fit.
 - **TREC-DL for `rank`:** needs the MS MARCO passage collection and its relevance judgments, and a rank run of 100 passages per query costs about $0.05 on Jev; not set up.
 - **A real failing log or diff for `minimize`:** public corpora with a known minimal failing input are large (bug databases) and were not set up; the simulated study remains the only evidence.
-- **Newsgroups search on the second model, and a larger O*NET sample for it:** not run.
+- **Newsgroups search on d1.2-ultra, and a larger O*NET sample for it:** not run.
 - **Label wording:** the options of a `label` question are the dataset's own class names, so there is no wording to vary beyond the instruction; not tested.
 
 ### 4.9 How much do these numbers move?
@@ -1129,7 +1130,7 @@ Most results here are one run of one sample, so two questions matter: how much w
 
 #### 4.9.1 Repeating the `group` runs
 
-The blocked `group` runs and the fit were repeated with the improved question on the same utterances, with a different anchor sample for the fit each time (Jev: 5 runs; the second model: 4). The all-pairs run was not repeated.
+The blocked `group` runs and the fit were repeated with the improved question on the same utterances, with a different anchor sample for the fit each time (Jev: 5 runs; d1.2-ultra: 4). The all-pairs run was not repeated.
 
 <!-- generated: group-repeats -->
 
@@ -1148,7 +1149,7 @@ The blocked `group` runs and the fit were repeated with the improved question on
 
 <!-- /generated: group-repeats -->
 
-On Jev the same setting scores anywhere from 0.887 to 0.971 (6 neighbours) between repeats, and the fit picked 6, 6, 25, 12 and 12 neighbours depending on its anchor sample, so a single fit or a single run can be off by 0.08 ARI, more than the 3% tolerance. The second model was nearly deterministic on fixed settings (0.976 every time at 6 and 12 neighbours) but its fit picked 30 in two repeats and 6 in the other two; the 30-neighbour run scored 0.849 both times it ran, below the 6-neighbour run, which shows that judging more pairs does not always cluster better.
+On Jev the same setting scores anywhere from 0.887 to 0.971 (6 neighbours) between repeats, and the fit picked 6, 6, 25, 12 and 12 neighbours depending on its anchor sample, so a single fit or a single run can be off by 0.08 ARI, more than the 3% tolerance. d1.2-ultra was nearly deterministic on fixed settings (0.976 every time at 6 and 12 neighbours) but its fit picked 30 in two repeats and 6 in the other two; the 30-neighbour run scored 0.849 both times it ran, below the 6-neighbour run, which shows that judging more pairs does not always cluster better.
 
 #### 4.9.2 Sampling error of the proportions
 
@@ -1160,7 +1161,7 @@ Accuracies, recalls and flip rates are proportions of a known number of items, s
 |---|---|---|---|
 | O*NET, Jev: answers changed by 50 questions per request | 6/288 | 2.1% | 1.0% to 4.5% |
 | O*NET, Jev: answers changed by a repeat of the brute force | 3/138 | 2.2% | 0.7% to 6.2% |
-| O*NET, second model: answers changed by 50 per request | 18/138 | 13.0% | 8.4% to 19.7% |
+| O*NET, d1.2-ultra: answers changed by 50 per request | 18/138 | 13.0% | 8.4% to 19.7% |
 | When2Call, Jev: brute-force accuracy | 113/150 | 75.3% | 67.9% to 81.5% |
 | Newsgroups, Jev: flat Choice group accuracy | 99/120 | 82.5% | 74.7% to 88.3% |
 | Newsgroups, Jev: tree walk (beam 1) group accuracy | 90/120 | 75.0% | 66.6% to 81.9% |
@@ -1172,14 +1173,11 @@ With 100 to 300 items the intervals are 5 to 15 points wide. The 3% tolerance th
 
 #### 4.9.3 What would tighten this
 
-Done:
-
-- Every item's answer is saved in the `filter` packing results, so packing is tested as paired differences with a paired bootstrap (`bench/lib/paired.py`, `bench/analysis/packing_paired.py`; section 4.1.1), and the `label` journals give paired comparisons too (`bench/analysis/paired_label.py`; section 4.2.1).
-- Repeats and more samples for `filter` (four Jev samples, three samples each on d1.2-ultra and pplx-decider-v1.2, five on subq-snap-1.3), `rank` (more Jev samples, with shuffled-order repeats) and `group` (three Jev samples with the improved question, and repeats of the fit).
-- Option order for `label` and `rank` on all four models, each shuffled run set against a repeat of the identical question (sections 4.2.1 and 4.3.1).
-
 Still open:
 
+- Several settings were chosen on the data they are reported on: the `group` tolerance and wording, the `label` estimator, the `filter` fit rule, and the ★ row (the cheapest of three to five settings on the evaluation sample, so it is optimistic). No held-out data or seeds were run for any of them.
+- The 97% tolerance is a ratio of each benchmark's own metric, so it is not the same loss on AUROC, nDCG, ARI and F1, and with 100 to 300 items it is smaller than the intervals (section 4.9.2).
+- A zero-flip repeat on three models may come from provider-side caching rather than deterministic decoding; this was not tested, so the repeat run is only as good a noise yardstick as that assumption.
 - Repeats of the `match` runs, and of the `label` reshapes (the option-order runs repeat only the all-options question); the match results are single runs on one sample per model.
 - Per-item values saved beyond `filter`, so that `match`, `rank` and `group` comparisons can be paired as well.
 - Sample choice moved results more than model noise did (the two Jev `group` samples scored 0.57 and 0.69 under the plain question), so more samples per dataset are worth more than more repeats of one.
@@ -1234,5 +1232,3 @@ Measurements that would extend these results or make them more robust; the detai
 - **Order effects.** Order-swap tests for `label` and `rank`, each against a repeat of the identical question, like the shuffled-order runs; a Jev `rank` repeat baseline on all 50 claims of each sample, since the budget allowed only 20 per sample, too few to separate the repeat's top-pick changes from a shuffle's; the two d1.2-ultra seed-12 shuffles that failed; and larger samples than 300 utterances and 50 claims (sections 4.2.1 and 4.3.1).
 - **The comparison models on what they skipped.** `search` on 20 Newsgroups for both, and the plain-wording `group` runs for pplx-decider-v1.2 (sections 4.4.1 and 4.8.7).
 - **The fit on models that repeat themselves.** Live re-runs of the filter fit on more samples of each model, to confirm the offline replay (one question per request on d1.2-ultra and pplx-decider-v1.2; 100 per request on 92% of Jev slices), and the same replay for the label, group and match fits, whose reference rounds are themselves packed (section 4.1).
-- **Section 4.4 with the improved wording.** Its headline re-run with the improved question, so that it and its figure use the same wording as the model comparison (section 4.4.1).
-- **A scaling figure.** A figure beside the counted scaling table (section 4.9.4).

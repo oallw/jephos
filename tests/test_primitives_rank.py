@@ -22,9 +22,6 @@ class _NeverCalledBackend:
         raise AssertionError("backend must not be called")
 
 
-# --- construction ---
-
-
 def test_rank_rejects_a_non_choice_question():
     with pytest.raises(TypeError, match="Choice question"):
         Rank(noul("is this a fix?"))  # type: ignore[arg-type]
@@ -40,9 +37,6 @@ def test_rank_rejects_a_question_with_non_empty_criteria():
 def test_rank_rejects_a_gate_entry_that_is_not_noul():
     with pytest.raises(TypeError, match="Noul question"):
         Rank(_question(), gate={"bad": score("how good?", ["low", "high"])})  # type: ignore[dict-item]
-
-
-# --- build_asks / route_answers: pure ---
 
 
 def test_build_asks_returns_one_choice_ask_plus_one_ask_per_gate_all_sent_together():
@@ -89,9 +83,6 @@ def test_the_algorithm_runs_without_a_backend_when_driven_with_canned_answers():
     assert result.head == (1, 0)
     assert result.probability == [0.3, 0.7]
     assert result.model == "canned"
-
-
-# --- run ---
 
 
 def test_rank_orders_candidates_by_probability_and_aligns_probability_to_positions():
@@ -182,9 +173,6 @@ def test_rank_when_the_choice_fails_every_position_is_failed():
     assert result.run.failed == 1
 
 
-# --- gate ---
-
-
 def test_rank_gate_reports_each_gates_own_value():
     backend = WeightedChoiceBackend(CAUSE_WEIGHTS, gates={"does any of these explain the failure?": 0.93})
 
@@ -233,9 +221,6 @@ def test_rank_a_gate_the_backend_does_not_answer_is_left_out_and_the_ranking_is_
     assert result.run.failed == 1
 
 
-# --- windows ---
-
-
 def test_rank_orders_more_candidates_than_one_request_holds_through_windows():
     weights = {"a": 1, "b": 8, "c": 1, "d": 2, "e": 6, "f": 2}
     backend = WeightedChoiceBackend(weights, limits=Limits(max_options=4, max_in_flight=4))
@@ -265,9 +250,6 @@ def test_rank_refuses_when_windows_would_need_more_than_two_stages():
         Rank(_question(), window=2, finalists=1).run(
             [str(i) for i in range(10)], WeightedChoiceBackend({str(i): 1 for i in range(10)}, limits=Limits(max_options=4))
         )
-
-
-# --- exact request and result ---
 
 
 def _root_cause_question():

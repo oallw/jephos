@@ -197,7 +197,6 @@ def capture(args: argparse.Namespace) -> None:
     print(f"wrote {RAW}")
 
 
-# -- estimators --------------------------------------------------------------------------------------------------------
 # Each estimator is a function of per-item column means, so a paired bootstrap only has to resample rows.
 
 COLUMNS = (

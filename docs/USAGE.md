@@ -5,7 +5,8 @@ jephos turns many cheap judgments from a decision model (such as TypeSafe's Jev)
 ## 1. Install and connect
 
 ```
-pip install "jephos[typesafe]"     # or "jephos[cli]" for the command line
+# jephos is not on PyPI yet; install from the repository (add the `cli` extra for the command line)
+uv add "jephos[typesafe] @ git+https://github.com/oallw/jephos"
 export TYPESAFE_API_KEY=...
 ```
 
@@ -155,18 +156,19 @@ result.plan is plan                            # True: the result records the pl
 async for item in labeler.stream(lines, backend): ...    # streams run under the same plan, checked on the first response
 ```
 
-The class applies the plan's knobs (here `options_per_judgment`), so the same `Label` configuration with a different plan behaves differently and with no plan uses every option. A plan is refused, with `PlanMismatchError`, when the question, the shortlist fingerprint (`shortlist_id`), the model that answers or the primitive differs from what it was fitted on; refitting is the remedy. `labeler.with_plan(plan)` returns a copy of a class carrying another plan, and `Label(..., options_per_judgment=20)` sets the knob by hand without any plan. Every primitive's class accepts `plan=` and applies its own knob (`pack_size` for `Filter`, `neighbours` for `Group`, `beam` for `Search`); today `Label.fit` is the only fit that produces a plan.
+The class applies the plan's knobs (here `options_per_judgment`), so the same `Label` configuration with a different plan behaves differently and with no plan uses every option. A plan is refused, with `PlanMismatchError`, when the question, the shortlist fingerprint (`shortlist_id`), the model that answers or the primitive differs from what it was fitted on; refitting is the remedy. `labeler.with_plan(plan)` returns a copy of a class carrying another plan, and `Label(..., options_per_judgment=20)` sets the knob by hand without any plan. `Label`, `Filter`, `Group`, `Match` and `Search` accept `plan=` and apply their own knob (`options_per_judgment`, `pack_size`, `neighbours`, `neighbours` and `beam`).
 
 `label(..., plan="auto")` fits on the first `fit_on` items and then runs everything. Without a plan the run uses all options and nothing is tuned.
 
-**Fitting the other primitives.** The same `fit` picks the cheapest setting that keeps the tolerance for the other fittable primitives, each against its own reference and with its own label-free estimate (the table in the interfaces doc says which):
+**Fitting the other primitives.** The same `fit` picks the cheapest setting that keeps the tolerance for the other fittable primitives, each against its own reference and with its own label-free estimate (the table below lists them):
 
 ```python
-from jephos import Filter, Group, Search
+from jephos import Filter, Group, Match, Search
 
 filt = Filter(is_billing).fit(tickets[:200], backend)           # pack size: the largest whose answers move no more than the model's own do when asked twice
 grouper = Group(same_problem, blocker=my_blocker).fit(reports, backend)   # neighbours per item; takes ALL items, not a slice
 searcher = Search(my_tree, which_child).fit(issues[:200], backend)        # beam: the narrowest that agrees with the widest beam
+matcher = Match(same_product, blocker=my_cross_blocker).fit(left_items, right_items, backend)   # neighbours per left item
 filt.plan.knobs, grouper.plan.knobs, searcher.plan.knobs         # {"pack_size": 100}, {"neighbours": 6}, {"beam": 2}
 ```
 
@@ -203,7 +205,7 @@ packed = Filter(is_billing, pack_size=25).run(tickets, backend)
 flips = sum((a >= 0.5) != (b >= 0.5) for a, b in zip(brute.p_yes, packed.p_yes))   # items whose decision changed
 ```
 
-Run the brute force twice and compare the two runs with each other as well: the model is not perfectly repeatable, so two identical brute-force runs differ a little, and that difference is the noise floor a reshape should be judged against (the benchmark tables report it). For `rank` the brute force is one judgment per candidate with `Filter`, ordered by P(yes); for `group` it is `Group` with no blocker (every pair); for `label` with a shortlist it is the same `Label` without the shortlist (all options). The CLI covers only `filter`, `label` and `rank`.
+Run the brute force twice and compare the two runs with each other as well: the model is not perfectly repeatable, so two identical brute-force runs differ a little, and that difference is the noise floor a reshape should be judged against (the benchmark tables report it). For `rank` the brute force is one judgment per candidate with `Filter`, ordered by P(yes); for `group` it is `Group` with no blocker (every pair); for `label` with a shortlist it is the same `Label` without the shortlist (all options). From the CLI, `--pack-size 1` is the brute force for `filter`, `label`, `group` and `match`.
 
 ## 5. Streaming
 
@@ -316,4 +318,28 @@ The `match` example shows a miss: the Canon camera listing was not paired with i
 
 ## 9. Measured behavior
 
-The benchmarks in [`bench/`](../bench) and their results in section 10.6 of the [design doc](00-DESIGN.md) are the evidence behind the defaults above. They are single-seed runs on one dataset each, and several are on simulated oracles (`minimize`, `search`); treat them as directional.
+The benchmarks in [`bench/`](../bench) and their results in [`bench/RESULTS.md`](../bench/RESULTS.md) are the evidence behind the defaults above. Most rows are one run per dataset (some have up to five samples), and several are on simulated oracles (`minimize`, `search`); treat them as directional. Known limits:
+
+- The label fit is conservative on CLINC150: at the default tolerance it may pick a more expensive setting than needed, partly because out-of-scope utterances have no right answer to credit; it lands near the cheapest passing setting on Banking77.
+- A fit needs a few hundred items from the data you will run on; a sample from another distribution gives a wrong plan, and a 50-item slice picked a setting below the tolerance in about 3% of resamples (label study).
+- A `rank` request carries the Choice and its gate questions together, so a failed request loses both.
+- `minimize` is fragile when the model's verdicts are noisy; repeated judgments (`votes`) fix this in simulation at two to three times the judgments, and no real model was run on it.
+- Warm-up uses the first items of a stream, not a random sample, and emits them after the whole fit.
+- Streams and `run` rounds do not share journal lines: a CLI journal cannot resume a one-liner's, and the reverse.
+- Packing saves requests and per-request overhead, not question text: every question carries its own copy of the instructions. On Jev that cut input tokens by 48% (SciFact), on d1.2-ultra by 2%.
+- `group` counts violations on every call, which grows roughly with the cube of the items when every pair is judged. `match` with optimal assignment slows when one group of edges spans both sets; `assignment="greedy"` does not.
+
+## Appendix: what each fit estimates
+
+| Primitive | Knob | Reference | Estimate |
+|---|---|---|---|
+| `label` | `options_per_judgment` (needs a shortlist), `pack_size` | all options | a pooled expected-accuracy ratio (`pooled_expected_accuracy_ratio`): both runs' probabilities are pooled into one posterior per item where the shortlist held the reference's pick, and the reference's alone where it did not; the ladder of option counts runs smallest first and stops at the first count whose lower bound reaches the tolerance. |
+| `filter` | `pack_size` | `pack_size=1` | decision credit ratio (`decision_credit_ratio`): P(yes) credited when the packed run keeps an item and 1 − P(yes) when it discards it, over the same for the reference's own decisions; a candidate is also refused when it flips more decisions than the model's own repeat run allows (a Wilson upper bound on the repeat's flip rate, plus one item), or when, on the repeated half, it moves P(yes) further from the reference than the repeat did (paired bootstrap lower bound above zero). Drift the model has on its own does not block packing, and a model that repeats itself exactly may pack only if packing changes about two answers at most. When nothing passes, the plan asks one question per request. |
+| `group` | `neighbours` (needs a blocker), `pack_size` | judging up to `anchors` sampled items (at most half of all items; default 60) against their neighbours up to rank `max_neighbours` | agreement between clusterings (`clustering_agreement_with_max_neighbours`): the adjusted Rand index, over the anchors, between the clustering from their pairs within rank k and the one from all their pairs within `max_neighbours`; the lower bound is the second lowest of 20 draws of 80% of the anchors. Runs the blocker on all items, not a slice. The reference is the clustering at `max_neighbours`, which is not the truth, pairs beyond it are never audited, and few anchors make the agreement optimistic. The default tolerance is 0.9, not 0.97, because the index is a harsher scale than the other estimates. |
+| `match` | `neighbours` (needs a cross-set blocker), `pack_size` | judging sampled left items against their neighbours up to rank `max_neighbours` | the same recall of pairs judged a match (P(match) at or above `match_above`) within `max_neighbours`. |
+| `search` | `beam` | the widest beam on a slice | agreement with the widest beam (`agreement_with_widest_beam`), not quality kept: a flat Choice over all leaves is not a usable reference |
+| `rank` | none | none: the per-pair reference moves with its own prompt phrasing (by 0.03 to 0.05 nDCG), so it is not a stable target | not fittable |
+| `minimize` | none | none | not fittable; noise tolerance is studied in simulation |
+
+Each estimate rests on the reference run's own probabilities, so each is label-free and each can only be as good as that reference. The label estimator was chosen by comparing eleven candidates against the accuracy kept that gold labels reveal, on CLINC150 and Banking77 with three seeds each (`bench/benchmarks/label_estimators.py`, results in `bench/RESULTS.md`): the first one tried, expected accuracy under the reference's probabilities alone, was conservative (it undersold larger option counts by up to 0.04), and estimators that lean on the reshape's own probabilities overestimated small option counts badly, which is the dangerous direction. The pooled estimator is about 0.03 conservative on average and never chose a setting below the tolerance. It does not remove the shortfall on CLINC150, where about 18% of the utterances are out-of-scope and have no right answer for any label-free estimate to credit; on Banking77, which has none, the fit lands at or near the cheapest count that keeps the tolerance. A fit slice of 50 items chose a setting below the tolerance in about 3% of resamples at 0.97, 100 items in about 0.5% and 150 items in about 0% (point estimates, instead of the lower bound, miss more often). The tolerance is relative to the reference's own expected accuracy, which is stricter than accuracy against gold. When no option count passes, the plan keeps every option and says so.
+

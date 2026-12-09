@@ -1,8 +1,10 @@
 [project]
 name = "jephos"
-version = "0.2.0"
+version = "0.1.0"
 description = "Patterns for building with TypeSafe's Jev decision model."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "anyio>=4.0",
@@ -42,7 +44,6 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py311"
 line-length = 130
-extend-exclude = ["docs/interface-sketches"]
 
 [tool.ruff.lint]
 select = [

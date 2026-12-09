@@ -78,7 +78,7 @@ _MARGIN = (
 class MatchResult(Result[T], Generic[T, U]):
     """`items` are the left items; `failed` holds left positions that had pairs offered and none of them answered."""
 
-    right_items: Sequence[U]  # the right input, in order
+    right_items: Sequence[U]
     pairs: tuple[tuple[int, int], ...]  # (left, right) positions of the matched pairs, sorted by left
     p_match: Mapping[tuple[int, int], float]  # (left, right) -> P(match), for every pair that was answered
     left_unmatched: tuple[int, ...]  # left positions with no partner, ascending
